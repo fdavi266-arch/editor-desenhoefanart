@@ -663,7 +663,8 @@ def ai_load():
 def google_call(path,payload):
  # Fixed HTTPS destination, no redirects, secrets in headers only, no automatic retry.
  engine.check()
- conn=http.client.HTTPSConnection('generativelanguage.googleapis.com',timeout=100)
+ limit=300 if path=='interactions' else 100
+ conn=http.client.HTTPSConnection('generativelanguage.googleapis.com',timeout=limit)
  try:
   conn.request('POST','/v1beta/'+path,body=up.encode(payload),headers={'Content-Type':'application/json','x-goog-api-key':ai_key})
   response=conn.getresponse()
@@ -674,12 +675,17 @@ def google_call(path,payload):
   if len(data)>12*1024*1024:raise ValueError('Resposta do Gemini muito grande.')
   engine.check()
   return json.loads(data)
+ except TimeoutError:
+  raise ValueError(f'Gemini · tempo esgotado após {limit}s de espera pela resposta. Roteiro mantido. Não houve nova solicitação automática.') from None
  finally:conn.close()
-def ai_ff(args):
+def ai_ff(args,stage="extração de imagens"):
  engine.check()
- proc=sp.run([engine.FF,'-nostdin','-hide_banner','-v','error','-threads','2','-filter_threads','1',*map(str,args)],stdout=sp.PIPE,stderr=sp.PIPE,timeout=90,creationflags=getattr(sp,'CREATE_NO_WINDOW',0))
+ try:
+  proc=sp.run([engine.FF,'-nostdin','-hide_banner','-v','error','-threads','2','-filter_threads','1',*map(str,args)],stdout=sp.PIPE,stderr=sp.PIPE,timeout=180,creationflags=getattr(sp,'CREATE_NO_WINDOW',0))
+ except sp.TimeoutExpired:
+  raise ValueError(f'PC · {stage} excedeu 180s. Confira o disco e o arquivo da prévia.') from None
  engine.check()
- if proc.returncode:raise ValueError('Não consegui processar a prévia ou a voz. Confira o espaço em disco e o arquivo.')
+ if proc.returncode:raise ValueError(f'PC · falha na etapa de {stage}. Confira o espaço em disco e o arquivo.')
  return proc.stdout
 def write_script(prev,p):
  secs=prev['seconds']
@@ -712,18 +718,47 @@ def speak(text,voice):
  if len(chunks)!=1:raise ValueError('O Gemini não retornou uma faixa de voz completa.')
  try:
   raw=base64.b64decode(chunks[0],validate=True)
+  duration=voice_length(raw)
+ except Exception:raise ValueError('Formato de voz inesperado. A narração anterior foi mantida.')
+ return raw,duration
+def voice_length(raw):
   with wave.open(io.BytesIO(raw),'rb') as w:
    duration=w.getnframes()/w.getframerate()
    if w.getsampwidth()!=2 or not .2<duration<160 or len(w.readframes(w.getnframes()))!=w.getnframes()*2*w.getnchannels():raise ValueError
- except Exception:raise ValueError('Formato de voz inesperado. A narração anterior foi mantida.')
- return raw,duration
+  return duration
+
+def pending_voice(p):
+ # One recoverable audio per project. Match the exact text, voice and WAV bytes.
+ folder=up.STORE/'narracoes'
+ filename=hashlib.sha256(str(current).encode()).hexdigest()[:24]
+ key=hashlib.sha256(up.encode([p['voice'],p['script']])).digest()
+ return folder/('pendente-'+filename+'.bin'),key
+
 def narrate(prev,p):
- raw,duration=speak(p['script'],p['voice'])
+ pending,key=pending_voice(p)
+ raw=None
+ if pending.is_file() and pending.stat().st_size<12*1024*1024:
+  data=pending.read_bytes()
+  if data[:32]==key and hashlib.sha256(data[64:]).digest()==data[32:64]:
+   duration=voice_length(data[64:])
+   raw=data[64:]
+ if raw is None:
+  raw,duration=speak(p['script'],p['voice'])
+  up.atomic(pending,key+hashlib.sha256(raw).digest()+raw)
+ try:
+  result=sync_voice(prev,raw,duration)
+ except ValueError as exc:
+  if str(exc).startswith('PC ·'):
+   raise ValueError(str(exc)+' Voz salva. Repita com o mesmo texto e voz para sincronizar sem novo envio.') from None
+  raise
+ return result
+
+def sync_voice(prev,raw,duration):
  secs=prev['seconds']
  window=secs-min(1.2,secs*.1)
  tempo=max(.9,duration/window)
  if tempo>1.28:raise ValueError(f'A voz durou {duration:.1f}s. Encurte o texto em cerca de {max(1,round(100*(1-1.1/tempo)))}% para manter um ritmo natural.')
- state.update(progress=75,msg='Ajustando a duração da fala e montando a prévia…')
+ state.update(progress=75,msg='PC · Voz salva. Ajustando a duração da fala…')
  dest=up.STORE/'narracoes'
  dest.mkdir(parents=True,exist_ok=True)
  basename='Voz_'+secrets.token_hex(8)
@@ -732,11 +767,12 @@ def narrate(prev,p):
  with tempfile.TemporaryDirectory(dir=dest) as tmp:
   src=Path(tmp)/'original.wav';src.write_bytes(raw)
   track=Path(tmp)/'voz.wav'
-  ai_ff(['-i',src,'-af',f'atempo={tempo:.6f},adelay=120:all=1','-c:a','pcm_s16le',track])
+  ai_ff(['-i',src,'-af',f'atempo={tempo:.6f},adelay=120:all=1','-c:a','pcm_s16le',track],'ajuste da voz')
   with wave.open(str(track),'rb') as w:
    if w.getnframes()/w.getframerate()>secs:raise ValueError('Encurte o roteiro para a voz caber na prévia.')
+  state.update(progress=90,msg='PC · Combinando a voz com a prévia…')
   out=Path(tmp)/'mix.mp4'
-  ai_ff(['-i',prev['path'],'-i',track,'-map','0:v:0','-map','1:a:0','-c:v','copy','-c:a','aac','-b:a','192k','-af','apad','-shortest','-movflags','+faststart',out])
+  ai_ff(['-i',prev['path'],'-i',track,'-map','0:v:0','-map','1:a:0','-c:v','copy','-c:a','aac','-b:a','192k','-af',f'apad=whole_dur={secs:.6f}','-t',f'{secs:.6f}','-movflags','+faststart',out],'montagem da prévia narrada')
   track.rename(final);out.rename(mix)
  return final,mix
 def ai_job(op,prev,p):
@@ -760,14 +796,16 @@ def ai_job(op,prev,p):
     audio=track;result=mix
     p.update(mix=str(mix),mixTrack=str(track),mixTimeline=timeline(),spoken=p['script'],speaker=p['voice'])
     saveproject()
+    try:pending_voice(p)[0].unlink(missing_ok=True)
+    except OSError:pass
     state.update(progress=100,msg='Prévia narrada pronta. Assista antes de exportar em 1080p.')
  except engine.Cancelled:state.update(msg='Geração cancelada.',progress=0)
  except (json.JSONDecodeError,UnicodeError):state.update(msg='Resposta inválida do serviço.',progress=0)
- except (TimeoutError,sp.TimeoutExpired):state.update(msg='A operação demorou demais. Confira sua conexão e tente de novo.',progress=0)
+ except (TimeoutError,sp.TimeoutExpired):state.update(msg='Tempo esgotado em '+state['msg'],progress=0)
  except ValueError as exc:state.update(msg=str(exc)[:220],progress=0)
  except Exception:state.update(msg='Falha na narração. Confira a conexão, o espaço em disco e a disponibilidade do Gemini.',progress=0)
  finally:
-  with lock:state.update(busy=False)
+  with lock:state.update(busy=False,aiStarted=None)
 def save_draft(d):
  if d.get('projectId')!=current:raise ValueError('Reabra o projeto para continuar.')
  if d.get('voice') not in voices or d.get('tone') not in tones:raise ValueError('Escolha uma voz e um estilo.')
@@ -796,7 +834,7 @@ def ai_act(op,d):
  prev=preview_info()
  if op!='aiSample' and (not prev or not 4<=prev['seconds']<=60):raise ValueError('Gere uma prévia 720p de 4 a 60 segundos com a montagem atual.')
  if op=='aiVoice' and not p['script']:raise ValueError('Revise o roteiro primeiro.')
- engine.stop.clear();state.update(busy=True,progress=5,msg='Preparando imagens da prévia…' if op=='aiScript' else 'Gerando voz no Gemini…')
+ engine.stop.clear();state.update(aiStarted=time.monotonic(),busy=True,progress=5,msg='Preparando imagens da prévia…' if op=='aiScript' else 'Gerando voz no Gemini…')
  threading.Thread(target=ai_job,args=(op,prev,p),daemon=True).start()
 
 def act(op,d):
@@ -939,7 +977,7 @@ class Handler(BaseHTTPRequestHandler):
      keyAccepted=op=='aiKey'
      if op in ('new','rename','deleteproject','finish','duplicate','locate','frame','prefs','add','remove','up','down','mute','audio','folder','run'):saveproject()
    except Exception as e:state.update(msg=str(e))
-   res=dict(state,keyAccepted=keyAccepted,ai=ai_panel(),current=current,rev=revision,outputID=hashlib.sha256(str(result).encode()).hexdigest()[:20] if result else '',projects=[dict(id=i,cover=cover(p),name=p['name'],finished=p['finished'],count=len(p.get('clips',[]))) for i,p in projects.items()],remembered=vault.exists(),savedIcon=icon.is_file(),icon=icon.stat().st_mtime_ns if custom_icon() else 0,connected=cloud is not None,library=cloud_gallery(),dark=up.cfg.get("dark",False),window=up.cfg.get("window",False),meta=[dict(meta.get(f,{}),rect=cuts.get(f),badge=badge(f),missing=not source(f)) for f in files],updates=up.status(),files=[f.name for f in files],audio=audio.name if audio else '',folder=str(target() if files else folder or 'Pasta do primeiro vídeo'),ready=bool(result))
+   res=dict(state,aiSeconds=int(time.monotonic()-state['aiStarted']) if state.get('aiStarted') else None,keyAccepted=keyAccepted,ai=ai_panel(),current=current,rev=revision,outputID=hashlib.sha256(str(result).encode()).hexdigest()[:20] if result else '',projects=[dict(id=i,cover=cover(p),name=p['name'],finished=p['finished'],count=len(p.get('clips',[]))) for i,p in projects.items()],remembered=vault.exists(),savedIcon=icon.is_file(),icon=icon.stat().st_mtime_ns if custom_icon() else 0,connected=cloud is not None,library=cloud_gallery(),dark=up.cfg.get("dark",False),window=up.cfg.get("window",False),meta=[dict(meta.get(f,{}),rect=cuts.get(f),badge=badge(f),missing=not source(f)) for f in files],updates=up.status(),files=[f.name for f in files],audio=audio.name if audio else '',folder=str(target() if files else folder or 'Pasta do primeiro vídeo'),ready=bool(result))
    try:self.reply(json.dumps(res).encode(),'application/json')
    finally:
     if res.get('closing'):server.shutdown()
