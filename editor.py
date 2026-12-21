@@ -18,7 +18,7 @@ $owner.Show()
  if kind=='folder':cmd+='$p=New-Object System.Windows.Forms.FolderBrowserDialog\nif($p.ShowDialog($owner) -eq "OK"){$p.SelectedPath}'
  else:
   cmd+='$p=New-Object System.Windows.Forms.OpenFileDialog\n'
-  cmd+=('$p.Filter="Videos|*.mp4;*.m4v;*.mov;*.mkv;*.webm;*.avi"\n$p.Multiselect=$true\n' if kind=='add' else '$p.Filter="Atualizacao|*.zip"\n' if kind=='update' else '$p.Filter="Audio|*.mp3;*.wav;*.m4a;*.aac;*.flac"\n')
+  cmd+=('$p.Filter="Imagem|*.png;*.jpg;*.jpeg;*.webp"\n' if kind=='icon' else '$p.Filter="Video|*.mp4;*.mov;*.mkv;*.m4v;*.avi;*.webm"\n' if kind=='locate' else '$p.Filter="Videos|*.mp4;*.m4v;*.mov;*.mkv;*.webm;*.avi"\n$p.Multiselect=$true\n' if kind=='add' else '$p.Filter="Atualizacao|*.zip"\n' if kind=='update' else '$p.Filter="Audio|*.mp3;*.wav;*.m4a;*.aac;*.flac"\n')
   cmd+='if($p.ShowDialog($owner) -eq "OK"){$p.FileNames}'
  cmd+='\n$owner.Dispose()'
  path=Path(os.environ['SystemRoot'])/'System32/WindowsPowerShell/v1.0/powershell.exe'
@@ -77,7 +77,7 @@ def work(options):
    eta=f' · Restam ~{left//60} min {left%60} s' if a>=2 and elapsed>2 else ' · Estimando tempo…'
    state.update(progress=a,msg=b+eta)
   stats={}
-  result,count=engine.export(files,folder or files[0].parent,audio=audio,notify=notify,stats=stats,**options)
+  result,count=engine.export([source(f) for f in files],target(),audio=audio,notify=notify,stats=stats,**options)
   detail=(" · Pausas cortadas: %d (%.1f s das gravações)"%(stats["cuts"],stats["removed"])) if stats else ""
   state.update(progress=100,msg=f'Pronto · {count/30:.1f} segundos · {result.name}{detail}')
  except engine.Cancelled:state.update(msg='Operação cancelada.',progress=0)
@@ -220,14 +220,14 @@ class Blomp:
    while b:=fp.read(2**20):
     engine.check();h.update(b);state.update(msg='Conferindo original · '+f.name,progress=int(fp.tell()*10/size))
    k='DesenhoFanart/'+project+'/'+h.hexdigest()+'/'+f.name
-   if any(o['key']==k for o in library):return self.receive(k,size)
+   if any(o['key']==k for o in library):self.receive(k,size);return k,size
    record=up.STORE/('envio-'+hashlib.sha256((self.bucket+k).encode()).hexdigest()+'.json')
    if size<=128*1024**2 and not record.exists():
     engine.check();fp.seek(0)
     state.update(msg='Enviando arquivo inteiro · '+f.name,progress=10)
     self.offset=0;self.tick=meter('Envio direto · '+f.name,size)
     self.api('PUT',k,body=fp)
-    return self.receive(k,size)
+    self.receive(k,size);return k,size
    state.update(msg='Abrindo envio em partes · '+f.name,progress=10)
    if record.exists():session=json.loads(record.read_bytes())
    else:
@@ -254,24 +254,170 @@ class Blomp:
    reply=self.api('POST',k,{'uploadId':session['uid']},ET.tostring(root))[0]
    if ET.fromstring(reply).tag.split('}')[-1]!='CompleteMultipartUploadResult':raise CloudError('Envio não confirmado.')
    record.unlink(missing_ok=True)
-  self.receive(k,size)
+  self.receive(k,size);return k,size
+import ctypes,struct
+vault=up.STORE/'blomp.dpapi'
+catalog=up.STORE/'projetos.json'
+icon=up.STORE/'icone.png'
+defaults=dict(seconds=59,ending=4,mode='pauses',fit='center')
+projects={};current='';links={};stamps={};cache={};revision=0
+scratch=tempfile.TemporaryDirectory(prefix='Fanart_')
+def protect(data,opening=False):
+ if os.name!='nt':raise ValueError('Disponível no Windows.')
+ class Blob(ctypes.Structure):
+  _fields_=[('size',ctypes.c_uint32),('data',ctypes.c_void_p)]
+ buf=ctypes.create_string_buffer(data)
+ src=Blob(len(data),ctypes.addressof(buf));dst=Blob()
+ api=ctypes.windll.crypt32
+ fn=api.CryptUnprotectData if opening else api.CryptProtectData
+ if not fn(ctypes.byref(src),None,None,None,None,1,ctypes.byref(dst)):raise ValueError('Não consegui acessar a proteção do Windows.')
+ try:return ctypes.string_at(dst.data,dst.size)
+ finally:ctypes.windll.kernel32.LocalFree(ctypes.c_void_p(dst.data))
+def stamp(f):
+ try:
+  s=f.stat();return [s.st_size,s.st_mtime_ns]
+ except OSError:return None
+def source(f):
+ if f in cache and cache[f].is_file():return cache[f]
+ s=stamp(f)
+ if s and s==stamps.get(f):return f
+def verified(f):
+ ref=links.get(f)
+ return ref and cloud and ref['bucket']==cloud.bucket and any(o['key']==ref['key'] and o['size']==ref['size'] for o in library)
+def badge(f):
+ local=bool(source(f))
+ if verified(f):return 'Local + Blomp verificado' if local else 'Blomp verificado'
+ if f in links and not cloud:return 'Local · nuvem offline' if local else 'Conecte o Blomp'
+ return 'Somente local' if local else 'Indisponível'
+def saveproject():
+ if not current:return
+ p=projects[current]
+ p.update(prefs=up.cfg.get('prefs') or defaults,audio=str(audio or ''),folder=str(folder or ''),
+  clips=[dict(path=str(f),rect=cuts.get(f),remote=links.get(f),stamp=stamps.get(f)) for f in files])
+ data=up.encode(dict(active=current,items=projects))
+ if catalog.exists():
+  previous=catalog.read_bytes()
+  if previous==data:return
+  try:json.loads(previous)
+  except ValueError:pass
+  else:up.atomic(catalog.with_suffix('.bak'),previous)
+ up.atomic(catalog,data)
+def activate(id):
+ global current,audio,folder,result,revision
+ p=projects[id]
+ current=id;revision+=1;result=None
+ audio=Path(p['audio']) if p.get('audio') else None
+ folder=Path(p['folder']) if p.get('folder') else None
+ up.save(prefs=p.get('prefs') or defaults)
+ files.clear();cuts.clear();stamps.clear();links.clear();meta.clear();images.clear();cache.clear()
+ for clip in p.get('clips',[]):
+  f=Path(clip['path']);files.append(f);stamps[f]=clip['stamp']
+  if clip['remote']:links[f]=clip['remote']
+  if clip['rect']:cuts[f]=clip['rect']
+  meta[f]=dict(error=True)
+  actual=source(f)
+  if actual:inspect(actual)
+ state.update(msg='',progress=0)
+def newproject(name,prefs=None):
+ ident=secrets.token_hex(8)
+ projects[ident]=dict(name=name,finished=False,prefs=prefs or defaults,clips=[])
+ activate(ident)
+def boot():
+ if catalog.exists():
+  try:doc=json.loads(catalog.read_bytes())
+  except (ValueError,OSError):
+   doc=json.loads(catalog.with_suffix('.bak').read_bytes())
+   state.update(msg='Biblioteca recuperada da última cópia.')
+  projects.update(doc['items']);activate(doc['active'])
+ else:newproject('Meu desenho',up.cfg.get('prefs'))
+ saveproject()
+def replaceclip(i,f):
+ old=files[i]
+ if old!=f and f in files:raise ValueError('Arquivo já adicionado.')
+ if old in links:
+  h=hashlib.sha256()
+  with f.open('rb') as fp:
+   while b:=fp.read(1024**2):h.update(b)
+  if h.hexdigest()!=links[old]['key'].split('/')[2]:raise ValueError('O vídeo escolhido difere da cópia verificada.')
+  links[f]=links.pop(old)
+ if old in cuts:cuts[f]=cuts.pop(old)
+ files[i]=f;cache.pop(old,None);stamps[f]=stamp(f);inspect(f)
+def remember(f,k,size):
+ links[f]=dict(bucket=cloud.bucket,key=k,size=size)
+ saveproject()
+def recover():
+ missing=[f for f in files if not source(f)]
+ needed=sum(links[f]['size'] for f in missing if verified(f))
+ if needed>shutil.disk_usage(scratch.name).free:raise CloudError('Espaço temporário insuficiente.')
+ for f in missing:
+  if not verified(f):continue
+  ref=links[f];k=ref['key']
+  tmp=Path(scratch.name)/(k.split('/')[2]+'.mp4')
+  if not tmp.exists():
+   part=tmp.with_suffix('.part')
+   try:
+    with part.open('wb') as out:cloud.receive(k,ref['size'],out)
+    part.rename(tmp)
+   finally:part.unlink(missing_ok=True)
+  cache[f]=tmp;inspect(tmp);meta[f]=meta.pop(tmp)
+ return 'Vídeos recuperados e verificados.' if all(source(f) for f in files) else 'Faltam vídeos. Use Localizar ou conecte a conta correta.'
+def target():
+ if folder and folder.is_dir():return folder
+ if files and source(files[0])==files[0]:return files[0].parent
+ out=up.STORE/'Exportados';out.mkdir(parents=True,exist_ok=True);return out
+def chooseicon():
+ sel=pick('icon')
+ if not sel:return
+ png=sp.check_output([engine.FF,'-nostdin','-v','error','-i',str(sel[0]),'-frames:v','1','-vf','scale=256:256:force_original_aspect_ratio=decrease,format=rgba,pad=256:256:(ow-iw)/2:(oh-ih)/2:color=black@0','-c:v','png','-f','image2pipe','-'],timeout=20)
+ if not png.startswith(b'\x89PNG'):raise ValueError('Escolha outra imagem.')
+ up.atomic(icon,png)
+ up.atomic(icon.with_suffix('.ico'),struct.pack('<HHHBBBBHHII',0,1,1,0,0,0,0,1,32,len(png),22)+png)
+ state.update(msg='Ícone salvo. Reabra a janela para aplicar.')
+def shortcut():
+ if not icon.exists():raise ValueError('Escolha uma imagem primeiro.')
+ cmd="""$ErrorActionPreference='Stop'
+ $shell=New-Object -ComObject WScript.Shell
+ $file=Join-Path ([Environment]::GetFolderPath('Desktop')) 'DesenhoFanart.lnk'
+ if(Test-Path -LiteralPath $file){throw 'Atalho existente'}
+ $s=$shell.CreateShortcut($file)
+ $s.TargetPath=$env:FANSTART
+ $s.WorkingDirectory=Split-Path -LiteralPath $env:FANSTART
+ $s.IconLocation=$env:FANICO+',0'
+ $s.Save()"""
+ ps=Path(os.environ['SystemRoot'])/'System32/WindowsPowerShell/v1.0/powershell.exe'
+ sp.run([str(ps),'-NoProfile','-NonInteractive','-Command',cmd],check=True,creationflags=sp.CREATE_NO_WINDOW,env=dict(os.environ,FANSTART=str(up.BASE.parent/'Abrir.bat'),FANICO=str(icon.with_suffix('.ico'))))
+ state.update(msg='Atalho DesenhoFanart criado na Área de Trabalho.')
+
 def cloudwork(op,d,dest):
  global cloud,library
  try:
   if op=='connect':
    candidate=Blomp(d);items=candidate.listing();cloud=candidate;library=items
-   msg='Blomp conectado nesta sessão.'
+   if not d.get('automatic'):
+    if d.get('keep'):up.atomic(vault,protect(up.encode({x:d[x].strip() for x in ('bucket','access','secret')})))
+    else:vault.unlink(missing_ok=True)
+   msg='Blomp conectado. Use Recuperar ausentes para baixar os vídeos vinculados.' if any(not source(f) for f in files) else 'Blomp conectado.'
+  elif op=='restore':
+   library=cloud.listing();msg=recover()
   elif op=='sendcloud':
    project=d['project'].strip()
    if not re.fullmatch(r'[\w -]{1,60}',project):raise CloudError('Use letras, números, espaços ou hífens no projeto.')
    library=cloud.listing()
-   for f in files:cloud.upload(f,project)
+   for f in files:
+    if verified(f) and (not source(f) or f in cache):
+     cloud.receive(links[f]['key'],links[f]['size'])
+     continue
+    if source(f)!=f:raise CloudError('Localize o original antes de enviar.')
+    k,size=cloud.upload(f,project)
+    if source(f)!=f:raise CloudError('O arquivo mudou durante o envio.')
+    remember(f,k,size)
    msg='Envio e leitura integral verificados por SHA-256. Originais preservados.'
   elif op in ('retrieve','erase'):
    obj=next(x for x in library if x['key']==d['key'])
    k=obj['key'];name=k.split('/')[-1]
    if op=='erase':
     if d.get('confirm')!='EXCLUIR':raise CloudError('Exclusão cancelada.')
+    if any(x.get('remote') and x['remote']['key']==k and x['remote']['bucket']==cloud.bucket for pr in projects.values() for x in pr['clips']):raise CloudError('Vídeo vinculado a um projeto. Remova o vínculo antes de excluir.')
     cloud.api('DELETE',k);msg='Gravação removida do Blomp.'
    else:
     if not re.fullmatch(r'[\w .()-]+\.(mp4|mov|mkv|m4v|avi|webm)',name,re.I):name='video.mp4'
@@ -280,7 +426,7 @@ def cloudwork(op,d,dest):
     try:
      with f.open('xb') as out:cloud.receive(k,obj['size'],out)
     except Exception:f.unlink(missing_ok=True);raise
-    inspect(f);files.append(f);msg='Cópia verificada e adicionada à edição. Arquivo salvo em '+str(f)
+    inspect(f);files.append(f);stamps[f]=stamp(f);remember(f,k,obj['size']);msg='Cópia verificada e adicionada à edição. Arquivo salvo em '+str(f)
   else:msg='Biblioteca atualizada.'
   if op!='connect':library=cloud.listing()
   state.update(msg=msg,progress=100)
@@ -290,12 +436,42 @@ def cloudwork(op,d,dest):
  finally:state.update(busy=False)
 
 def act(op,d):
- global audio,folder,result,cloud,library
+ global audio,folder,result,cloud,library,current,revision
  if op=='cancel':engine.stop.set();return
  if state['busy']:return
  if op in ('undo','channel','check','zip','prepare'):manage(op,d);return
- if op=='disconnect':cloud=None;library=[];state.update(msg='Blomp desconectado.');return
- if op in ('connect','refresh','sendcloud','retrieve','erase'):
+ if op=='icon':chooseicon();return
+ if op=='shortcut':
+  try:shortcut()
+  except sp.CalledProcessError:state.update(msg='Confira se já existe um atalho DesenhoFanart na Área de Trabalho.')
+  return
+ if op=='disconnect':vault.unlink(missing_ok=True);cloud=None;library=[];state.update(msg='Blomp desconectado. Credenciais removidas.');return
+ if op=='save':saveproject();state.update(msg='Projeto salvo neste PC.');return
+ if op in ('new','rename','duplicate'):
+  name=d['name'].strip()
+  if not name or len(name)>60:raise ValueError('Use de 1 a 60 caracteres.')
+  if op=='new':newproject(name)
+  elif op=='rename':projects[current]['name']=name;revision+=1
+  else:
+   ident=secrets.token_hex(8);projects[ident]=dict(projects[current],name=name,finished=False);activate(ident)
+  return
+ if op=='finish':projects[current]['finished']=not projects[current]['finished'];return
+ if op=='deleteproject':
+  if d.get('confirm')!=current:return
+  del projects[current]
+  if projects:activate(next(iter(projects)))
+  else:newproject('Meu desenho')
+  return
+ if op=='locate':
+  chosen=pick('locate')
+  if chosen:replaceclip(int(d['index']),chosen[0]);result=None
+  return
+ if op=='open':
+  activate(d['id']);saveproject()
+  if not any(not source(f) for f in files):return
+  if not cloud:state.update(msg='Conecte o Blomp e use Recuperar ausentes ou localize os vídeos.');return
+  op='restore'
+ if op in ('connect','refresh','sendcloud','retrieve','erase','restore'):
   if op!='connect' and cloud is None:raise ValueError('Conecte o Blomp.')
   if op=='sendcloud' and not files:raise ValueError('Adicione as gravações antes de enviar.')
   dest=pick('folder') if op=='retrieve' else [None]
@@ -311,7 +487,9 @@ def act(op,d):
    if len(rect)!=4 or any(x<0 or x>1000 for x in rect) or min(rect[2:])<100 or rect[0]+rect[2]>1000 or rect[1]+rect[3]>1000:raise ValueError('Recorte inválido.')
    cuts[f]=rect
   result=None;state.update(msg='');return
- if op=='prefs':up.save(prefs=preferences(d));return
+ if op=='prefs':
+  if up.cfg.get('prefs')!=preferences(d):up.save(prefs=preferences(d))
+  return
  if op=='exit':threading.Thread(target=server.shutdown).start();return
  if op=='show' and result:os.startfile(str(result.parent));return
  if op=='play' and result:os.startfile(str(result));return
@@ -320,18 +498,20 @@ def act(op,d):
   if not chosen:return
   if op=='add':
    for f in chosen:
-    if f not in files:inspect(f);files.append(f)
+    if f not in files:inspect(f);files.append(f);stamps[f]=stamp(f);links.pop(f,None);cache.pop(f,None)
   elif op=='audio':audio=chosen[0]
   else:folder=chosen[0]
  elif op=='mute':audio=None
  elif op in ['up','down','remove']:
   i=int(d['index']);j=i+(1 if op=='down' else -1)
   if op=='remove':
-   f=files.pop(i);images.pop(meta.pop(f,{}).get('key'),None);cuts.pop(f,None)
+   f=files.pop(i);links.pop(f,None);cache.pop(f,None);images.pop(meta.pop(f,{}).get('key'),None);cuts.pop(f,None)
   elif 0<=j<len(files):files[i],files[j]=files[j],files[i]
  elif op=='run':
   if not files:raise ValueError('Selecione seus vídeos.')
-  opts=preferences(d);up.save(prefs=opts);opts=dict(opts,quality=d['quality'],cuts=cuts,durations=[meta[f].get('duration',0) for f in files])
+  if any(not source(f) for f in files):raise ValueError('Recupere ou localize os vídeos ausentes.')
+  if audio and not audio.is_file():raise ValueError('Selecione novamente a narração ou retire o áudio.')
+  opts=preferences(d);up.save(prefs=opts);opts=dict(opts,quality=d['quality'],cuts={source(f):v for f,v in cuts.items()},durations=[meta[f].get('duration',0) for f in files])
   engine.stop.clear();state.update(busy=True,progress=0,msg='Preparando os arquivos…');result=None
   threading.Thread(target=work,args=(opts,)).start();return
  result=None;state.update(msg='',progress=0)
@@ -341,6 +521,7 @@ class Handler(BaseHTTPRequestHandler):
   self.send_response(200);self.send_header('Content-Type',mime);self.send_header('Cache-Control','no-store');self.send_header('Referrer-Policy','no-referrer');self.send_header('X-Frame-Options','DENY');self.send_header('Content-Length',str(len(data)));self.end_headers();self.wfile.write(data)
  def do_GET(self):
   if self.headers.get('Host')!=host:return self.send_error(404)
+  if self.path.split('?')[0]=='/'+token+'/icon' and icon.exists():return self.reply(icon.read_bytes(),'image/png')
   if self.path=='/'+token+'/video':return media(self)
   if self.path.startswith('/'+token+'/img/') and self.path.split('/')[-1] in images:return self.reply(images[self.path.split('/')[-1]],'image/jpeg')
   if self.path!='/'+token or self.headers.get('Host')!=host:return self.send_error(404)
@@ -350,11 +531,21 @@ class Handler(BaseHTTPRequestHandler):
   with lock:
    try:
     d=json.loads(self.rfile.read(min(8192,int(self.headers['Content-Length']))))
-    if d['op']!='state':act(d['op'],d)
+    op=d['op']
+    if op!='state':
+     if not state['busy'] and d.get('settings'):
+      prefs=preferences(d['settings'])
+      if prefs!=up.cfg.get('prefs'):up.save(prefs=prefs);saveproject()
+     act(op,d)
+     if op in ('new','rename','deleteproject','finish','duplicate','locate','frame','prefs','add','remove','up','down','mute','audio','folder','run','exit'):saveproject()
    except Exception as e:state.update(msg=str(e))
-   res=dict(state,connected=cloud is not None,library=library,dark=up.cfg.get("dark",False),window=up.cfg.get("window",False),meta=[dict(meta[f],rect=cuts.get(f)) for f in files],updates=up.status(),files=[f.name for f in files],audio=audio.name if audio else '',folder=str(folder or (files[0].parent if files else 'Pasta do primeiro vídeo')),ready=bool(result))
+   res=dict(state,current=current,rev=revision,projects=[dict(id=i,name=p['name'],finished=p['finished'],count=len(p.get('clips',[]))) for i,p in projects.items()],remembered=vault.exists(),icon=icon.stat().st_mtime_ns if icon.exists() else 0,connected=cloud is not None,library=library,dark=up.cfg.get("dark",False),window=up.cfg.get("window",False),meta=[dict(meta.get(f,{}),rect=cuts.get(f),badge=badge(f),missing=not source(f)) for f in files],updates=up.status(),files=[f.name for f in files],audio=audio.name if audio else '',folder=str(target() if files else folder or 'Pasta do primeiro vídeo'),ready=bool(result))
    self.reply(json.dumps(res).encode(),'application/json')
 if __name__=='__main__':
+ boot()
+ if vault.exists():
+  try:act('connect',dict(json.loads(protect(vault.read_bytes(),True)),automatic=True))
+  except Exception:state.update(msg='Não foi possível recuperar a chave. Reconecte o Blomp.')
  server=ThreadingHTTPServer(('127.0.0.1',0),Handler)
  host='127.0.0.1:'+str(server.server_port);url='http://'+host+'/'+token
  print('Mantenha esta janela aberta. Se o navegador nao abrir, copie este endereco:',url,flush=True)
