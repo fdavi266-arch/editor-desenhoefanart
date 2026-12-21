@@ -122,15 +122,20 @@ class Blomp:
   query='&'.join(sorted(quote(k)+'='+quote(v) for k,v in (q or {}).items()))
   stamp=datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%SZ')
   sha=lambda b:hashlib.sha256(b).hexdigest()
-  headers={'host':self.host,'x-amz-content-sha256':sha(body),'x-amz-date':stamp}
+  direct=method=='PUT' and not q and hasattr(body,'read')
+  payload=key.split('/')[2] if direct else sha(body)
+  headers={'host':self.host,'x-amz-content-sha256':payload,'x-amz-date':stamp}
   keys=';'.join(headers)
-  canon='\n'.join([method,path,query,''.join(k+':'+v+'\n' for k,v in headers.items()),keys,sha(body)])
+  canon='\n'.join([method,path,query,''.join(k+':'+v+'\n' for k,v in headers.items()),keys,payload])
   scope=stamp[:8]+'/us-east-1/s3/aws4_request'
   msg='AWS4-HMAC-SHA256\n'+stamp+'\n'+scope+'\n'+sha(canon.encode())
   seed=('AWS4'+self.secret).encode()
   for part in scope.split('/'):seed=hmac.digest(seed,part.encode(),'sha256')
   sig=hmac.digest(seed,msg.encode(),'sha256').hex()
   headers['Authorization']=f'AWS4-HMAC-SHA256 Credential={self.access}/{scope}, SignedHeaders={keys}, Signature={sig}'
+  if direct:headers['Content-Length']=str(os.fstat(body.fileno()).st_size)
+  if method=='PUT' or (q and 'uploads' in q):headers['Content-Type']='application/octet-stream'
+  if method=='POST' and body:headers['Content-Type']='application/xml'
   c=http.client.HTTPSConnection(self.host,timeout=120)
   try:
    c.request(method,path+('?'+query if query else ''),body if method not in ('GET','DELETE') else None,headers)
@@ -140,7 +145,7 @@ class Blomp:
     try:code=ET.fromstring(r.read(16384)).findtext('{*}Code')
     except Exception:code=None
     detail=' · '+code if code in codes else ''
-    phase='Listagem' if not key else 'Transferência'
+    phase={'GET':'Leitura da cópia' if key else 'Listagem','DELETE':'Exclusão','POST':'Início do envio em partes' if q and 'uploads' in q else 'Finalização do envio','PUT':'Envio direto' if direct else 'Envio da parte '+str((q or {}).get('partNumber',''))}[method]
     raise CloudError(f'Blomp HTTP {r.status} · {phase}{detail}.')
    if sink:
     while True:
@@ -180,6 +185,7 @@ class Blomp:
    h.update(b)
    if out:out.write(b)
    state.update(progress=int(done*100/size),msg=('Baixando e verificando' if out else 'Relendo a cópia na nuvem')+f' · {done*100/size:.1f}%')
+  state.update(msg='Lendo cópia no Blomp…',progress=0)
   self.api('GET',k,sink=sink)
   if not done or done!=size or h.hexdigest()!=k.split('/')[2]:raise CloudError('A cópia não passou na verificação.')
  def upload(self,f,project):
@@ -187,10 +193,16 @@ class Blomp:
   if not size:raise CloudError('Arquivo vazio.')
   with f.open('rb') as fp:
    while b:=fp.read(2**20):
-    engine.check();h.update(b);state.update(msg='Conferindo original · '+f.name,progress=int(fp.tell()*100/size))
+    engine.check();h.update(b);state.update(msg='Conferindo original · '+f.name,progress=int(fp.tell()*10/size))
    k='DesenhoFanart/'+project+'/'+h.hexdigest()+'/'+f.name
    if any(o['key']==k for o in library):return self.receive(k,size)
    record=up.STORE/('envio-'+hashlib.sha256((self.bucket+k).encode()).hexdigest()+'.json')
+   if size<=128*1024**2 and not record.exists():
+    engine.check();fp.seek(0)
+    state.update(msg='Enviando arquivo inteiro · '+f.name,progress=10)
+    self.api('PUT',k,body=fp)
+    return self.receive(k,size)
+   state.update(msg='Abrindo envio em partes · '+f.name,progress=10)
    if record.exists():session=json.loads(record.read_bytes())
    else:
     uid=ET.fromstring(self.api('POST',k,{'uploads':''})[0]).findtext('{*}UploadId')
@@ -244,7 +256,7 @@ def cloudwork(op,d,dest):
   if op!='connect':library=cloud.listing()
   state.update(msg=msg,progress=100)
  except engine.Cancelled:state.update(msg='Operação cancelada. Mantenha os originais.')
- except CloudError as exc:state.update(msg=str(exc)+' Mantenha os originais.')
+ except CloudError as exc:state.update(progress=0,msg=str(exc)+' Mantenha os originais.')
  except Exception:state.update(msg='Não foi possível concluir. Confira a conexão e os arquivos. Mantenha os originais.')
  finally:state.update(busy=False)
 
