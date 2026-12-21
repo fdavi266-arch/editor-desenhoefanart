@@ -35,10 +35,10 @@ def inspect(f):
   fps=re.search(r'Video: .*?([\d.]+) fps',s)
   if not p.stdout:raise ValueError()
   key=secrets.token_hex(8);images[key]=p.stdout
-  meta[f]=dict(key=key,duration=h*3600+m*60+sec,w=w,h=height,fps=fps[1] if fps else '?',mb=round(f.stat().st_size/1e6,1))
+  meta[f]=dict(key=key,thumb=cache_thumb(p.stdout),duration=h*3600+m*60+sec,w=w,h=height,fps=fps[1] if fps else '?',mb=round(f.stat().st_size/1e6,1))
  except Exception:meta[f]=dict(error=True)
-def media(handler,sample=False):
- path=ai_sample if sample else result
+def media(handler,sample=None,video=None):
+ path=sample or video or result
  if not path or not path.is_file():return handler.send_error(404)
  size=path.stat().st_size;start=0;end=size-1
  r=re.fullmatch(r'bytes=(\d+)-(\d*)',handler.headers.get('Range',''))
@@ -179,9 +179,9 @@ def work(options):
   result,count=engine.export([source(f) for f in files],target(),audio=audio,notify=notify,stats=stats,**options)
   if options['quality']=='preview':
    with lock:
-    projects[current]['preview']=dict(path=str(result),stamp=stamp(result),timeline=timeline(),seconds=count/30)
+    projects[current]['preview']=dict(path=str(result),stamp=stamp(result),timeline=timeline(),seconds=count/30,segments=stats.get('segments',[]))
     saveproject()
-  detail=(" · Pausas cortadas: %d (%.1f s das gravações)"%(stats["cuts"],stats["removed"])) if stats else ""
+  detail=(" · Pausas cortadas: %d (%.1f s das gravações)"%(stats["cuts"],stats["removed"])) if "cuts" in stats else ""
   state.update(progress=100,msg=f'Pronto · {count/30:.1f} segundos · {result.name}{detail}')
  except engine.Cancelled:state.update(msg='Operação cancelada.',progress=0)
  except Exception as e:state.update(msg='Falha: '+str(e),progress=0)
@@ -392,11 +392,28 @@ def badge(f):
  if verified(f):return 'Local + Blomp verificado' if local else 'Blomp verificado'
  if f in links and not cloud:return 'Local · nuvem offline' if local else 'Conecte o Blomp'
  return 'Somente local' if local else 'Indisponível'
+def cache_thumb(raw):
+ key=hashlib.sha256(raw).hexdigest()
+ path=up.STORE/'miniaturas'/(key+'.jpg')
+ try:
+  if not path.exists():up.atomic(path,raw)
+  return key
+ except OSError:return ''
+def cover(pr):
+ return next((c['thumb'] for c in reversed(pr.get('clips',[])) if c.get('thumb')),'')
+def cloud_gallery():
+ if not cloud:return []
+ mapping={}
+ for pr in list(projects.values()):
+  for clip in pr.get('clips',[]):
+   ref=clip.get('remote')
+   if ref and ref['bucket']==cloud.bucket and clip.get('thumb'):mapping[ref['key']]=clip['thumb']
+ return [dict(o,thumb=mapping.get(o['key'],'')) for o in library]
 def saveproject():
  if not current:return
  p=projects[current]
  p.update(prefs=up.cfg.get('prefs') or defaults,audio=str(audio or ''),folder=str(folder or ''),
-  clips=[dict(path=str(f),rect=cuts.get(f),remote=links.get(f),stamp=stamps.get(f)) for f in files])
+  clips=[dict(path=str(f),thumb=meta.get(f,{}).get('thumb',''),rect=cuts.get(f),remote=links.get(f),stamp=stamps.get(f)) for f in files])
  data=up.encode(dict(active=current,items=projects))
  if catalog.exists():
   previous=catalog.read_bytes()
@@ -417,7 +434,7 @@ def activate(id):
   f=Path(clip['path']);files.append(f);stamps[f]=clip['stamp']
   if clip['remote']:links[f]=clip['remote']
   if clip['rect']:cuts[f]=clip['rect']
-  meta[f]=dict(error=True)
+  meta[f]=dict(error=True,thumb=clip.get('thumb',''))
   actual=source(f)
   if actual:inspect(actual)
  state.update(msg='',progress=0)
@@ -616,7 +633,7 @@ def preview_info():
 def ai_panel():
  p=projects.get(current,{})
  prev=preview_info()
- return dict(key=bool(ai_key),saved=ai_vault.exists(),length=prev['seconds'] if prev else 0,
+ return dict(segments=prev.get('segments',[]) if prev else [],previewID=hashlib.sha256(up.encode(prev)).hexdigest()[:20] if prev else '',key=bool(ai_key),saved=ai_vault.exists(),length=prev['seconds'] if prev else 0,
   script=p.get('script',''),voice=p.get('voice',up.cfg.get('favorite','Puck')),tone=p.get('tone',tones[0]),
   hint=p.get('hint',''),sample=ai_sample.name if ai_sample else '',
   mix=p.get('mix','') if prev and p.get('mixTrack')==str(audio) else '',
@@ -733,8 +750,10 @@ def ai_job(op,prev,p):
   elif op=='aiSample':
    raw,_=speak('Será que você reconhece esse personagem antes de eu terminar o desenho?',p['voice'])
    sample=up.STORE/('amostra-'+p['voice']+'.wav')
-   up.atomic(sample,raw);ai_sample=sample
-   state.update(progress=100,msg='Amostra pronta para ouvir.')
+   up.atomic(sample,raw)
+   with lock:
+    ai_sample=sample
+    state.update(progress=100,msg='Amostra pronta para ouvir.')
   else:
    track,mix=narrate(prev,p)
    with lock:
@@ -747,7 +766,8 @@ def ai_job(op,prev,p):
  except (TimeoutError,sp.TimeoutExpired):state.update(msg='A operação demorou demais. Confira sua conexão e tente de novo.',progress=0)
  except ValueError as exc:state.update(msg=str(exc)[:220],progress=0)
  except Exception:state.update(msg='Falha na narração. Confira a conexão, o espaço em disco e a disponibilidade do Gemini.',progress=0)
- finally:state.update(busy=False)
+ finally:
+  with lock:state.update(busy=False)
 def save_draft(d):
  if d.get('projectId')!=current:raise ValueError('Reabra o projeto para continuar.')
  if d.get('voice') not in voices or d.get('tone') not in tones:raise ValueError('Escolha uma voz e um estilo.')
@@ -858,7 +878,11 @@ def act(op,d):
   elif op=='audio':audio=chosen[0]
   else:folder=chosen[0]
  elif op=='mute':audio=None
- elif op in ['up','down','remove']:
+ elif op=='move':
+  i,j=int(d['index']),int(d['to'])
+  if 0<=i<len(files) and 0<=j<len(files):files.insert(j,files.pop(i))
+  saveproject()
+ elif op in ['up','down','remove']: 
   i=int(d['index']);j=i+(1 if op=='down' else -1)
   if op=='remove':
    f=files.pop(i);links.pop(f,None);cache.pop(f,None);images.pop(meta.pop(f,{}).get('key'),None);cuts.pop(f,None)
@@ -879,8 +903,22 @@ class Handler(BaseHTTPRequestHandler):
  def do_GET(self):
   if self.headers.get('Host')!=host:return self.send_error(404)
   if self.path.split('?')[0]=='/'+token+'/icon':return self.reply(appicon(self.path.endswith('=white'),16 if '?small=' in self.path else 256),'image/png')
-  if self.path=='/'+token+'/sample':return media(self,True)
-  if self.path=='/'+token+'/video':return media(self)
+  if self.path.startswith('/'+token+'/sample/'):
+   for voice in voices:
+    name='amostra-'+voice+'.wav'
+    if self.path=='/'+token+'/sample/'+name:return media(self,up.STORE/name)
+   return self.send_error(404)
+  if self.path.startswith('/'+token+'/thumb/'):
+   key=self.path.split('/')[-1]
+   if re.fullmatch('[0-9a-f]{64}',key):
+    try:return self.reply((up.STORE/'miniaturas'/(key+'.jpg')).read_bytes(),'image/jpeg')
+    except OSError:pass
+   return self.send_error(404)
+  if self.path.startswith('/'+token+'/preview/'):
+   pr=preview_info()
+   if not pr or self.path.split('/')[-1]!=hashlib.sha256(up.encode(pr)).hexdigest()[:20]:return self.send_error(404)
+   return media(self,video=Path(pr['path']))
+  if self.path.split('?')[0]=='/'+token+'/video':return media(self)
   if self.path.startswith('/'+token+'/img/') and self.path.split('/')[-1] in images:return self.reply(images[self.path.split('/')[-1]],'image/jpeg')
   if self.path!='/'+token or self.headers.get('Host')!=host:return self.send_error(404)
   self.reply(editor_page(),'text/html; charset=utf-8')
@@ -901,7 +939,7 @@ class Handler(BaseHTTPRequestHandler):
      keyAccepted=op=='aiKey'
      if op in ('new','rename','deleteproject','finish','duplicate','locate','frame','prefs','add','remove','up','down','mute','audio','folder','run'):saveproject()
    except Exception as e:state.update(msg=str(e))
-   res=dict(state,keyAccepted=keyAccepted,ai=ai_panel(),current=current,rev=revision,projects=[dict(id=i,name=p['name'],finished=p['finished'],count=len(p.get('clips',[]))) for i,p in projects.items()],remembered=vault.exists(),savedIcon=icon.is_file(),icon=icon.stat().st_mtime_ns if custom_icon() else 0,connected=cloud is not None,library=library,dark=up.cfg.get("dark",False),window=up.cfg.get("window",False),meta=[dict(meta.get(f,{}),rect=cuts.get(f),badge=badge(f),missing=not source(f)) for f in files],updates=up.status(),files=[f.name for f in files],audio=audio.name if audio else '',folder=str(target() if files else folder or 'Pasta do primeiro vídeo'),ready=bool(result))
+   res=dict(state,keyAccepted=keyAccepted,ai=ai_panel(),current=current,rev=revision,outputID=hashlib.sha256(str(result).encode()).hexdigest()[:20] if result else '',projects=[dict(id=i,cover=cover(p),name=p['name'],finished=p['finished'],count=len(p.get('clips',[]))) for i,p in projects.items()],remembered=vault.exists(),savedIcon=icon.is_file(),icon=icon.stat().st_mtime_ns if custom_icon() else 0,connected=cloud is not None,library=cloud_gallery(),dark=up.cfg.get("dark",False),window=up.cfg.get("window",False),meta=[dict(meta.get(f,{}),rect=cuts.get(f),badge=badge(f),missing=not source(f)) for f in files],updates=up.status(),files=[f.name for f in files],audio=audio.name if audio else '',folder=str(target() if files else folder or 'Pasta do primeiro vídeo'),ready=bool(result))
    try:self.reply(json.dumps(res).encode(),'application/json')
    finally:
     if res.get('closing'):server.shutdown()

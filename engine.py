@@ -119,6 +119,7 @@ def export(files,folder,seconds=59,ending=4,mode='motion',fit='center',audio=Non
   seq,ncuts,removed=pause_plan(scores,seconds,ending)
   if stats is not None:stats.update(cuts=ncuts,removed=removed/30)
  else:seq=plan(scores,seconds,ending,mode)
+ if stats is not None:stats["segments"]=[]
  total=sum(map(len,seq));done=0
  W,H=(720,1280) if quality=='preview' else (1080,1920)
  out=folder/('Desenho_'+('Previa_' if W==720 else '')+time.strftime('%Y%m%d_%H%M%S')+'.mp4')
@@ -144,6 +145,7 @@ def export(files,folder,seconds=59,ending=4,mode='motion',fit='center',audio=Non
        if len(data)!=size:break
        enc.stdin.write(data);count+=1;done+=1
        if done%6==1:notify(40+int(58*done/total),f'Montando vídeo {j+1}/{len(files)} · {done/30:.1f}s prontos')
+      if stats is not None:stats["segments"].append(count)
       if dec.wait() or count<1:raise ValueError('Falha no processamento de '+f.name)
      finally:
       if dec.poll() is None:dec.kill();dec.wait()
