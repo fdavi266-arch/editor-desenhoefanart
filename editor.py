@@ -166,6 +166,77 @@ def launch():
      return
  webbrowser.open(url)
 
+# Only temporary copies of removable media. Never substitute a cache for an
+# original during backup verification or mark it as a durable local copy.
+fastCopies={}
+def removable(f):
+ return os.name=='nt' and ctypes.windll.kernel32.GetDriveTypeW(str(f.anchor))==2 and ctypes.windll.kernel32.GetDriveTypeW(str(Path(scratch.name).anchor))==3
+def fast_source(f):
+ entry=fastCopies.get(f)
+ if entry:
+  before,tmp,stored=entry
+  if before==stamp(f) and stamp(tmp)==stored:return tmp
+ return f
+def fingerprint(f,fp,size):
+ h=hashlib.sha256();before=stamp(f);out=None;tmp=None
+ try:
+  if fast_source(f)==f and removable(f) and size<=12*1024**3 and shutil.disk_usage(scratch.name).free>size+6*1024**3:
+   used=sum(x[2][0] for x in fastCopies.values())
+   if used+size<=12*1024**3:
+    tmp=Path(scratch.name)/('usb-'+secrets.token_hex(10)+'.mp4')
+    out=tmp.open('xb')
+ except OSError:out=None
+ try:
+  while b:=fp.read(1024**2):
+   netcheck();h.update(b)
+   if out:
+    try:out.write(b)
+    except OSError:
+     try:out.close()
+     except OSError:pass
+     out=None
+   report(msg='Conferindo original · '+f.name,progress=int(fp.tell()*10/size))
+  if stamp(f)!=before or fp.tell()!=size:raise CloudError('Original alterado durante a leitura.')
+  if out:
+   try:
+    out.close();stored=stamp(tmp)
+    if stored and stored[0]==size:
+     fastCopies[f]=(before,tmp,stored);tmp=None
+   except OSError:pass
+  return h.hexdigest()
+ finally:
+  if tmp:
+   try:
+    if out:out.close()
+    tmp.unlink(missing_ok=True)
+   except OSError:pass
+
+def render_sources():
+ return [fast_source(source(f)) for f in files]
+
+def audio_id(track):
+ return [str(track),stamp(track)] if track else None
+
+def reuse_preview(prev,track):
+ global result
+ if not prev or projects[current].get('manual'):return False
+ path=Path(prev['path'])
+ if prev.get('sound','unknown')==audio_id(track):
+  result=path
+ else:
+  # Copy the already encoded picture verbatim. Replace only the audio stream.
+  out=target()/('Desenho_Previa_'+time.strftime('%Y%m%d_%H%M%S')+'_'+secrets.token_hex(3)+'.mp4')
+  with tempfile.TemporaryDirectory(dir=out.parent) as d:
+   tmp=Path(d)/'preview.mp4'
+   audioArgs=['-i',track,'-map','0:v:0','-map','1:a:0','-c:a','aac','-b:a','192k','-af','apad','-shortest'] if track else ['-an']
+   ai_ff(['-i',path,*audioArgs,'-c:v','copy','-movflags','+faststart',tmp],'atualização do áudio')
+   tmp.rename(out)
+  result=out
+  with lock:
+   prev.update(path=str(out),stamp=stamp(out),sound=audio_id(track));saveproject()
+ state.update(progress=100,msg='Prévia reutilizada · '+result.name)
+ return True
+
 def work(options):
  global result
  try:
@@ -175,25 +246,31 @@ def work(options):
    left=round(elapsed*(100-a)/max(a,1))
    eta=f' · Restam ~{left//60} min {left%60} s' if a>=2 and elapsed>2 else ' · Estimando tempo…'
    state.update(progress=a,msg=b+eta)
+  prev=preview_info()
+  track=None if ai_panel()['stale'] else audio
+  if options['quality']=='preview' and reuse_preview(prev,track):return
   if any(not source(f) for f in files):
    if not cloud or not policy()['recover']:raise ValueError('Recupere os vídeos ausentes.')
    recover()
    if any(not source(f) for f in files):raise ValueError('Localize as gravações que faltam.')
    options.update(cuts={source(f):v for f,v in cuts.items()},durations=[meta[f].get('duration',0) for f in files])
   stats={}
-  prev=preview_info()
+  inputs=render_sources()
+  options['cuts']={src:cuts[f] for f,src in zip(files,inputs) if f in cuts}
+  options['identities']=[(str(f),stamps.get(f)) for f in files]
   if options['quality']=='full' and prev and prev.get('ids'):options['frame_plan']=prev['ids']
-  track=None if ai_panel()['stale'] else audio
-  result,count=engine.export([source(f) for f in files],target(),audio=track,notify=notify,stats=stats,**options)
+  result,count=engine.export(inputs,target(),audio=track,notify=notify,stats=stats,**options)
   if options['quality']=='preview':
    with lock:
     projects[current].update(basePreview=None,manual=[])
-    projects[current]['preview']=dict(ids=[row[:n] for row,n in zip(stats['ids'],stats['segments'])],path=str(result),stamp=stamp(result),timeline=timeline(),seconds=count/30,segments=stats.get('segments',[]))
+    projects[current]['preview']=dict(sound=audio_id(track),ids=[row[:n] for row,n in zip(stats['ids'],stats['segments'])],path=str(result),stamp=stamp(result),timeline=timeline(),seconds=count/30,segments=stats.get('segments',[]))
     saveproject()
   else:
    thumb=final_thumb(result)
    with lock:record_export(result,thumb)
   detail=(" · Pausas cortadas: %d (%.1f s das gravações)"%(stats["cuts"],stats["removed"])) if "cuts" in stats else ""
+  if stats.get('hits'):detail+=f" · Análises reutilizadas: {stats['hits']}"
+  if options.get('frame_plan'):detail+=' · Quadros da prévia reutilizados'
   state.update(progress=100,msg=f'Pronto · {count/30:.1f} segundos · {result.name}{detail}')
  except engine.Cancelled:state.update(msg='Operação cancelada.',progress=0)
  except Exception as e:state.update(msg='Falha: '+str(e),progress=0)
@@ -339,7 +416,7 @@ def clean(d):
 def panel():
  p=projects[current];rows,sig=cleanup_plan()
  jobs=[dict(name=Path(j['path']).name,final=j['final'],error=j.get('error',''),id=j['id'],wrong=bool(cloud and j['bucket'] not in ('',cloud.bucket))) for j in p.get('jobs',[])]
- return dict(finalThumb=p.get("finalThumb",""),cached=bool(cache),options=policy(),capacity=up.cfg.get('capacity',0),folder=prefix(p),jobs=jobs,active=dict(activeJob),final=p.get('finalRef') if exists(p.get('finalRef')) else None,exported=bool(p.get('export')),offer=bool(p.get('offer')),rows=rows,signature=sig)
+ return dict(finalThumb=p.get("finalThumb",""),eco=engine.economical(),cached=bool(cache or fastCopies),options=policy(),capacity=up.cfg.get('capacity',0),folder=prefix(p),jobs=jobs,active=dict(activeJob),final=p.get('finalRef') if exists(p.get('finalRef')) else None,exported=bool(p.get('export')),offer=bool(p.get('offer')),rows=rows,signature=sig)
 def clip_status(f):
  p=projects[current]
  job=next((j for j in p.get('jobs',[]) if not j['final'] and j['path']==str(f)),None)
@@ -353,6 +430,7 @@ def clip_status(f):
  return dict(label='Verificado no Blomp' if verified(f) else badge(f),tone='ok' if verified(f) else 'wait')
 def summary(p):
  return dict(total=sum((c.get('stamp') or [0])[0] for c in p['clips']),safe=sum(exists(c.get('remote')) for c in p['clips']))
+rates={}
 def meter(label,total,start=0,low=10,high=75):
  began=time.monotonic()
  def update(done):
@@ -362,6 +440,14 @@ def meter(label,total,start=0,low=10,high=75):
   if rate>0 and elapsed>=.5:
    left=round((total-done)/rate)
    detail=f' · {rate/1e6:.2f} MB/s · ~{left//60} min {left%60} s nesta etapa'
+   if getattr(transfer,'job',None) and cloud:
+    kind='up' if low==10 else 'down'
+    rates[kind]=rate
+    if 'down' in rates and 'up' in rates:
+     with lock:
+      remaining=sum(j['stamp'][0] for p in projects.values() for j in p.get('jobs',[]) if j['id']!=activeJob.get('id') and eligible(j))
+     eta=round(left+remaining/rates['up']+(remaining+(total if kind=='up' else 0))/rates['down'])
+     detail+=f' · Fila ~{eta//60} min {eta%60} s'
   report(progress=min(high,low+int((high-low)*done/total)),msg=f'{label} · {done/1e6:.1f} de {total/1e6:.1f} MB'+detail)
  return update
 class Blomp:
@@ -398,13 +484,15 @@ class Blomp:
     pos=0
     while True:
      netcheck()
-     chunk=source.read(262144) if direct else source[pos:pos+262144]
+     chunk=source.read(262144) if direct else memoryview(source)[pos:pos+262144]
      if not chunk:break
      yield chunk
      pos+=len(chunk)
-     self.tick(self.offset+pos)
+     if hasattr(transfer,'advance'):transfer.advance(pos)
+     else:self.tick(self.offset+pos)
    body=chunks()
-  c=http.client.HTTPSConnection(self.host,timeout=15 if getattr(self,"connecting",False) else 120)
+  slot=getattr(transfer,'slot',None) if method=='PUT' and not direct else None
+  c=(slot.pop() if slot else None) or http.client.HTTPSConnection(self.host,timeout=15 if getattr(self,"connecting",False) else 120)
   try:
    c.request(method,path+('?'+query if query else ''),body if method not in ('GET','DELETE') else None,headers)
    r=c.getresponse()
@@ -421,8 +509,12 @@ class Blomp:
      if not b:break
      sink(b)
     return
-   return r.read(8*1024**2),r.getheader('ETag')
-  finally:c.close()
+   reply=r.read(8*1024**2),r.getheader('ETag')
+   if slot is not None and not r.will_close and r.isclosed() and c.sock is not None:
+    slot.append(c);c=None
+   return reply
+  finally:
+   if c is not None:c.close()
  def listing(self):
   for version in (2,1):
    try:return self.pages(version)
@@ -469,13 +561,60 @@ class Blomp:
     wait=2*(2**attempt)
     report(msg=f'{phase} · tentativa {attempt+2}/3 em {wait} s · {reason}')
     time.sleep(wait)
+ def upload_parts(self,fp,k,session,record,size):
+  slots=[[],[]]
+  try:self.send_batches(fp,k,session,record,size,slots)
+  finally:
+   for slot in slots:
+    if slot:slot.pop().close()
+ def send_batches(self,fp,k,session,record,size,slots):
+  parts=session['parts'];block=16*1024**2
+  start=min(size,len(parts)*block);fp.seek(start)
+  tick=meter('Enviando · '+fp.name.split(os.sep)[-1],size,start)
+  parent=getattr(transfer,'job',None)
+  # At most two in-flight chunks. Only commit a contiguous confirmed prefix.
+  while fp.tell()<size:
+   netcheck()
+   parallel=not state['busy'] and not engine.economical() and size>=256*1024**2
+   base=fp.tell();first=len(parts)+1
+   buffers=[]
+   for _ in range(2 if parallel else 1):
+    chunk=fp.read(block)
+    if not chunk:break
+    buffers.append(chunk)
+   if not buffers:raise CloudError('O arquivo mudou durante a transferência.')
+   result=[None]*len(buffers);sent=[0]*len(buffers);guard=threading.Lock()
+   def send(i):
+    def advance(n):
+     with guard:
+      sent[i]=max(sent[i],n)
+      tick(base+sum(sent))
+    transfer.advance=advance;transfer.slot=slots[i]
+    if parent is not None:transfer.job=parent
+    try:
+     result[i]=self.retry('Parte '+str(first+i),lambda _:self.api('PUT',k,{'partNumber':first+i,'uploadId':session['uid']},buffers[i])[1])
+    except Exception as exc:result[i]=exc
+    finally:del transfer.advance,transfer.slot
+   if parallel and len(buffers)==2:
+    worker=threading.Thread(target=send,args=(1,),daemon=True);worker.start()
+    try:send(0)
+    finally:worker.join()
+   else:send(0)
+   del chunk,buffers
+   for tag in result:
+    if isinstance(tag,Exception):
+     if str(tag).startswith('Blomp HTTP 404 '):record.unlink(missing_ok=True)
+     raise tag
+    if not tag:raise CloudError('Parte sem confirmação.')
+    parts.append(tag);up.atomic(record,up.encode(session))
+   tick(fp.tell())
  def upload(self,f,project):
-  size=f.stat().st_size;h=hashlib.sha256()
+  size=f.stat().st_size
   if not size:raise CloudError('Arquivo vazio.')
-  with f.open('rb') as fp:
-   while b:=fp.read(2**20):
-    netcheck();h.update(b);report(msg='Conferindo original · '+f.name,progress=int(fp.tell()*10/size))
-   tail='/'+h.hexdigest()+'/'+f.name
+  with f.open('rb') as original:
+   digest=fingerprint(f,original,size)
+  with fast_source(f).open('rb') as fp:
+   tail='/'+digest+'/'+f.name
    keys=['DesenhoFanart/'+folder+tail for folder in (project,compact_folder(project))]
    def checkpoint(key):
     return up.STORE/('envio-'+hashlib.sha256((self.bucket+key).encode()).hexdigest()+'.json')
@@ -512,22 +651,10 @@ class Blomp:
      except CloudError as err:raise CloudError('Envio em partes indisponível após 3 tentativas. Alternativa · '+str(err)) from None
     record=checkpoint(k)
     session=dict(uid=uid,parts=[]);up.atomic(record,up.encode(session))
-   parts=session['parts'];block=16*1024**2
-   fp.seek(min(size,len(parts)*block))
-   self.tick=meter('Enviando · '+f.name,size,fp.tell())
-   while b:=fp.read(block):
-    netcheck()
-    self.offset=fp.tell()-len(b)
-    try:etag=self.retry('Parte '+str(len(parts)+1),lambda _:self.api('PUT',k,{'partNumber':len(parts)+1,'uploadId':session['uid']},b)[1])
-    except CloudError as e:
-     if str(e).startswith('Blomp HTTP 404 '):record.unlink(missing_ok=True)
-     raise
-    if not etag:raise CloudError('Parte sem confirmação.')
-    parts.append(etag);up.atomic(record,up.encode(session))
-    self.tick(fp.tell())
+   self.upload_parts(fp,k,session,record,size)
    report(progress=75,msg='Confirmando envio no Blomp…')
    netcheck();root=ET.Element('CompleteMultipartUpload')
-   for n,etag in enumerate(parts,1):
+   for n,etag in enumerate(session['parts'],1):
     p=ET.SubElement(root,'Part');ET.SubElement(p,'PartNumber').text=str(n);ET.SubElement(p,'ETag').text=etag
    try:
     reply=self.api('POST',k,{'uploadId':session['uid']},ET.tostring(root))[0]
@@ -1167,6 +1294,9 @@ def act(op,d):
   return
  p=projects[current]
  if op=='clearTemp':
+  if activeJob:raise ValueError('Aguarde o envio antes de liberar as cópias temporárias.')
+  for _,tmp,_ in fastCopies.values():tmp.unlink(missing_ok=True)
+  fastCopies.clear()
   if not cloud:raise ValueError('Conecte o Blomp primeiro.')
   for f in list(cache):
    if not verified(f) and stamp(f)!=stamps.get(f):raise ValueError('Confira a cópia no Blomp primeiro.')
@@ -1288,7 +1418,7 @@ def act(op,d):
   elif 0<=j<len(files):files[i],files[j]=files[j],files[i]
  elif op=='run':
   if not files:raise ValueError('Selecione seus vídeos.')
-  if any(not source(f) for f in files) and not (cloud and policy()['recover']):raise ValueError('Recupere ou localize os vídeos ausentes.')
+  if any(not source(f) for f in files) and not (cloud and policy()['recover']) and not (d['quality']=='preview' and preview_info() and not projects[current].get('manual')):raise ValueError('Recupere ou localize os vídeos ausentes.')
   if projects[current].get('manual') and (d.get('quality')!='full' or not preview_info()) and not d.get('resetCuts'):raise ValueError('Restaure a montagem anterior ou gere nova prévia para substituir os cortes.')
   if d.get('quality')=='full' and ai_panel()['stale']:raise ValueError('A narração anterior não corresponde à edição atual. Gere outra ou retire o áudio.')
   if audio and not audio.is_file():raise ValueError('Selecione novamente a narração ou retire o áudio.')
