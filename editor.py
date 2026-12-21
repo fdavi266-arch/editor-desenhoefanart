@@ -624,9 +624,18 @@ def ai_panel():
 def ai_connect(d):
  global ai_key
  key=d.get('key','').strip()
- if not re.fullmatch('[a-zA-Z0-9_-]{20,256}',key):raise ValueError('Confira a chave do Google AI Studio.')
- if d.get('keep'):up.atomic(ai_vault,protect(key.encode()))
- else:ai_vault.unlink(missing_ok=True)
+ if not key:raise ValueError('Cole a chave completa do AI Studio.')
+ if len(key)<20 or len(key)>4096 or not re.fullmatch(r'[!-~]+',key):
+  raise ValueError('Copie a chave completa pelo botão de copiar do AI Studio, sem espaços internos ou quebras de linha.')
+ if d.get('keep'):
+  try:
+   sealed=protect(key.encode())
+   if protect(sealed,True)!=key.encode():raise ValueError
+   up.atomic(ai_vault,sealed)
+  except Exception:raise ValueError('Falha ao salvar com a proteção do Windows. Desmarque Guardar e clique novamente para usar só nesta sessão.') from None
+ else:
+  try:ai_vault.unlink(missing_ok=True)
+  except OSError:raise ValueError('Não foi possível remover a chave anterior do Windows.') from None
  ai_key=key
  state.update(msg='Chave configurada. O Google vai validá-la na primeira solicitação.')
 def ai_load():
@@ -878,6 +887,7 @@ class Handler(BaseHTTPRequestHandler):
  def do_POST(self):
   if self.path!='/'+token or self.headers.get('Origin')!='http://'+host or self.headers.get('Host')!=host or self.headers.get('X-Editor')!='local':return self.send_error(403)
   with lock:
+   keyAccepted=False
    try:
     d=json.loads(self.rfile.read(min(32768,int(self.headers['Content-Length']))))
     op=d['op']
@@ -886,10 +896,12 @@ class Handler(BaseHTTPRequestHandler):
       prefs=preferences(d['settings'])
       if prefs!=up.cfg.get('prefs'):up.save(prefs=prefs);saveproject()
      if not state['busy'] and d.get('draft'):save_draft(d['draft'])
+     if op=='aiKey' and state['busy']:raise ValueError('Aguarde a tarefa atual antes de configurar a chave.')
      act(op,d)
+     keyAccepted=op=='aiKey'
      if op in ('new','rename','deleteproject','finish','duplicate','locate','frame','prefs','add','remove','up','down','mute','audio','folder','run'):saveproject()
    except Exception as e:state.update(msg=str(e))
-   res=dict(state,ai=ai_panel(),current=current,rev=revision,projects=[dict(id=i,name=p['name'],finished=p['finished'],count=len(p.get('clips',[]))) for i,p in projects.items()],remembered=vault.exists(),savedIcon=icon.is_file(),icon=icon.stat().st_mtime_ns if custom_icon() else 0,connected=cloud is not None,library=library,dark=up.cfg.get("dark",False),window=up.cfg.get("window",False),meta=[dict(meta.get(f,{}),rect=cuts.get(f),badge=badge(f),missing=not source(f)) for f in files],updates=up.status(),files=[f.name for f in files],audio=audio.name if audio else '',folder=str(target() if files else folder or 'Pasta do primeiro vídeo'),ready=bool(result))
+   res=dict(state,keyAccepted=keyAccepted,ai=ai_panel(),current=current,rev=revision,projects=[dict(id=i,name=p['name'],finished=p['finished'],count=len(p.get('clips',[]))) for i,p in projects.items()],remembered=vault.exists(),savedIcon=icon.is_file(),icon=icon.stat().st_mtime_ns if custom_icon() else 0,connected=cloud is not None,library=library,dark=up.cfg.get("dark",False),window=up.cfg.get("window",False),meta=[dict(meta.get(f,{}),rect=cuts.get(f),badge=badge(f),missing=not source(f)) for f in files],updates=up.status(),files=[f.name for f in files],audio=audio.name if audio else '',folder=str(target() if files else folder or 'Pasta do primeiro vídeo'),ready=bool(result))
    try:self.reply(json.dumps(res).encode(),'application/json')
    finally:
     if res.get('closing'):server.shutdown()
