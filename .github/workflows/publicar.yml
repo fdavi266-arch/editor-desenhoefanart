@@ -1,0 +1,34 @@
+name: Publicar editor
+on:
+  push:
+    branches: [main]
+    paths: [VERSION]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: publicar-editor
+  cancel-in-progress: false
+jobs:
+  publicar:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Validar componentes
+        run: |
+          python3 -I -m py_compile engine.py editor.py
+          sed -n '/^<script>$/,/^<\/script>/p' index.html | sed '1d;$d' | node --check
+      - name: Assinar
+        env:
+          EDITOR_SEED: ${{ secrets.EDITOR_SEED }}
+        run: node sign.cjs
+      - name: Publicar arquivos assinados
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v$(cat VERSION)"
+          gh release create "$tag" out/* --target "$GITHUB_SHA" --latest --title "Editor DesenhoFanart $tag" --notes "Atualização assinada para o editor portátil."
