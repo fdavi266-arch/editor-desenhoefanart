@@ -404,7 +404,7 @@ class Blomp:
      pos+=len(chunk)
      self.tick(self.offset+pos)
    body=chunks()
-  c=http.client.HTTPSConnection(self.host,timeout=120)
+  c=http.client.HTTPSConnection(self.host,timeout=15 if getattr(self,"connecting",False) else 120)
   try:
    c.request(method,path+('?'+query if query else ''),body if method not in ('GET','DELETE') else None,headers)
    r=c.getresponse()
@@ -433,7 +433,8 @@ class Blomp:
   if version==2:q['list-type']='2'
   seen=set()
   while True:
-   netcheck();root=ET.fromstring(self.api('GET',q=q)[0])
+   if not getattr(self,'connecting',False):netcheck()
+   root=ET.fromstring(self.api('GET',q=q)[0])
    if root.tag.split('}')[-1]!='ListBucketResult':raise CloudError('Resposta de listagem inesperada.')
    last=None
    for obj in root.findall('{*}Contents'):
@@ -749,16 +750,65 @@ def install_shortcut():
  except Exception:
   state.update(msg='Não foi possível criar o atalho. Tente em Meus projetos → Personalizar ícone.')
 
-def cloudwork(op,d,dest):
+connection=dict(running=False,message='',savedSession=False)
+def start_connection(data=None):
+ if connection['running'] or cloud:return
+ connection.update(running=True,message='Conectando ao Blomp…',savedSession=False)
+ threading.Thread(target=connect_worker,args=(data,),daemon=True).start()
+
+def connect_worker(data):
  global cloud,library
+ automatic=data is None
+ message='Não foi possível conectar ao Blomp. Tente novamente.'
  try:
-  if op=='connect':
-   candidate=Blomp(d);items=candidate.listing();cloud=candidate;library=items
-   if not d.get('automatic'):
-    if d.get('keep'):up.atomic(vault,protect(up.encode({x:d[x].strip() for x in ('bucket','access','secret')})))
-    else:vault.unlink(missing_ok=True)
-   msg='Blomp conectado. Use Recuperar ausentes para baixar os vídeos vinculados.' if any(not source(f) for f in files) else 'Blomp conectado.'
-  elif op=='clean':msg=clean(d)
+  if automatic:
+   try:data=json.loads(protect(vault.read_bytes(),True))
+   except Exception:
+    message='O Windows não conseguiu abrir a chave salva. Confira o usuário do Windows ou configure a chave novamente.'
+    return
+  candidate=Blomp(data)
+  candidate.connecting=True
+  for attempt,protocol in enumerate((2,1,2),1):
+   connection.update(message=f'Conectando ao Blomp · tentativa {attempt}/3…')
+   try:
+    items=candidate.pages(protocol)
+    break
+   except (CloudError,OSError,http.client.HTTPException,ET.ParseError) as exc:
+    detail=str(exc) if isinstance(exc,CloudError) else ''
+    if detail.startswith(('Blomp HTTP 401 ','Blomp HTTP 403 ')):
+     message='O Blomp recusou o acesso. Confira a chave, as permissões da pasta e o relógio do PC. '+detail
+     return
+    if detail and not re.match(r'Blomp HTTP (408|429|500|501|502|503|504) ',detail):
+     message=detail
+     return
+    if attempt==3:
+     message=('Falha do serviço durante a listagem. '+detail if detail else 'Falha de rede ou resposta incompleta do Blomp.')+' Foram feitas 3 tentativas.'
+     return
+    time.sleep(2**attempt)
+  candidate.connecting=False
+  saved=automatic
+  message='Blomp conectado.'
+  if not automatic and data.get('keep'):
+   try:
+    raw=up.encode({x:data[x].strip() for x in ('bucket','access','secret')})
+    sealed=protect(raw)
+    if protect(sealed,True)!=raw:raise ValueError
+    up.atomic(vault,sealed);saved=True
+   except Exception:message='Conectado só nesta sessão. O Windows não conseguiu guardar a nova chave.'
+  with lock:
+   library=items;cloud=candidate
+   connection.update(savedSession=saved)
+ except CloudError as exc:message=str(exc)
+ except Exception:pass
+ finally:
+  with lock:
+   if not cloud and vault.is_file():message+=' A chave salva foi mantida.'
+   connection.update(running=False,message=message)
+
+def cloudwork(op,d,dest):
+ global library
+ try:
+  if op=='clean':msg=clean(d)
   elif op=='restore':
    library=cloud.listing();msg=recover()
   elif op in ('retrieve','erase'):
@@ -778,7 +828,7 @@ def cloudwork(op,d,dest):
     except Exception:f.unlink(missing_ok=True);raise
     inspect(f);files.append(f);stamps[f]=stamp(f);remember(f,k,obj['size']);msg='Cópia verificada e adicionada à edição. Arquivo salvo em '+str(f)
   else:msg='Biblioteca atualizada.'
-  if op!='connect':library=cloud.listing()
+  library=cloud.listing()
   state.update(msg=msg,progress=100)
  except engine.Cancelled:state.update(progress=0,msg='Operação cancelada. Mantenha os originais.')
  except CloudError as exc:state.update(progress=0,msg=str(exc)+' Mantenha os originais.')
@@ -1071,6 +1121,10 @@ def save_draft(d):
 
 def ai_act(op,d):
  global ai_key,result,ai_sample
+ if op=='aiReload':
+  ai_load()
+  if ai_key:state.update(msg='Chave do Gemini recuperada neste PC.')
+  return
  if op=='aiKey':ai_connect(d);return
  if op=='aiForget':
   ai_key='';ai_vault.unlink(missing_ok=True);state.update(msg='Chave do Gemini removida deste PC.');return
@@ -1141,7 +1195,16 @@ def act(op,d):
   saveproject();return
  if activeJob and op in ('connect','disconnect','refresh','restore','clean','retrieve','erase','deleteproject','locate'):
   raise ValueError('Aguarde o envio em segundo plano terminar.')
- if op=='disconnect':vault.unlink(missing_ok=True);cloud=None;library=[];state.update(msg='Blomp desconectado. Credenciais removidas.');return
+ if op in ('connect','reconnect','disconnect','signout'):
+  if connection['running'] or activeJob:raise ValueError('Aguarde a operação no Blomp.')
+  if op in ('connect','reconnect'):
+   start_connection(d if op=='connect' else None);return
+  if op=='disconnect':
+   if d.get('confirm')!='forget':raise ValueError('Confirme para remover a chave salva.')
+   vault.unlink(missing_ok=True)
+  cloud=None;library=[]
+  connection.update(savedSession=False,message='Chave removida deste PC.' if op=='disconnect' else 'Blomp desconectado nesta sessão.')
+  return
  if op=='save':saveproject();state.update(msg='Projeto salvo neste PC.');return
  if op in ('new','rename','duplicate'):
   name=d['name'].strip()
@@ -1172,8 +1235,8 @@ def act(op,d):
   if not cloud:state.update(msg='Conecte o Blomp e use Recuperar ausentes ou localize os vídeos.');return
   if not policy()['recover']:return
   op='restore'
- if op in ('connect','refresh','clean','retrieve','erase','restore'):
-  if op!='connect' and cloud is None:raise ValueError('Conecte o Blomp.')
+ if op in ('refresh','clean','retrieve','erase','restore'):
+  if cloud is None:raise ValueError('Conecte o Blomp.')
   # Transfers use a dedicated worker.
   dest=pick('folder') if op=='retrieve' else [None]
   if not dest:return
@@ -1277,16 +1340,14 @@ class Handler(BaseHTTPRequestHandler):
      if op in ('new','rename','deleteproject','finish','duplicate','locate','frame','prefs','add','remove','up','down','mute','audio','folder','run'):saveproject()
    except Exception as e:state.update(msg=str(e))
    pump()
-   res=dict(state,sync=panel(),aiSeconds=int(time.monotonic()-state['aiStarted']) if state.get('aiStarted') else None,keyAccepted=keyAccepted,ai=ai_panel(),current=current,rev=revision,outputID=hashlib.sha256(str(result).encode()).hexdigest()[:20] if result else '',projects=[dict(**summary(p),id=i,cover=cover(p),name=p['name'],finished=p['finished'],count=len(p.get('clips',[]))) for i,p in projects.items()],remembered=vault.exists(),savedIcon=icon.is_file(),icon=icon.stat().st_mtime_ns if custom_icon() else 0,connected=cloud is not None,library=cloud_gallery(),dark=up.cfg.get("dark",False),window=up.cfg.get("window",False),meta=[dict(meta.get(f,{}),rect=cuts.get(f),bytes=(stamps.get(f) or [0])[0],sync=clip_status(f),badge=badge(f),missing=not source(f)) for f in files],updates=up.status(),files=[f.name for f in files],audio=audio.name if audio else '',folder=str(target() if files else folder or 'Pasta do primeiro vídeo'),ready=bool(result))
+   res=dict(state,connection=dict(connection),sync=panel(),aiSeconds=int(time.monotonic()-state['aiStarted']) if state.get('aiStarted') else None,keyAccepted=keyAccepted,ai=ai_panel(),current=current,rev=revision,outputID=hashlib.sha256(str(result).encode()).hexdigest()[:20] if result else '',projects=[dict(**summary(p),id=i,cover=cover(p),name=p['name'],finished=p['finished'],count=len(p.get('clips',[]))) for i,p in projects.items()],remembered=vault.exists(),savedIcon=icon.is_file(),icon=icon.stat().st_mtime_ns if custom_icon() else 0,connected=cloud is not None,library=cloud_gallery(),dark=up.cfg.get("dark",False),window=up.cfg.get("window",False),meta=[dict(meta.get(f,{}),rect=cuts.get(f),bytes=(stamps.get(f) or [0])[0],sync=clip_status(f),badge=badge(f),missing=not source(f)) for f in files],updates=up.status(),files=[f.name for f in files],audio=audio.name if audio else '',folder=str(target() if files else folder or 'Pasta do primeiro vídeo'),ready=bool(result))
    try:self.reply(json.dumps(res).encode(),'application/json')
    finally:
     if res.get('closing'):server.shutdown()
 if __name__=='__main__':
  boot()
  ai_load()
- if vault.exists():
-  try:act('connect',dict(json.loads(protect(vault.read_bytes(),True)),automatic=True))
-  except Exception:state.update(msg='Não foi possível recuperar a chave. Reconecte o Blomp.')
+ if vault.is_file():start_connection()
  server=ThreadingHTTPServer(('127.0.0.1',0),Handler)
  host='127.0.0.1:'+str(server.server_port);url='http://'+host+'/'+token
  print('Mantenha esta janela aberta. Se o navegador nao abrir, copie este endereco:',url,flush=True)
