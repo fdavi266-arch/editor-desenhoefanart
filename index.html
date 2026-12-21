@@ -203,8 +203,17 @@ footer{margin:14px 0}
 </section><section><h2><span class="step">2</span>Montagem</h2>
 <div class="fields"><label>Limite (s)<input id="seconds" type="number" min="10" max="60" value="59"></label><label>Final em 1× (s)<input id="ending" type="number" min="0" max="8" value="4"></label></div>
 <label>Ritmo<select id="mode"><option value="pauses" selected>Uniforme sem pausas</option><option value="motion">Priorizar movimento</option><option value="uniform">Velocidade uniforme</option></select></label>
+<label id="paperControl" hidden>Priorizar traços que ficam na folha<select id="strength"><option value="off">Desligado · movimento original</option><option value="soft">Leve</option><option value="balanced" selected>Equilibrado</option><option value="strong">Forte · menos movimentos passageiros</option></select></label>
 <label>Enquadramento<select id="fit"><option value="center">Centro da folha · recorta as laterais</option><option value="whole">Imagem inteira · sem recorte</option></select></label>
-<label>Salvar em</label><small id="dir"></small><button onclick="send('folder')">Escolher pasta</button></section></article><section id="trackBox" hidden><div class="top"><h2>Linha do tempo</h2><small id="trackNote"></small></div><div id="strip"></div></section>
+<label>Salvar em</label><small id="dir"></small><button onclick="send('folder')">Escolher pasta</button></section></article><section id="trackBox" hidden><div class="top"><h2>Linha do tempo</h2><small id="trackNote"></small></div><div id="strip"></div>
+<small id="cutHint"></small>
+<div id="cutTools" hidden>
+<p>Pause no monitor e marque o início e o fim do trecho a retirar. Você também pode digitar os segundos.</p>
+<div class="row">
+<label>Início (s)<input type="number" min="0" step="0.001" id="cutA" value="0"></label><button onclick="markCut('cutA')">Marcar início</button>
+<label>Fim (s)<input type="number" min="0" step="0.001" id="cutB" value="0"></label><button onclick="markCut('cutB')">Marcar fim</button>
+</div><div class="row"><button id="applyCut" onclick="cutAction('trim')">Remover trecho</button><button id="undoCut" onclick="cutAction('untrim')">Desfazer último corte</button></div>
+<small>O corte usa a prévia e preserva os originais. Guarde a prévia inicial para desfazer. Reajuste a narração após os cortes.</small></div></section>
 <section id="studio">
 <details id="aiSection"><summary><span class="step">3</span><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M9 5A3 3 0 0 1 15 5V12A3 3 0 0 1 9 12Z M5 10V12A7 7 0 0 0 19 12V10M12 19V22M9 22H15"/></svg>Narração inteligente <small>Gemini · opcional</small></summary>
 <div class="top"><strong id="aiLength"></strong><button onclick="run('preview')">Gerar prévia 720p</button></div>
@@ -222,8 +231,9 @@ footer{margin:14px 0}
 <button onclick="doAI('aiSample')">Ouvir amostra</button><button onclick="doAI('aiFavorite')">Definir como favorita</button></div>
 <audio id="voiceSample" controls hidden></audio>
 <p>O editor ajusta a duração da fala à montagem. A nova voz substitui o áudio ativo após a geração. O roteiro e a faixa ficam neste PC.</p>
-<div class="row"><button class="primary" id="speakAI" onclick="doAI('aiVoice')">Gerar voz e sincronizar</button><button id="aiWatch" onclick="send('aiWatch')">Assistir à prévia narrada</button></div>
-<p id="aiWarning" hidden>A montagem, o roteiro ou a voz mudou. Gere uma nova narração antes de exportar ou retire o áudio anterior.</p>
+<label>Silêncio desejado no final (s)<select id="tail" onchange="countAI()"><option>0</option><option>1</option><option selected>2</option><option>3</option><option>4</option><option>5</option></select></label>
+<div class="row"><button hidden id="refit" onclick="doAI('aiRefit')">Reajustar voz salva neste PC</button><button class="primary" id="speakAI" onclick="doAI('aiVoice')">Gerar voz e sincronizar</button><button id="aiWatch" onclick="send('aiWatch')">Assistir à prévia narrada</button></div>
+<p id="aiWarning" hidden>A montagem, o roteiro ou a voz mudou. Reajuste a voz salva, gere outra narração ou retire o áudio anterior.</p>
 <div id="aiInfo" role="status"></div><button id="stopAI" hidden onclick="send('cancel')">Cancelar</button>
 </details></section>
 <footer><small>9:16 · MP4 · 30 fps · Full HD</small><div><button onclick="run('preview')"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M6 3L20 12L6 21Z"/></svg>Prévia 720p</button> <button class="primary" onclick="run('full')"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M12 16V3M6 9L12 3L18 9M3 16V21H21V16"/></svg>Exportar 1080p</button></div></footer>
@@ -301,7 +311,19 @@ screenPlayer.ontimeupdate=paintTime
 screenPlayer.onloadedmetadata=paintTime
 screenPlayer.onplay=()=>el('voiceSample').pause()
 el('voiceSample').onplay=()=>screenPlayer.pause()
+function markCut(id){screenPlayer.pause();el(id).value=screenPlayer.currentTime.toFixed(3)}
+function cutAction(op){
+ screenPlayer.pause()
+ send(op,{a:el('cutA').value,b:el('cutB').value,id:aiState.previewID})
+}
 function editDesk(d){
+ el('cutTools').hidden=!d.ai.canTrim
+ el('cutHint').textContent=d.ai.canTrim?d.ai.manual+' corte(s) manual(is)':d.ai.manual?'A montagem mudou. Restaure os ajustes anteriores para recuperar os cortes.':'Gere uma nova prévia para remover trechos.'
+ el('undoCut').hidden=!d.ai.manual
+ if(el('cutTools').dataset.id!==d.ai.previewID){
+  el('cutTools').dataset.id=d.ai.previewID
+  el('cutA').value=el('cutB').value='0'
+ }
  const url=d.ready?'/video?v='+d.outputID:d.ai.previewID?'/preview/'+d.ai.previewID:''
  if(url!==movieURL){
   movieURL=url;screenPlayer.pause()
@@ -345,8 +367,8 @@ function projectPanel(d){
  const pr=d.projects.find(p=>p.id===d.current)
  activeName=pr.name;activeId=d.current
  if(revision!==d.rev){
-  revision=d.rev;dirty=false
-  for(const k of ['seconds','ending','mode','fit'])if(k in d.updates.prefs)el(k).value=d.updates.prefs[k]
+  revision=d.rev;dirty=false;el('strength').value=d.updates.prefs.strength||'off'
+  for(const k of ['seconds','ending','mode','fit','strength'])if(k in d.updates.prefs)el(k).value=d.updates.prefs[k]
   el('project').value=pr.name.replace(/[^\p{L}\p{N}_ -]/gu,'').trim()||'Desenhos'
  }
  const sig=JSON.stringify([d.projects,d.current])
@@ -440,7 +462,7 @@ function setupAI(){
  send('aiKey',{key,keep:el('aiKeep').checked})
 }
 function aiDraft(){
- return {projectId:activeId,voice:el('aiVoice').value,tone:el('aiTone').value,hint:el('aiHint').value,script:el('scriptAI').value}
+ return {tail:+el("tail").value,projectId:activeId,voice:el('aiVoice').value,tone:el('aiTone').value,hint:el('aiHint').value,script:el('scriptAI').value}
 }
 function doAI(op){
  const q=aiDraft()
@@ -454,7 +476,7 @@ function doAI(op){
 }
 function countAI(){
  const words=el('scriptAI').value.match(/\S+/g)||[]
- el('aiWords').textContent=words.length+' palavras'+(aiState.length?' · alvo aproximado de '+Math.round((aiState.length-1)*2.1):'')
+ el('aiWords').textContent=words.length+' palavras'+(aiState.length?' · alvo aproximado de '+Math.max(6,Math.round((aiState.length-Number(el("tail").value))*2.35)):'')
 }
 el('scriptAI').oninput=countAI
 el('aiVoice').onchange=()=>{el('voiceSample').pause();el('voiceSample').hidden=true}
@@ -462,8 +484,9 @@ el('viewer').addEventListener('play',()=>el('voiceSample').pause(),true)
 function renderAI(d,op){
  let a=d.ai
  aiState=a
+ el("refit").hidden=!a.reuse||!a.length
  if(d.current!==aiProject){
-  aiProject=d.current;el('aiHint').value=a.hint;el('aiTone').value=a.tone;el('aiVoice').value=a.voice
+  el("tail").value=a.tail;aiProject=d.current;el('aiHint').value=a.hint;el('aiTone').value=a.tone;el('aiVoice').value=a.voice
   el('aiConfig').open=!a.key;el('aiKeep').checked=a.saved
   el('scriptAI').value=a.script
  }else if(a.script!==aiLast)el('scriptAI').value=a.script
@@ -504,20 +527,25 @@ function channel(){
 }
 function drawUpdate(u,busy){
  if(initial||refresh){el('repo').value=u.repo;el('auto').checked=u.auto;el('pub').value=u.pub;refresh=false}
- if(initial){for(const k of ['seconds','ending','mode','fit'])if(k in u.prefs)el(k).value=u.prefs[k];initial=false}
+ if(initial){for(const k of ['seconds','ending','mode','fit','strength'])if(k in u.prefs)el(k).value=u.prefs[k];initial=false}
  el('version').textContent=u.version;
  el('updateMsg').textContent=u.message;el('notice').hidden=!u.message||u.message==='Nenhuma versão nova encontrada.';el('notice').textContent=u.message;
  for(const k of ['zip','check','channel','prepare','undo'])el(k).disabled=busy||u.working||(u.pending&&k!=='undo')
  el('undo').hidden=!u.undo;el('check').disabled||=!u.repo;
  el('release').hidden=!u.repo;if(u.repo)el('release').href='https://github.com/'+u.repo+'/releases/new'
 }
-for(const k of ['seconds','ending','mode','fit'])el(k).onchange=()=>{dirty=true}
-function run(quality){let o={quality};for(let k of ['seconds','ending','mode','fit']){if(!el(k).reportValidity()||!el(k).value)return;o[k]=el(k).value}send('run',o)}
+for(const k of ['seconds','ending','mode','fit','strength'])el(k).onchange=()=>{dirty=true;el('paperControl').hidden=el('mode').value!=='motion'}
+function run(quality){let o={quality};
+ if(quality==='preview'&&aiState.manual){
+  if(!confirm('Gerar outra prévia substitui todos os cortes manuais. Continuar?'))return
+  o.resetCuts=true
+ }
+ for(let k of ['seconds','ending','mode','fit','strength']){if(!el(k).reportValidity()||!el(k).value)return;o[k]=el(k).value}send('run',o)}
 let poll=false;
 setInterval(()=>{
  if(pending)return;
  if(dirty){
-  const o={};for(const k of ['seconds','ending','mode','fit']){if(!el(k).checkValidity()||!el(k).value){dirty=false;return}o[k]=el(k).value}
+  const o={};for(const k of ['seconds','ending','mode','fit','strength']){if(!el(k).checkValidity()||!el(k).value){dirty=false;return}o[k]=el(k).value}
   dirty=false;send('prefs',o)
  }else if(poll)send('state')
 },800)
@@ -526,7 +554,7 @@ async function send(op,more={}){
  pending=true;
  if(op!=='state'&&op!=='cancel'&&!initial){
   if(['exit','save','run','open','new','duplicate','finish','rename'].includes(op))more.draft=aiDraft()
-  const settings={};for(const k of ['seconds','ending','mode','fit'])settings[k]=el(k).value
+  const settings={};for(const k of ['seconds','ending','mode','fit','strength'])settings[k]=el(k).value
   if(+settings.seconds>=10&&+settings.seconds<=60&&+settings.ending>=0&&+settings.ending<=8&&Number.isInteger(+settings.seconds)&&Number.isInteger(+settings.ending)&&settings.ending!=='')more.settings=settings
  }
  try{let r=await fetch(location.pathname,{method:'POST',headers:{'X-Editor':'local'},body:JSON.stringify({op,...more})});let d=await r.json();
@@ -555,7 +583,7 @@ async function send(op,more={}){
 
  el('sound').textContent=d.audio||'Sem narração. O som das gravações será removido.';el('mute').hidden=!d.audio;el('dir').textContent=d.folder;
  el('status').hidden=!d.msg;el('msg').textContent=d.msg;el('progress').value=d.progress;el('cancel').hidden=!d.busy;el('show').hidden=el('play').hidden=!d.ready;
- cloudPanel(d);document.querySelectorAll('button,input,select').forEach(b=>b.disabled=d.busy&&!['cancel','stopCloud','stopAI'].includes(b.id)&&b.textContent!=='Fechar');drawUpdate(d.updates,d.busy);renderAI(d,op);speed();poll=d.busy||d.updates.working;
+ cloudPanel(d);document.querySelectorAll('button,input,select').forEach(b=>b.disabled=d.busy&&!['cancel','stopCloud','stopAI'].includes(b.id)&&b.textContent!=='Fechar');drawUpdate(d.updates,d.busy);renderAI(d,op);el('paperControl').hidden=el('mode').value!=='motion';speed();poll=d.busy||d.updates.working;
  }catch(e){if(op==='aiKey')el('keyFeedback').textContent='Falha de comunicação com o editor. Tente novamente.';poll=false;el('status').hidden=false;el('msg').textContent='Conexão local interrompida. Abra o editor novamente.'}finally{pending=false}}
 send('state')
 </script></html>

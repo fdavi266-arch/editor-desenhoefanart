@@ -176,10 +176,14 @@ def work(options):
    eta=f' · Restam ~{left//60} min {left%60} s' if a>=2 and elapsed>2 else ' · Estimando tempo…'
    state.update(progress=a,msg=b+eta)
   stats={}
-  result,count=engine.export([source(f) for f in files],target(),audio=audio,notify=notify,stats=stats,**options)
+  prev=preview_info()
+  if options['quality']=='full' and prev and prev.get('ids'):options['frame_plan']=prev['ids']
+  track=None if ai_panel()['stale'] else audio
+  result,count=engine.export([source(f) for f in files],target(),audio=track,notify=notify,stats=stats,**options)
   if options['quality']=='preview':
    with lock:
-    projects[current]['preview']=dict(path=str(result),stamp=stamp(result),timeline=timeline(),seconds=count/30,segments=stats.get('segments',[]))
+    projects[current].update(basePreview=None,manual=[])
+    projects[current]['preview']=dict(ids=[row[:n] for row,n in zip(stats['ids'],stats['segments'])],path=str(result),stamp=stamp(result),timeline=timeline(),seconds=count/30,segments=stats.get('segments',[]))
     saveproject()
   detail=(" · Pausas cortadas: %d (%.1f s das gravações)"%(stats["cuts"],stats["removed"])) if "cuts" in stats else ""
   state.update(progress=100,msg=f'Pronto · {count/30:.1f} segundos · {result.name}{detail}')
@@ -207,7 +211,9 @@ def manage(op,d):
  except Exception as exc:up.message=str(exc)[:160]
 def preferences(d):
  if d['mode'] not in ('motion','uniform','pauses') or d['fit'] not in ('center','whole'):raise ValueError('Opção inválida.')
- return dict(seconds=max(10,min(60,int(d['seconds']))),ending=max(0,min(8,int(d['ending']))),mode=d['mode'],fit=d['fit'])
+ strength=d.get('strength','off') if d['mode']=='motion' else 'off'
+ if strength not in ('off','soft','balanced','strong'):raise ValueError('Intensidade inválida.')
+ return dict(**({'strength':strength} if strength!='off' else {}),seconds=max(10,min(60,int(d['seconds']))),ending=max(0,min(8,int(d['ending']))),mode=d['mode'],fit=d['fit'])
 import hashlib,hmac,datetime,http.client,urllib.parse,xml.etree.ElementTree as ET,shutil,tempfile
 cloud=None
 library=[]
@@ -362,7 +368,7 @@ import ctypes,struct
 vault=up.STORE/'blomp.dpapi'
 catalog=up.STORE/'projetos.json'
 icon=up.STORE/'icone.png'
-defaults=dict(seconds=59,ending=4,mode='pauses',fit='center')
+defaults=dict(seconds=59,ending=4,strength='balanced',mode='motion',fit='center')
 projects={};current='';links={};stamps={};cache={};revision=0
 scratch=tempfile.TemporaryDirectory(prefix='Fanart_')
 def protect(data,opening=False):
@@ -630,14 +636,62 @@ def preview_info():
  p=projects.get(current,{}).get('preview') or {}
  if not p or p.get('timeline')!=timeline() or not p.get('stamp') or stamp(Path(p['path']))!=p['stamp']:return None
  return p
+def edit_signature():
+ history=projects[current].get('manual',[])
+ return hashlib.sha256(up.encode([timeline(),history])).hexdigest() if history else timeline()
+
+def trim_preview(p,base,history):
+ global result
+ try:
+  ids=base['ids']
+  keep=list(range(sum(map(len,ids))))
+  for a,b in history:del keep[a:b]
+  if not keep:raise ValueError('Mantenha pelo menos um quadro.')
+  if stamp(Path(base['path']))!=base['stamp']:raise ValueError('Restaure a prévia original ou gere outra.')
+  prev=base
+  if history:
+   folder=Path(base['path']).parent
+   out=folder/('Desenho_Corte_'+secrets.token_hex(6)+'.mp4')
+   with tempfile.TemporaryDirectory(dir=folder) as t:
+    script=Path(t)/'corte.txt'
+    script.write_text("select='"+engine.expr(keep)+"',setpts=N/(30*TB)",encoding='ascii')
+    tmp=Path(t)/'corte.mp4'
+    ai_ff(['-i',base['path'],'-an','-filter_script:v',script,'-c:v','libx264','-threads',3,'-preset','veryfast','-crf',18,'-movflags','+faststart',tmp],'corte da prévia')
+    tmp.rename(out)
+   mask=set(keep);offset=0;rows=[]
+   for row in ids:
+    rows.append([v for i,v in enumerate(row,offset) if i in mask])
+    offset+=len(row)
+   prev=dict(base,path=str(out),stamp=stamp(out),seconds=len(keep)/30,segments=list(map(len,rows)),ids=rows)
+  with lock:
+   p.update(preview=prev,manual=history,basePreview=base if history else None)
+   result=Path(prev['path']);saveproject()
+   state.update(progress=100,msg=f"Prévia com {prev['seconds']:.2f} s · {len(history)} corte(s)."+(' Reajuste a voz salva antes de exportar.' if ai_panel()['stale'] else ''))
+ except engine.Cancelled:state.update(msg='Corte cancelado.')
+ except Exception as exc:state.update(msg=str(exc))
+ finally:state.update(busy=False)
+
+def start_trim(op,d):
+ prev=preview_info();p=projects[current]
+ if not prev or not prev.get('ids') or d.get('id')!=ai_panel()['previewID']:raise ValueError('Confira a prévia atual antes de marcar os cortes.')
+ history=list(p.get('manual',[]))
+ if op=='trim':
+  a,b=round(float(d['a'])*30),round(float(d['b'])*30)
+  if not 0<=a<b<=sum(prev['segments']):raise ValueError('Marque o início antes do fim, dentro da prévia.')
+  history.append([a,b])
+ elif history:history.pop()
+ else:return
+ engine.stop.clear();state.update(busy=True,progress=10,msg='Aplicando cortes na prévia…')
+ threading.Thread(target=trim_preview,args=(p,p.get('basePreview') or prev,history),daemon=True).start()
+
 def ai_panel():
  p=projects.get(current,{})
  prev=preview_info()
- return dict(segments=prev.get('segments',[]) if prev else [],previewID=hashlib.sha256(up.encode(prev)).hexdigest()[:20] if prev else '',key=bool(ai_key),saved=ai_vault.exists(),length=prev['seconds'] if prev else 0,
+ return dict(canTrim=bool(prev and prev.get('ids')),manual=len(p.get('manual',[])),tail=p.get('tail',2),reuse=bool(p.get('mixTrack')),segments=prev.get('segments',[]) if prev else [],previewID=hashlib.sha256(up.encode(prev)).hexdigest()[:20] if prev else '',key=bool(ai_key),saved=ai_vault.exists(),length=prev['seconds'] if prev else 0,
   script=p.get('script',''),voice=p.get('voice',up.cfg.get('favorite','Puck')),tone=p.get('tone',tones[0]),
   hint=p.get('hint',''),sample=ai_sample.name if ai_sample else '',
-  mix=p.get('mix','') if prev and p.get('mixTrack')==str(audio) else '',
-  stale=bool(audio and str(audio)==p.get('mixTrack') and (p.get('mixTimeline')!=timeline() or p.get('script')!=p.get('spoken') or p.get('voice')!=p.get('speaker'))))
+  mix=p.get('mix','') if prev and p.get('mixTimeline')==edit_signature() and p.get('mixTrack')==str(audio) else '',
+  stale=bool(audio and str(audio)==p.get('mixTrack') and (p.get('mixTimeline')!=edit_signature() or p.get('mixTail',2)!=p.get('tail',2) or p.get('script')!=p.get('spoken') or p.get('voice')!=p.get('speaker'))))
 def ai_connect(d):
  global ai_key
  key=d.get('key','').strip()
@@ -694,7 +748,7 @@ def write_script(prev,p):
   ai_ff(['-i',prev['path'],'-an','-vf',f'fps={n}/{secs:.5f}:round=near,scale=360:-2','-frames:v',n,'-q:v',4,'-threads','1',Path(t)/'%02d.jpg'])
   frames=sorted(Path(t).glob('*.jpg'))
   if len(frames)<2 or sum(f.stat().st_size for f in frames)>4000000:raise ValueError('Não consegui separar as imagens da prévia.')
-  words=max(6,int((secs-1)*2.1))
+  words=max(6,int((secs-p.get('tail',2))*2.35))
   prompt=f"""Crie SOMENTE as palavras de uma narração brasileira de timelapse de desenho em primeira pessoa, tom leve e direto.
 Duração {secs:.1f}s, cerca de {words} palavras, sem exceder {int(words*1.10)}. Estilo {p['tone']}.
 Acompanhe as imagens em ordem, do esboço ao resultado. Comece com uma pergunta curta e específica.
@@ -753,11 +807,40 @@ def narrate(prev,p):
   raise
  return result
 
+def fit_speech(raw,window,words):
+ np=engine.np
+ with wave.open(io.BytesIO(raw),'rb') as w:
+  rate=w.getframerate();channels=w.getnchannels()
+  pcm=np.frombuffer(w.readframes(w.getnframes()),'<i2').reshape(-1,channels)
+ step=max(1,rate//100)
+ blocks=pcm[:len(pcm)//step*step].reshape(-1,step*channels).astype('float32')
+ rms=np.sqrt((blocks**2).mean(axis=1))
+ active=np.flatnonzero(rms>max(20,rms.max()*.013))
+ if not len(active):raise ValueError('Voz sem fala detectável.')
+ lo=max(0,int(active[0])-6);hi=int(active[-1])+7
+ samples=pcm[lo*step:hi*step]
+ length=len(samples)/rate
+ gaps=[int((a+b)//2-lo)*step for a,b in zip(active,active[1:]) if b-a>=14]
+ slack=max(0,window*.96-length)
+ # Extend only existing quiet intervals, limiting the added time per breath.
+ extra=min(.65,slack/max(1,len(gaps)))
+ if extra and gaps:
+  pieces=[];start=0
+  for at in gaps:
+   pieces.extend([samples[start:at],np.zeros((round(extra*rate),channels),dtype='<i2')]);start=at
+  samples=np.concatenate(pieces+[samples[start:]])
+ tempo=max(.90,len(samples)/rate/window)
+ if tempo>1.28:raise ValueError(f'A voz durou {length:.1f}s. Encurte o texto ou reduza o silêncio final.')
+ buf=io.BytesIO()
+ with wave.open(buf,'wb') as w:
+  w.setparams((channels,2,rate,0,'NONE',''));w.writeframes(samples.tobytes())
+ return buf.getvalue(),tempo,max(1,round(words*max(0,window-len(samples)/rate/tempo)/length))
+
 def sync_voice(prev,raw,duration):
- secs=prev['seconds']
- window=secs-min(1.2,secs*.1)
- tempo=max(.9,duration/window)
- if tempo>1.28:raise ValueError(f'A voz durou {duration:.1f}s. Encurte o texto em cerca de {max(1,round(100*(1-1.1/tempo)))}% para manter um ritmo natural.')
+ secs=prev['seconds'];p=projects[current]
+ window=secs-p.get('tail',2)-.12
+ if window<1:raise ValueError('Reduza o silêncio final para deixar espaço para a fala.')
+ raw,tempo,more=fit_speech(raw,window,len(p['script'].split()))
  state.update(progress=75,msg='PC · Voz salva. Ajustando a duração da fala…')
  dest=up.STORE/'narracoes'
  dest.mkdir(parents=True,exist_ok=True)
@@ -769,12 +852,13 @@ def sync_voice(prev,raw,duration):
   track=Path(tmp)/'voz.wav'
   ai_ff(['-i',src,'-af',f'atempo={tempo:.6f},adelay=120:all=1','-c:a','pcm_s16le',track],'ajuste da voz')
   with wave.open(str(track),'rb') as w:
-   if w.getnframes()/w.getframerate()>secs:raise ValueError('Encurte o roteiro para a voz caber na prévia.')
+   actual=w.getnframes()/w.getframerate()
+   if actual>secs+.02:raise ValueError('Encurte o roteiro para a voz caber na prévia.')
   state.update(progress=90,msg='PC · Combinando a voz com a prévia…')
   out=Path(tmp)/'mix.mp4'
   ai_ff(['-i',prev['path'],'-i',track,'-map','0:v:0','-map','1:a:0','-c:v','copy','-c:a','aac','-b:a','192k','-af',f'apad=whole_dur={secs:.6f}','-t',f'{secs:.6f}','-movflags','+faststart',out],'montagem da prévia narrada')
   track.rename(final);out.rename(mix)
- return final,mix
+ return final,mix,secs-actual,more
 def ai_job(op,prev,p):
  global audio,result,ai_sample
  try:
@@ -791,14 +875,22 @@ def ai_job(op,prev,p):
     ai_sample=sample
     state.update(progress=100,msg='Amostra pronta para ouvir.')
   else:
-   track,mix=narrate(prev,p)
+   if op=='aiRefit':
+    src=Path(p.get('originalSpeech') or p['mixTrack'])
+    if not src.is_file():raise ValueError('Voz salva ausente. Gere outra voz.')
+    raw=src.read_bytes()
+    track,mix,tail,more=sync_voice(prev,raw,voice_length(raw))
+   else:
+    track,mix,tail,more=narrate(prev,p)
+    src=track.with_suffix('.original.wav')
+    up.atomic(src,pending_voice(p)[0].read_bytes()[64:])
    with lock:
     audio=track;result=mix
-    p.update(mix=str(mix),mixTrack=str(track),mixTimeline=timeline(),spoken=p['script'],speaker=p['voice'])
+    p.update(mix=str(mix),mixTrack=str(track),originalSpeech=str(src),mixTail=p['tail'],mixTimeline=edit_signature(),spoken=p['script'],speaker=p['voice'])
     saveproject()
     try:pending_voice(p)[0].unlink(missing_ok=True)
     except OSError:pass
-    state.update(progress=100,msg='Prévia narrada pronta. Assista antes de exportar em 1080p.')
+    state.update(progress=100,msg=f'Prévia narrada pronta · cerca de {max(0,tail):.1f} s finais sem fala.'+(f' Acrescente cerca de {more} palavras e gere outra voz para preencher o tempo.' if tail>p['tail']+.5 else ''))
  except engine.Cancelled:state.update(msg='Geração cancelada.',progress=0)
  except (json.JSONDecodeError,UnicodeError):state.update(msg='Resposta inválida do serviço.',progress=0)
  except (TimeoutError,sp.TimeoutExpired):state.update(msg='Tempo esgotado em '+state['msg'],progress=0)
@@ -810,7 +902,7 @@ def save_draft(d):
  if d.get('projectId')!=current:raise ValueError('Reabra o projeto para continuar.')
  if d.get('voice') not in voices or d.get('tone') not in tones:raise ValueError('Escolha uma voz e um estilo.')
  p=projects[current]
- p.update(script=str(d.get('script','')).strip()[:2000],voice=d['voice'],tone=d['tone'],hint=str(d.get('hint','')).strip()[:350])
+ p.update(tail=max(0,min(5,int(d.get('tail',2)))),script=str(d.get('script','')).strip()[:2000],voice=d['voice'],tone=d['tone'],hint=str(d.get('hint','')).strip()[:350])
  saveproject()
  return p
 
@@ -826,21 +918,24 @@ def ai_act(op,d):
  p=save_draft(d)
  if op=='aiSave':state.update(msg='Roteiro e preferências salvos neste projeto.');return
  if op=='aiFavorite':up.save(favorite=p['voice']);state.update(msg='Voz favorita salva para os próximos projetos.');return
- if op not in ('aiScript','aiSample','aiVoice'):return
+ if op not in ('aiScript','aiSample','aiVoice','aiRefit'):return
  if op=='aiSample':
   sample=up.STORE/('amostra-'+p['voice']+'.wav')
   if sample.exists():ai_sample=sample;state.update(msg='Amostra disponível neste PC.');return
- if not ai_key:raise ValueError('Configure a chave do Gemini primeiro.')
+ if op=='aiRefit':
+  if not p.get('mixTrack') or p.get('spoken')!=p['script'] or p.get('speaker')!=p['voice']:raise ValueError('Use o texto e a voz da última narração ou gere uma nova.')
+ elif not ai_key:raise ValueError('Configure a chave do Gemini primeiro.')
  prev=preview_info()
  if op!='aiSample' and (not prev or not 4<=prev['seconds']<=60):raise ValueError('Gere uma prévia 720p de 4 a 60 segundos com a montagem atual.')
  if op=='aiVoice' and not p['script']:raise ValueError('Revise o roteiro primeiro.')
- engine.stop.clear();state.update(aiStarted=time.monotonic(),busy=True,progress=5,msg='Preparando imagens da prévia…' if op=='aiScript' else 'Gerando voz no Gemini…')
+ engine.stop.clear();state.update(aiStarted=time.monotonic(),busy=True,progress=5,msg='Preparando imagens da prévia…' if op=='aiScript' else 'Reajustando neste PC…' if op=='aiRefit' else 'Gerando voz no Gemini…')
  threading.Thread(target=ai_job,args=(op,prev,p),daemon=True).start()
 
 def act(op,d):
  global audio,folder,result,cloud,library,current,revision
  if op=='cancel':engine.stop.set();return
  if state['busy']:return
+ if op in ('trim','untrim'):start_trim(op,d);return
  if op.startswith('ai'):ai_act(op,d);return
  if op in ('undo','channel','check','zip','prepare'):manage(op,d);return
  if op in ('dragon','restoreicon'):
@@ -928,6 +1023,7 @@ def act(op,d):
  elif op=='run':
   if not files:raise ValueError('Selecione seus vídeos.')
   if any(not source(f) for f in files):raise ValueError('Recupere ou localize os vídeos ausentes.')
+  if projects[current].get('manual') and (d.get('quality')!='full' or not preview_info()) and not d.get('resetCuts'):raise ValueError('Restaure a montagem anterior ou gere nova prévia para substituir os cortes.')
   if d.get('quality')=='full' and ai_panel()['stale']:raise ValueError('A narração anterior não corresponde à edição atual. Gere outra ou retire o áudio.')
   if audio and not audio.is_file():raise ValueError('Selecione novamente a narração ou retire o áudio.')
   opts=preferences(d);up.save(prefs=opts);opts=dict(opts,quality=d['quality'],cuts={source(f):v for f,v in cuts.items()},durations=[meta[f].get('duration',0) for f in files])

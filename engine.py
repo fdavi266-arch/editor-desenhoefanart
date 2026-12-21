@@ -13,16 +13,30 @@ def framing(fit):
   x,y,w,h=fit
   return f'crop=trunc(iw*{w}/2000)*2:trunc(ih*{h}/2000)*2:trunc(iw*{x}/2000)*2:trunc(ih*{y}/2000)*2,'
  return 'crop=min(iw\\,ih):ih,' if fit=='center' else ''
-def analyze(file,progress,fit):
+def paper_score(frames):
+ # Compare two stable observations on either side of the middle sample.
+ a,b,c,d=frames[0],frames[2],frames[6],frames[8]
+ delta=np.abs((a+b-c-d)*.5)
+ noise=np.maximum(np.abs(a-b),np.abs(c-d))
+ change=np.maximum(delta-2*noise-7,0)
+ # A broad obstruction should not outweigh a few new pencil lines.
+ return min(1.,float(np.minimum(change,32).sum())/950) if (delta>18).mean()<.14 else 0.
+
+def analyze(file,progress,fit,strength='off'):
  with tempfile.TemporaryFile() as err:
   p=launch(['-v','error','-threads',3,'-i',file,'-map','0:v:0','-an','-vf','setpts=PTS-STARTPTS,fps=2,'+framing(fit)+'scale=128:80:flags=fast_bilinear,format=gray','-f','rawvideo','-'],stdout=sp.PIPE,stderr=err)
-  scores=[];prev=None
+  scores=[];prev=None;ring=[];paper=[]
   try:
    while True:
     check();b=p.stdout.read(128*80)
     if len(b)!=10240:break
     a=np.frombuffer(b,np.uint8).reshape(80,128)[4:76,16:112].astype('float32')
     d=0 if prev is None else np.abs(a-prev).mean()
+    if strength!='off':
+     normalized=a-a.mean()
+     if not ring:ring=[normalized]*4
+     ring.append(normalized)
+     if len(ring)==9:paper.append(paper_score(ring));ring.pop(0)
     prev=a
     # Keep some time for faint, slow pencil work. Limit large page movements.
     scores.append((.14+min(1.2,max(0,(d-1)/8)))*(.24 if d>36 or (a<75).mean()>.45 else 1))
@@ -30,6 +44,12 @@ def analyze(file,progress,fit):
    if p.wait() or not scores:raise ValueError('Não consegui ler '+file.name+'. Verifique se o arquivo abre no computador.')
   finally:
    if p.poll() is None:p.kill();p.wait()
+  if ring:
+   while len(paper)<len(scores):
+    ring.append(ring[-1])
+    if len(ring)==9:paper.append(paper_score(ring));ring.pop(0)
+   blend={'soft':.50,'balanced':.84,'strong':.97}[strength]
+   scores=(1-blend)*np.asarray(scores)+blend*(.055+np.asarray(paper))
   return np.convolve(np.pad(scores,3,mode='edge'),[.04,.1,.2,.32,.2,.1,.04],'valid')
 def scan_pauses(file,progress,fit):
  crop=framing(fit)
@@ -45,6 +65,11 @@ def scan_pauses(file,progress,fit):
     if prev is not None:
      d=np.abs(a-prev)
      quiet.append(d.mean()<2 and (d>35).sum()<70)
+    if strength!='off':
+     normalized=a-a.mean()
+     if not ring:ring=[normalized]*4
+     ring.append(normalized)
+     if len(ring)==9:paper.append(paper_score(ring));ring.pop(0)
     prev=a
     if len(quiet)%24==0:progress(len(quiet)//6)
    if p.wait() or prev is None:raise ValueError('Não consegui analisar '+file.name)
@@ -107,19 +132,22 @@ def expr(ids):
  if len(ids)<=18:return '('+'+'.join('eq(n,%d)'%n for n in ids)+')'
  j=len(ids)//2
  return 'if(lt(n,%d),%s,%s)'%(ids[j],expr(ids[:j]),expr(ids[j:]))
-def export(files,folder,seconds=59,ending=4,mode='motion',fit='center',audio=None,quality='full',notify=lambda a,b:None,stats=None,cuts=None,durations=None):
+def export(files,folder,seconds=59,ending=4,mode='motion',fit='center',audio=None,quality='full',notify=lambda a,b:None,stats=None,cuts=None,durations=None,strength="off",frame_plan=None):
  if not files:raise ValueError('Adicione pelo menos um vídeo.')
  if not folder.is_dir():raise ValueError('Escolha uma pasta para o resultado.')
  cuts=cuts or {};durations=durations or [0]*len(files)
  scores=[]
- for j,f in enumerate(files):
+ for j,f in enumerate(files if frame_plan is None else []):
   def note(t):notify(int(40*(sum(durations[:j])+min(t,durations[j]))/sum(durations)) if sum(durations) else int(40*j/len(files)),f'Analisando {j+1}/{len(files)} · {f.name} · {t}s lidos')
-  note(0);scores.append(scan_pauses(f,note,cuts.get(f,fit)) if mode=="pauses" else analyze(f,note,cuts.get(f,fit)))
- if mode=="pauses":
+  note(0);scores.append(scan_pauses(f,note,cuts.get(f,fit)) if mode=="pauses" else analyze(f,note,cuts.get(f,fit),strength if mode=="motion" else "off"))
+ if frame_plan is not None:
+  seq=[np.asarray(row,dtype=int) for row in frame_plan]
+  if len(seq)!=len(files) or not any(map(len,seq)):raise ValueError('Gere outra prévia.')
+ elif mode=="pauses":
   seq,ncuts,removed=pause_plan(scores,seconds,ending)
   if stats is not None:stats.update(cuts=ncuts,removed=removed/30)
  else:seq=plan(scores,seconds,ending,mode)
- if stats is not None:stats["segments"]=[]
+ if stats is not None:stats.update(segments=[],ids=[a.tolist() for a in seq])
  total=sum(map(len,seq));done=0
  W,H=(720,1280) if quality=='preview' else (1080,1920)
  out=folder/('Desenho_'+('Previa_' if W==720 else '')+time.strftime('%Y%m%d_%H%M%S')+'.mp4')
@@ -134,6 +162,9 @@ def export(files,folder,seconds=59,ending=4,mode='motion',fit='center',audio=Non
    try:
     for j,(f,ids) in enumerate(zip(files,seq)):
      check()
+     if not len(ids):
+      if stats is not None:stats["segments"].append(0)
+      continue
      crop=framing(cuts.get(f,fit))
      vf="setpts=PTS-STARTPTS,fps=30,select='"+expr(ids)+"',"+crop+f'scale={W}:{H}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={W}:{H}:(ow-iw)/2:(oh-ih)/2:color=0x141414,setsar=1,format=yuv420p'
      script=Path(d)/'select.txt';script.write_text(vf,encoding='ascii')
