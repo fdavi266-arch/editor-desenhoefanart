@@ -24,7 +24,7 @@ canvas{width:100%;border-radius:6px;display:block}#source{cursor:move;touch-acti
 <p>Suas preferências ficam neste computador. Apenas o editor é atualizado.</p>
 <div class="row"><button class="primary" id="check" onclick="send('check')">Verificar agora</button>
 <button id="undo" onclick="if(confirm('Restaurar a versão anterior e pausar a busca automática?'))send('undo')">Voltar à versão anterior</button></div>
-<details><summary>Histórico de versões</summary><p>0.4.3 · Projetos locais, recuperação pelo Blomp, reconexão e ícone personalizado.</p><p>0.4.0 · Biblioteca Blomp e envio com verificação.</p><p><b>0.3.1</b> · Enquadramento manual, miniaturas, informações, estimativas, player, tema escuro, janela e cópias verificadas.</p><p>0.3.0 · Atualizações assinadas e restauração.<br>0.2 · Ritmo uniforme sem pausas.<br>0.1 · Primeira montagem vertical.</p></details><details><summary>Instalar pacote local</summary>
+<details><summary>Histórico de versões</summary><p>0.4.4 · Dragão transparente como ícone padrão.</p><p>0.4.3 · Projetos locais, recuperação pelo Blomp, reconexão e ícone personalizado.</p><p>0.4.0 · Biblioteca Blomp e envio com verificação.</p><p><b>0.3.1</b> · Enquadramento manual, miniaturas, informações, estimativas, player, tema escuro, janela e cópias verificadas.</p><p>0.3.0 · Atualizações assinadas e restauração.<br>0.2 · Ritmo uniforme sem pausas.<br>0.1 · Primeira montagem vertical.</p></details><details><summary>Instalar pacote local</summary>
 <small>Use apenas atualizações de uma fonte confiável. Cole o código enviado com o pacote e selecione o ZIP pequeno, sem extrair.</small>
 <label>SHA-256 da atualização<input autocomplete="off" id="sha" maxlength="64" placeholder="64 caracteres"></label>
 <button id="zip" onclick="send('zip',{sha:el('sha').value.trim()})">Selecionar ZIP e instalar</button></details>
@@ -49,7 +49,7 @@ canvas{width:100%;border-radius:6px;display:block}#source{cursor:move;touch-acti
 <button id="finish" onclick="send('finish')"></button>
 <button onclick="if(confirm('Excluir o projeto aberto '+activeName+' deste PC? Os vídeos serão mantidos.'))send('deleteproject',{confirm:activeId})">Excluir projeto</button></div>
 <small>Salvamento automático neste PC. O projeto guarda os recortes e caminhos locais. Envie os vídeos ao Blomp para vinculá-los. A narração permanece local.</small>
-<details><summary>Personalizar ícone</summary><button onclick="send('icon')">Escolher imagem</button> <button onclick="send('shortcut')">Criar atalho no Windows</button><p>Escolha um PNG, JPG ou WebP quadrado. O ícone da barra de tarefas depende do navegador e do Windows.</p></details>
+<details><summary>Personalizar ícone</summary><button onclick="send('icon')">Escolher imagem</button> <button onclick="send('shortcut')">Criar atalho no Windows</button><p>O dragão acompanha o tema. Para substituir, escolha um PNG, JPG ou WebP quadrado. O ícone da barra de tarefas depende do navegador e do Windows.</p></details>
 </section>
 <section id="status" hidden><strong id="msg" role="status"></strong><progress id="progress" max="100"></progress><button id="cancel" onclick="send('cancel')">Cancelar</button> <button id="play" class="primary" onclick="watch()">Assistir</button> <button id="show" onclick="send('show')">Abrir pasta</button></section><section style="margin-bottom:16px"><details style="border:none;margin:0;padding:0"><summary>Minha nuvem · Blomp</summary>
 <div id="logincloud"><p>Use uma chave S3 restrita à pasta DesenhoFanart/. <a href="https://dashboard.blomp.com/dashboard/s3-keys" target="_blank" rel="noreferrer">Abrir chaves S3</a></p>
@@ -113,8 +113,14 @@ function projectPanel(d){
  el('recover').hidden=!d.meta.some(m=>m.missing)||!d.connected
  el('forget').hidden=!d.remembered||d.connected
  el('keepNote').textContent=d.remembered?'Reconexão automática ativada':'Conexão apenas nesta sessão'
- if(d.icon&&ico!==d.icon){
-  ico=d.icon;let link=document.querySelector('link[rel=icon]')||document.createElement('link')
+ applyIcon(d.icon)
+}
+let customIcon=0
+function applyIcon(custom){
+ customIcon=custom
+ const key=custom||(el('dark').checked?'white':'black')
+ if(ico!==key){
+  ico=key;let link=document.querySelector('link[rel=icon]')||document.createElement('link')
   link.rel='icon';link.href=location.pathname+'/icon?v='+ico;document.head.append(link)
   el('brand').classList.add('custom');el('brand').style.backgroundImage='url('+link.href+')'
  }
@@ -182,7 +188,7 @@ canvas.onpointermove=e=>{
 }
 function watch(){el('film').src=location.pathname+'/video';el('viewer').showModal()}
 el('viewer').onclose=()=>{el('film').removeAttribute('src');el('film').load()}
-function stylePrefs(){document.body.classList.toggle('night',el('dark').checked);send('style',{dark:el('dark').checked,window:el('window').checked})}
+function stylePrefs(){applyIcon(customIcon);document.body.classList.toggle('night',el('dark').checked);send('style',{dark:el('dark').checked,window:el('window').checked})}
 document.addEventListener('input',speed)
 
 let initial=true,dirty=false,refresh=false;
