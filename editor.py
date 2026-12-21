@@ -118,7 +118,7 @@ class Blomp:
   if not re.fullmatch('[a-zA-Z0-9_.-]{3,255}',self.bucket) or not re.fullmatch('[A-Za-z0-9+=/_-]{3,256}',self.access) or not self.secret:raise CloudError('Confira o bucket e as duas chaves S3.')
  def api(self,method,key='',q=None,body=b'',sink=None):
   quote=lambda s:urllib.parse.quote(str(s),safe='-_.~')
-  path='/'+self.bucket+'/'+urllib.parse.quote(key,safe='/')
+  path='/'+self.bucket+('/'+urllib.parse.quote(key,safe='/') if key else '')
   query='&'.join(sorted(quote(k)+'='+quote(v) for k,v in (q or {}).items()))
   stamp=datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%SZ')
   sha=lambda b:hashlib.sha256(b).hexdigest()
@@ -133,9 +133,15 @@ class Blomp:
   headers['Authorization']=f'AWS4-HMAC-SHA256 Credential={self.access}/{scope}, SignedHeaders={keys}, Signature={sig}'
   c=http.client.HTTPSConnection(self.host,timeout=120)
   try:
-   c.request(method,path+('?'+query if query else ''),body,headers)
+   c.request(method,path+('?'+query if query else ''),body if method not in ('GET','DELETE') else None,headers)
    r=c.getresponse()
-   if r.status//100!=2:raise CloudError(f'Blomp HTTP {r.status}. Confira as chaves, a rede e o espaço disponível.')
+   if r.status//100!=2:
+    codes={'InvalidAccessKeyId','SignatureDoesNotMatch','AccessDenied','NoSuchBucket','InvalidArgument','InternalError','RequestTimeTooSkewed','ServiceUnavailable','NotImplemented','SlowDown','NoSuchUpload'}
+    try:code=ET.fromstring(r.read(16384)).findtext('{*}Code')
+    except Exception:code=None
+    detail=' · '+code if code in codes else ''
+    phase='Listagem' if not key else 'Transferência'
+    raise CloudError(f'Blomp HTTP {r.status} · {phase}{detail}.')
    if sink:
     while True:
      engine.check();b=r.read(1024**2)
@@ -145,16 +151,26 @@ class Blomp:
    return r.read(8*1024**2),r.getheader('ETag')
   finally:c.close()
  def listing(self):
-  items=[];q={'list-type':'2','prefix':'DesenhoFanart/'}
+  for version in (2,1):
+   try:return self.pages(version)
+   except CloudError as exc:
+    if version==1 or not str(exc).startswith(('Blomp HTTP 500 ', 'Blomp HTTP 501 ', 'Blomp HTTP 502 ', 'Blomp HTTP 503 ', 'Blomp HTTP 504 ')):raise
+ def pages(self,version):
+  items=[];q={'prefix':'DesenhoFanart/','max-keys':'500'}
+  if version==2:q['list-type']='2'
+  seen=set()
   while True:
    engine.check();root=ET.fromstring(self.api('GET',q=q)[0])
+   if root.tag.split('}')[-1]!='ListBucketResult':raise CloudError('Resposta de listagem inesperada.')
+   last=None
    for obj in root.findall('{*}Contents'):
-    k=obj.findtext('{*}Key','')
+    k=last=obj.findtext('{*}Key','')
     if re.fullmatch('DesenhoFanart/[^/]+/[0-9a-f]{64}/[^/]+',k):
      items.append(dict(key=k,size=int(obj.findtext('{*}Size'))))
-   nxt=root.findtext('{*}NextContinuationToken')
-   if not nxt:return items
-   q['continuation-token']=nxt
+   if root.findtext('{*}IsTruncated','false').lower()!='true':return items
+   nxt=root.findtext('{*}NextContinuationToken') if version==2 else (root.findtext('{*}NextMarker') or last)
+   if not nxt or nxt in seen:raise CloudError('Listagem incompleta.')
+   seen.add(nxt);q['continuation-token' if version==2 else 'marker']=nxt
  def receive(self,k,size,out=None):
   h=hashlib.sha256();done=0
   def sink(b):
