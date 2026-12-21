@@ -109,6 +109,17 @@ import hashlib,hmac,datetime,http.client,urllib.parse,xml.etree.ElementTree as E
 cloud=None
 library=[]
 class CloudError(Exception):pass
+def meter(label,total,start=0,low=10,high=75):
+ began=time.monotonic()
+ def update(done):
+  elapsed=time.monotonic()-began
+  rate=(done-start)/max(.001,elapsed)
+  detail=''
+  if rate>0 and elapsed>=.5:
+   left=round((total-done)/rate)
+   detail=f' · {rate/1e6:.2f} MB/s · ~{left//60} min {left%60} s nesta etapa'
+  state.update(progress=min(high,low+int((high-low)*done/total)),msg=f'{label} · {done/1e6:.1f} de {total/1e6:.1f} MB'+detail)
+ return update
 class Blomp:
  host='storage.blomp.com'
  def __init__(self,d):
@@ -136,6 +147,19 @@ class Blomp:
   if direct:headers['Content-Length']=str(os.fstat(body.fileno()).st_size)
   if method=='PUT' or (q and 'uploads' in q):headers['Content-Type']='application/octet-stream'
   if method=='POST' and body:headers['Content-Type']='application/xml'
+  if method=='PUT':
+   source=body
+   headers['Content-Length']=headers['Content-Length'] if direct else str(len(source))
+   def chunks():
+    pos=0
+    while True:
+     engine.check()
+     chunk=source.read(262144) if direct else source[pos:pos+262144]
+     if not chunk:break
+     yield chunk
+     pos+=len(chunk)
+     self.tick(self.offset+pos)
+   body=chunks()
   c=http.client.HTTPSConnection(self.host,timeout=120)
   try:
    c.request(method,path+('?'+query if query else ''),body if method not in ('GET','DELETE') else None,headers)
@@ -178,14 +202,15 @@ class Blomp:
    seen.add(nxt);q['continuation-token' if version==2 else 'marker']=nxt
  def receive(self,k,size,out=None):
   h=hashlib.sha256();done=0
+  tick=meter('Baixando e verificando' if out else 'Relendo a cópia na nuvem',size,0,0 if out else 75,99)
   def sink(b):
    nonlocal done
    done+=len(b)
    if done>size:raise CloudError('Tamanho divergente.')
    h.update(b)
    if out:out.write(b)
-   state.update(progress=int(done*100/size),msg=('Baixando e verificando' if out else 'Relendo a cópia na nuvem')+f' · {done*100/size:.1f}%')
-  state.update(msg='Lendo cópia no Blomp…',progress=0)
+   tick(done)
+  tick(0)
   self.api('GET',k,sink=sink)
   if not done or done!=size or h.hexdigest()!=k.split('/')[2]:raise CloudError('A cópia não passou na verificação.')
  def upload(self,f,project):
@@ -200,6 +225,7 @@ class Blomp:
    if size<=128*1024**2 and not record.exists():
     engine.check();fp.seek(0)
     state.update(msg='Enviando arquivo inteiro · '+f.name,progress=10)
+    self.offset=0;self.tick=meter('Envio direto · '+f.name,size)
     self.api('PUT',k,body=fp)
     return self.receive(k,size)
    state.update(msg='Abrindo envio em partes · '+f.name,progress=10)
@@ -209,16 +235,19 @@ class Blomp:
     if not uid:raise CloudError('Blomp não abriu o envio.')
     session=dict(uid=uid,parts=[]);up.atomic(record,up.encode(session))
    parts=session['parts'];block=16*1024**2
-   fp.seek(len(parts)*block)
+   fp.seek(min(size,len(parts)*block))
+   self.tick=meter('Enviando · '+f.name,size,fp.tell())
    while b:=fp.read(block):
     engine.check()
+    self.offset=fp.tell()-len(b)
     try:etag=self.api('PUT',k,{'partNumber':len(parts)+1,'uploadId':session['uid']},b)[1]
     except CloudError as e:
      if '404' in str(e):record.unlink(missing_ok=True)
      raise
     if not etag:raise CloudError('Parte sem confirmação.')
     parts.append(etag);up.atomic(record,up.encode(session))
-    state.update(progress=int(fp.tell()*100/size),msg=f'Enviando {f.name} · {fp.tell()*100/size:.1f}%')
+    self.tick(fp.tell())
+   state.update(progress=75,msg='Confirmando envio no Blomp…')
    engine.check();root=ET.Element('CompleteMultipartUpload')
    for n,etag in enumerate(parts,1):
     p=ET.SubElement(root,'Part');ET.SubElement(p,'PartNumber').text=str(n);ET.SubElement(p,'ETag').text=etag
@@ -255,7 +284,7 @@ def cloudwork(op,d,dest):
   else:msg='Biblioteca atualizada.'
   if op!='connect':library=cloud.listing()
   state.update(msg=msg,progress=100)
- except engine.Cancelled:state.update(msg='Operação cancelada. Mantenha os originais.')
+ except engine.Cancelled:state.update(progress=0,msg='Operação cancelada. Mantenha os originais.')
  except CloudError as exc:state.update(progress=0,msg=str(exc)+' Mantenha os originais.')
  except Exception:state.update(msg='Não foi possível concluir. Confira a conexão e os arquivos. Mantenha os originais.')
  finally:state.update(busy=False)
