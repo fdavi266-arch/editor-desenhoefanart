@@ -512,7 +512,7 @@ function syncPanel(d){
  el('sendNow').hidden=!n||count===n
  el('folderTitle').textContent=activeName+'  /  Gravações'
  el('safeTip').textContent='Mantenha os originais até ver o selo verde. A verificação relê o vídeo inteiro pela internet.'
- const total=d.library.reduce((n,o)=>n+o.size,0),finals=d.library.filter(o=>o.key.includes('/Finalizados/')&&o.key.split('/').length===5).reduce((n,o)=>n+o.size,0)
+ const total=d.library.reduce((n,o)=>n+o.size,0),finals=d.library.filter(o=>o.isFinal).reduce((n,o)=>n+o.size,0)
  el('usedBytes').textContent=units(total)+(s.capacity?' de '+s.capacity+' GB':'')
  el('breakdown').textContent=units(total-finals)+' em gravações  ·  '+units(finals)+' em finais'
  const pct=Math.round(total/1e7/(s.capacity||1))
@@ -543,11 +543,11 @@ function cloudPanel(d){
  lastCloud=signature
  const bytes=d.library.reduce((s,x)=>s+x.size,0);el('usage').hidden=true;el('usage').textContent=(bytes<1e8?(bytes/1e6).toFixed(1)+' MB':(bytes/1e9).toFixed(2)+' GB')+' no editor'
  let list=el('objects');list.replaceChildren()
- for(let {key,size,thumb} of d.library){
+ for(let {key,size,thumb,project,isFinal} of d.library){
   let row=document.createElement('div'),label=document.createElement('span'),get=document.createElement('button'),del=document.createElement('button')
-  row.className='item';label.textContent=key.split('/')[1]+' / '+key.split('/').at(-1)+' · '+(size/1e6).toFixed(1)+' MB'
+  row.className='item';label.textContent=(project||key.split('/')[1])+' / '+key.split('/').at(-1)+' · '+(size/1e6).toFixed(1)+' MB'
   get.textContent='Baixar e editar';get.onclick=()=>send('retrieve',{key})
-  del.hidden=key.includes('/Finalizados/');del.textContent='Excluir';del.onclick=()=>{if(prompt('Excluir permanentemente do Blomp? '+label.textContent+' · Digite EXCLUIR')==='EXCLUIR')send('erase',{key,confirm:'EXCLUIR'})}
+  del.hidden=isFinal;del.textContent='Excluir';del.onclick=()=>{if(prompt('Excluir permanentemente do Blomp? '+label.textContent+' · Digite EXCLUIR')==='EXCLUIR')send('erase',{key,confirm:'EXCLUIR'})}
   row.append(tile(thumb),label,get,del);list.append(row)
  }
 }

@@ -305,12 +305,19 @@ def enqueue_final():
  if stamp(f)!=x['stamp']:raise ValueError('O arquivo final mudou ou foi movido.')
  queue(f,True,False)
  x['id']=next(j['id'] for j in p['jobs'] if j['final'] and j['path']==str(f))
+def compact_folder(folder):
+ name,_,kind=folder.rpartition('/')
+ slug=re.sub('[^a-zA-Z0-9]+','',name)[:15] or 'Projeto'
+ return slug+'-'+hashlib.sha256(name.encode()).hexdigest()[:16]+('-F' if kind=='Finalizados' else '-G')
+def roots(p,kind):
+ folder=prefix(p)+'/'+kind
+ return tuple('DesenhoFanart/'+v+'/' for v in (folder,compact_folder(folder)))
 def cleanup_plan():
  p=projects[current];x=p.get('export',{});ref=p.get('finalRef')
  if activeJob or not exists(ref) or x.get('timeline')!=edit_signature() or x.get('clips')!=[[str(f),stamps[f]] for f in files] or p.get('jobs'):return [],''
- if not ref['key'].startswith('DesenhoFanart/'+prefix(p)+'/Finalizados/'):return [],''
+ if not ref['key'].startswith(roots(p,'Finalizados')):return [],''
  used={c['remote']['key'] for other in projects.values() if other is not p for c in other['clips'] if c.get('remote') and c['remote']['bucket']==cloud.bucket}
- safe={r['key']:r for r in links.values() if exists(r) and r['key'].startswith('DesenhoFanart/'+prefix(p)+'/Gravacoes/') and r['key'] not in used}
+ safe={r['key']:r for r in links.values() if exists(r) and r['key'].startswith(roots(p,'Gravacoes')) and r['key'] not in used}
  rows=list(safe.values())
  return rows,hashlib.sha256(up.encode([current,ref,rows])).hexdigest() if rows else ''
 def clean(d):
@@ -450,26 +457,59 @@ class Blomp:
   tick(0)
   self.api('GET',k,sink=sink)
   if not done or done!=size or h.hexdigest()!=k.split('/')[-2]:raise CloudError('A cópia não passou na verificação.')
+ def retry(self,phase,fn):
+  for attempt in range(3):
+   netcheck()
+   try:return fn(attempt)
+   except (CloudError,ConnectionError,TimeoutError,http.client.HTTPException) as exc:
+    if isinstance(exc,CloudError) and not re.match(r'Blomp HTTP (408|429|500|502|503|504) ',str(exc)):raise
+    reason=str(exc) if isinstance(exc,CloudError) else 'Conexão interrompida.'
+    if attempt==2:raise CloudError(f'{phase} · 3 tentativas · {reason}') from None
+    wait=2*(2**attempt)
+    report(msg=f'{phase} · tentativa {attempt+2}/3 em {wait} s · {reason}')
+    time.sleep(wait)
  def upload(self,f,project):
   size=f.stat().st_size;h=hashlib.sha256()
   if not size:raise CloudError('Arquivo vazio.')
   with f.open('rb') as fp:
    while b:=fp.read(2**20):
     netcheck();h.update(b);report(msg='Conferindo original · '+f.name,progress=int(fp.tell()*10/size))
-   k='DesenhoFanart/'+project+'/'+h.hexdigest()+'/'+f.name
-   if any(o['key']==k for o in library):self.receive(k,size);return k,size
-   record=up.STORE/('envio-'+hashlib.sha256((self.bucket+k).encode()).hexdigest()+'.json')
-   if size<=128*1024**2 and not record.exists():
-    netcheck();fp.seek(0)
-    report(msg='Enviando arquivo inteiro · '+f.name,progress=10)
-    self.offset=0;self.tick=meter('Envio direto · '+f.name,size)
-    self.api('PUT',k,body=fp)
-    self.receive(k,size);return k,size
-   report(msg='Abrindo envio em partes · '+f.name,progress=10)
+   tail='/'+h.hexdigest()+'/'+f.name
+   keys=['DesenhoFanart/'+folder+tail for folder in (project,compact_folder(project))]
+   def checkpoint(key):
+    return up.STORE/('envio-'+hashlib.sha256((self.bucket+key).encode()).hexdigest()+'.json')
+   def verify(key):
+    self.retry('Verificação',lambda _:self.receive(key,size))
+    checkpoint(key).unlink(missing_ok=True)
+    return key,size
+   for key in keys:
+    if any(o['key']==key for o in library):return verify(key)
+   k=next((key for key in keys if checkpoint(key).exists()),keys[0])
+   record=checkpoint(k)
+   def direct(key):
+    def send(attempt):
+     fp.seek(0)
+     self.offset=0;self.tick=meter('Envio direto · '+f.name,size)
+     report(msg=f'Envio direto · tentativa {attempt+1}/3',progress=10)
+     self.api('PUT',key,body=fp)
+    self.retry('Envio direto',send)
+    return verify(key)
    if record.exists():session=json.loads(record.read_bytes())
+   elif size<=128*1024**2:return direct(k)
    else:
-    uid=ET.fromstring(self.api('POST',k,{'uploads':''})[0]).findtext('{*}UploadId')
-    if not uid:raise CloudError('Blomp não abriu o envio.')
+    def begin(attempt):
+     key=keys[min(attempt,1)]
+     mode='pasta compacta' if attempt else 'pasta do projeto'
+     report(msg=f'Abrindo envio em partes · {mode} · {attempt+1}/3',progress=10)
+     uid=ET.fromstring(self.api('POST',key,{'uploads':''})[0]).findtext('{*}UploadId')
+     if not uid:raise CloudError('Blomp não abriu o envio.')
+     return key,uid
+    try:k,uid=self.retry('Início do envio',begin)
+    except CloudError as exc:
+     if not str(exc).startswith('Início do envio · 3 tentativas') or size>5*1024**3:raise
+     try:return direct(keys[1])
+     except CloudError as err:raise CloudError('Envio em partes indisponível após 3 tentativas. Alternativa · '+str(err)) from None
+    record=checkpoint(k)
     session=dict(uid=uid,parts=[]);up.atomic(record,up.encode(session))
    parts=session['parts'];block=16*1024**2
    fp.seek(min(size,len(parts)*block))
@@ -477,9 +517,9 @@ class Blomp:
    while b:=fp.read(block):
     netcheck()
     self.offset=fp.tell()-len(b)
-    try:etag=self.api('PUT',k,{'partNumber':len(parts)+1,'uploadId':session['uid']},b)[1]
+    try:etag=self.retry('Parte '+str(len(parts)+1),lambda _:self.api('PUT',k,{'partNumber':len(parts)+1,'uploadId':session['uid']},b)[1])
     except CloudError as e:
-     if '404' in str(e):record.unlink(missing_ok=True)
+     if str(e).startswith('Blomp HTTP 404 '):record.unlink(missing_ok=True)
      raise
     if not etag:raise CloudError('Parte sem confirmação.')
     parts.append(etag);up.atomic(record,up.encode(session))
@@ -488,10 +528,15 @@ class Blomp:
    netcheck();root=ET.Element('CompleteMultipartUpload')
    for n,etag in enumerate(parts,1):
     p=ET.SubElement(root,'Part');ET.SubElement(p,'PartNumber').text=str(n);ET.SubElement(p,'ETag').text=etag
-   reply=self.api('POST',k,{'uploadId':session['uid']},ET.tostring(root))[0]
-   if ET.fromstring(reply).tag.split('}')[-1]!='CompleteMultipartUploadResult':raise CloudError('Envio não confirmado.')
-   record.unlink(missing_ok=True)
-  self.receive(k,size);return k,size
+   try:
+    reply=self.api('POST',k,{'uploadId':session['uid']},ET.tostring(root))[0]
+    if ET.fromstring(reply).tag.split('}')[-1]!='CompleteMultipartUploadResult':raise CloudError('Envio não confirmado.')
+   except (CloudError,ConnectionError,TimeoutError,http.client.HTTPException,ET.ParseError) as exc:
+    # Completion can succeed even if the acknowledgement is lost.
+    if not any(item['key']==k and item['size']==size for item in self.listing()):
+     if '404' in str(exc):record.unlink(missing_ok=True)
+     raise
+  return verify(k)
 import ctypes,struct
 vault=up.STORE/'blomp.dpapi'
 catalog=up.STORE/'projetos.json'
@@ -542,7 +587,8 @@ def cloud_gallery():
   for clip in pr.get('clips',[]):
    ref=clip.get('remote')
    if ref and ref['bucket']==cloud.bucket and clip.get('thumb'):mapping[ref['key']]=clip['thumb']
- return [dict(o,thumb=mapping.get(o['key'],'')) for o in library]
+ aliases={compact_folder(prefix(pr)+'/'+kind):pr['name'] for pr in projects.values() if pr.get('prefix') for kind in ('Gravacoes','Finalizados')}
+ return [dict(o,thumb=mapping.get(o['key'],''),project=aliases.get(o['key'].split('/')[1]),isFinal=bool(re.fullmatch(r'DesenhoFanart/(?:[^/]+/Finalizados|[^/]+-[0-9a-f]{16}-F)/[^/]+/[^/]+',o['key']))) for o in library]
 def saveproject():
  if not current:return
  p=projects[current]
