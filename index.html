@@ -1,0 +1,156 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Desenho & Fanart • Editor</title>
+<style>
+*{box-sizing:border-box}body{background:#f6f4ee;color:#232c31;font:15px/1.5 "Segoe UI",Arial;margin:0}main{max-width:1020px;margin:4vh auto;padding:0 22px}header,footer,.row,.top{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}header{border-bottom:1px solid #d5d4ca;padding-bottom:14px}b{font-size:18px}small{color:#536665}h1{font-size:34px;letter-spacing:-1px;margin:26px 0 2px}p{margin:0 0 18px;color:#526060}section{background:#fff;border:1px solid #dedfd8;border-radius:16px;padding:21px;min-width:0}article{display:grid;grid-template-columns:1.35fr 1fr;gap:16px}h2{font-size:17px;margin:0}button,input,select{font:inherit;color:inherit;background:white;border:1px solid #d0d8d5;border-radius:9px;padding:9px 12px;max-width:100%}button{cursor:pointer;font-weight:600;font-size:14px}button:hover{background:#e8f3ed}button:disabled{opacity:.5;cursor:default}.primary{color:white;background:#11634f;border-color:#11634f}.primary:hover{background:#094736}label{margin-top:12px;display:block;font-size:14px;font-weight:600}select,input{width:100%;margin-top:4px;font-weight:400}.fields{display:grid;grid-template-columns:1fr 1fr;gap:12px}#list{margin:16px 0;max-height:310px;overflow:auto}.item{padding:9px 0;display:flex;align-items:center;gap:5px;border-bottom:1px solid #eee}.item span{flex:1;overflow-wrap:anywhere}.item button{padding:4px 9px}.empty{border:1px dashed #bbcfc7;padding:32px 12px;text-align:center;color:#597069;border-radius:10px;background:#f5faf8}#dir,#sound,#msg{overflow-wrap:anywhere;display:block;margin:8px 0}footer{margin:16px 0}progress{width:100%;accent-color:#11634f}#status{margin-top:14px}#status:empty,[hidden]{display:none!important}#brand{font-weight:700;color:#11634f}#brand:before{content:'✎';display:inline-block;font-size:24px;margin-right:10px} @media(max-width:730px){article{display:block}section{margin-bottom:12px}}
+#updates,#notice{margin-top:14px}#notice{background:#e3f1eb;border-left:4px solid #11634f;padding:12px 16px;border-radius:5px;overflow-wrap:anywhere}
+details{border-top:1px solid #e4e8e5;padding-top:12px;margin-top:15px}summary{font-weight:600;cursor:pointer;color:#11634f}details[open] summary{margin-bottom:10px}details button{margin-top:12px}input[type=checkbox]{width:auto;accent-color:#11634f}a{color:#11634f}#updates p{margin:8px 0}
+
+dialog{border:1px solid #8885;color:inherit;border-radius:18px;padding:22px;width:min(860px,94vw);max-height:94vh;overflow:auto}
+dialog::backdrop{background:#071613b8}.frames{display:grid;grid-template-columns:3fr 1fr;gap:22px;margin:12px 0}
+canvas{width:100%;border-radius:6px;display:block}#source{cursor:move;touch-action:none;max-height:48vh;object-fit:fill}
+#viewer{width:min(540px,95vw)}video{display:block;width:100%;height:68vh;margin:12px 0;background:#141414}
+.item img{width:76px;height:58px;object-fit:contain;background:#141414;border-radius:6px}.item{flex-wrap:wrap}.item span{min-width:110px;font-size:14px}
+#estimate{display:block;color:#11634f;font-weight:600;margin:12px 0}
+.tools{display:flex;gap:20px;flex-wrap:wrap}.tools label{font-size:13px}
+.night{color-scheme:dark;background:#101918;color:#e2eeeb}.night :is(dialog,section,input,select,button,.empty){background:#1c2928;color:#e2eeeb;border-color:#3f5351}
+.night :is(small,p){color:#b8c9c7}.night :is(#brand,summary,#estimate,a){color:#7ce2bd}.night .primary,.night button:hover{background:#12644f}
+.night #notice{background:#1c3930}.night :is(header,details,.item){border-color:#364746}
+</style>
+<main><header><div id="brand">@desenhoefanart</div><small>Editor local · Windows · v<span id="version"></span></small><div class="row"><button onclick="openUpdates()">Atualizações</button><button onclick="send('exit')">Encerrar</button></div></header>
+<div class="tools"><label><input id="dark" type="checkbox" onchange="stylePrefs()"> Modo escuro</label><label><input type="checkbox" id="window" onchange="stylePrefs()"> Abrir em janela sem abas na próxima vez</label></div>
+<div id="notice" role="status" hidden></div>
+<section id="updates" hidden>
+<div class="top"><h2>Atualizações do editor</h2><button onclick="el('updates').hidden=true">Fechar</button></div>
+<p>Suas preferências ficam neste computador. Apenas o editor é atualizado.</p>
+<div class="row"><button class="primary" id="check" onclick="send('check')">Verificar agora</button>
+<button id="undo" onclick="if(confirm('Restaurar a versão anterior e pausar a busca automática?'))send('undo')">Voltar à versão anterior</button></div>
+<details><summary>Histórico de versões</summary><p><b>0.3.1</b> · Enquadramento manual, miniaturas, informações, estimativas, player, tema escuro, janela e cópias verificadas.</p><p>0.3.0 · Atualizações assinadas e restauração.<br>0.2 · Ritmo uniforme sem pausas.<br>0.1 · Primeira montagem vertical.</p></details><details><summary>Instalar pacote local</summary>
+<small>Use apenas atualizações de uma fonte confiável. Cole o código enviado com o pacote e selecione o ZIP pequeno, sem extrair.</small>
+<label>SHA-256 da atualização<input autocomplete="off" id="sha" maxlength="64" placeholder="64 caracteres"></label>
+<button id="zip" onclick="send('zip',{sha:el('sha').value.trim()})">Selecionar ZIP e instalar</button></details>
+<details><summary>Configurar GitHub Releases</summary>
+<small>Use um repositório público seu. Para desligar, limpe o campo e salve. O editor só baixa arquivos assinados pela chave configurada.</small>
+<label>Repositório<input id="repo" placeholder="usuario/editor-desenhoefanart" maxlength="160"></label>
+<label><input type="checkbox" id="auto"> Buscar e baixar ao abrir. Ativar na abertura seguinte.</label>
+<label>Chave pública <small>· Deixe em branco para usar a deste PC</small><input id="pub" maxlength="64"></label>
+<button id="channel" onclick="channel()">Salvar canal</button>
+</details>
+<details><summary>Preparar publicação no meu GitHub</summary>
+<p>Gere os quatro arquivos assinados da versão instalada e anexe-os a uma nova release. A chave privada fica no PC. Nenhum arquivo é enviado automaticamente.</p>
+<button id="prepare" onclick="send('prepare')">Gerar arquivos e abrir pasta</button> <a id="release" hidden target="_blank" rel="noopener noreferrer">Criar versão no GitHub</a></details>
+</section>
+<h1>Do esboço ao desenho final</h1><p>Monte um timelapse vertical com enquadramento fixo. Os vídeos ficam no seu computador.</p>
+<article><section><div class="top"><h2>1. Gravações</h2><button class="primary" onclick="send('add')">+ Adicionar vídeos</button></div>
+<div id="list"></div><small id="estimate"></small><button onclick="send('backup')">Copiar vídeos e verificar</button><p><small>Escolha uma pasta do PC em outra unidade. A verificação é local. Confirme a sincronização separadamente se usar nuvem.</small></p><p>Use as setas para ajustar a ordem. Coloque o desenho pronto por último.</p>
+<div class="row"><button onclick="send('audio')">Adicionar narração</button><button id="mute" onclick="send('mute')">Retirar áudio</button></div><small id="sound"></small>
+</section><section><h2>2. Montagem</h2>
+<div class="fields"><label>Limite (s)<input id="seconds" type="number" min="10" max="60" value="59"></label><label>Final em 1× (s)<input id="ending" type="number" min="0" max="8" value="4"></label></div>
+<label>Ritmo<select id="mode"><option value="pauses" selected>Uniforme sem pausas</option><option value="motion">Priorizar movimento</option><option value="uniform">Velocidade uniforme</option></select></label>
+<label>Enquadramento<select id="fit"><option value="center">Centro da folha · recorta as laterais</option><option value="whole">Imagem inteira · sem recorte</option></select></label>
+<label>Salvar em</label><small id="dir"></small><button onclick="send('folder')">Escolher pasta</button></section></article>
+<footer><small>9:16 · MP4 · 30 fps · Sem filtros ou zoom animado</small><div><button onclick="run('preview')">Prévia 720p</button> <button class="primary" onclick="run('full')">Exportar 1080p</button></div></footer>
+<section id="status" hidden><strong id="msg" role="status"></strong><progress id="progress" max="100"></progress><button id="cancel" onclick="send('cancel')">Cancelar</button> <button id="play" class="primary" onclick="watch()">Assistir</button> <button id="show" onclick="send('show')">Abrir pasta</button></section>
+<dialog id="cropper">
+<div class="top"><b>Ajustar enquadramento</b><button onclick="el('cropper').close()">Fechar</button></div>
+<p id="clipname"></p>
+<div class="frames"><div><canvas id="source" width="800" height="450"></canvas><small>Arraste o retângulo para posicionar o recorte.</small>
+<label>Largura<input type="range" id="cw" min="100" max="1000"></label>
+<label>Altura<input type="range" id="ch" min="100" max="1000"></label>
+<div class="row"><button onclick="preset(1)">Quadrado</button><button onclick="preset(9/16)">Vertical 9:16</button><button onclick="preset(0)">Inteiro</button></div></div>
+<div><canvas id="portrait" width="270" height="480"></canvas><small>Saída vertical</small></div></div>
+<p>O recorte fica fixo neste vídeo e tem prioridade sobre o enquadramento geral. As margens escuras aparecem na exportação.</p>
+<div class="row"><button onclick="applyFrame(true)">Usar padrão geral</button><button class="primary" onclick="applyFrame(false)">Aplicar ao vídeo</button></div>
+</dialog>
+<dialog id="viewer"><div class="top"><b>Resultado</b><button onclick="el('viewer').close()">Fechar</button></div><video controls playsinline id="film"></video><button onclick="send('play')">Abrir no player externo</button></dialog>
+</main>
+<script>
+const el=id=>document.getElementById(id);let pending=false;
+let info=[],idx,img,box,drag;
+const clock=t=>[Math.floor(t/3600),Math.floor(t/60)%60,Math.floor(t)%60].map(n=>String(n).padStart(2,'0')).join(':')
+function speed(){
+ let total=info.reduce((a,b)=>a+(b.duration||0),0),tail=Math.min(+el('ending').value,(info.at(-1)?.duration||0)/2,el('seconds').value/3)
+ el('estimate').textContent=!info.length?'':info.some(x=>x.error)?'Alguns dados estão indisponíveis.':clock(total)+' gravados · '+Math.max(1,(total-tail)/Math.max(.01,el('seconds').value-tail)).toFixed(1)+'× em média (estimativa bruta, antes dos cortes)'
+}
+function draw(){
+ let a=el('source'),b=el('portrait'),c=a.getContext('2d'),d=b.getContext('2d')
+ let [x,y,w,h]=box.map((v,i)=>v*(i%2?a.height:a.width)/1000)
+ c.drawImage(img,0,0,a.width,a.height);c.fillStyle='#0009';c.fillRect(0,0,a.width,a.height)
+ c.save();c.beginPath();c.rect(x,y,w,h);c.clip();c.drawImage(img,0,0,a.width,a.height);c.restore()
+ d.fillStyle='#141414';d.fillRect(0,0,270,480);let k=Math.min(270/w,480/h)
+ d.drawImage(a,x,y,w,h,(270-w*k)/2,(480-h*k)/2,w*k,h*k)
+ c.strokeStyle='#39eeb9';c.lineWidth=4;c.strokeRect(x,y,w,h)
+ el('cw').value=box[2];el('ch').value=box[3]
+}
+function preset(r){
+ let aspect=img.width/img.height,w=r?Math.min(1,r/aspect):1,h=r?Math.min(1,aspect/r):1
+ box=[Math.floor((1-w)*500),Math.floor((1-h)*500),Math.round(1000*w),Math.round(1000*h)];draw()
+}
+function frame(i,name){
+ idx=i;img=new Image();img.onload=()=>{
+ el('source').height=Math.round(800*img.height/img.width);el('clipname').textContent=name
+ if(info[i].rect){box=info[i].rect.slice();draw()}else preset(el('fit').value==='whole'?0:Math.min(1,img.width/img.height))
+ el('cropper').showModal()
+ };img.onerror=()=>alert('Não consegui carregar a imagem.');img.src=location.pathname+'/img/'+info[i].key
+}
+function applyFrame(reset){el('cropper').close();send('frame',{index:idx,rect:box,reset})}
+for(let [i,id] of ['cw','ch'].entries())el(id).oninput=e=>{
+ let v=+e.target.value;box[i]=Math.max(0,Math.min(1000-v,Math.round(box[i]+(box[i+2]-v)/2)));box[i+2]=v;draw()
+}
+let canvas=el('source')
+canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY,...box]}
+canvas.onlostpointercapture=()=>drag=null
+canvas.onpointermove=e=>{
+ if(!drag)return
+ for(let i=0;i<2;i++)box[i]=Math.round(Math.max(0,Math.min(1000-box[i+2],drag[2+i]+((i?e.clientY:e.clientX)-drag[i])*1000/(i?canvas.clientHeight:canvas.clientWidth))))
+ draw()
+}
+function watch(){el('film').src=location.pathname+'/video';el('viewer').showModal()}
+el('viewer').onclose=()=>{el('film').removeAttribute('src');el('film').load()}
+function stylePrefs(){document.body.classList.toggle('night',el('dark').checked);send('style',{dark:el('dark').checked,window:el('window').checked})}
+document.addEventListener('input',speed)
+
+let initial=true,dirty=false,refresh=false;
+function openUpdates(){el('updates').hidden=false;el('updates').scrollIntoView({block:'nearest'})}
+function channel(){
+ if(el('repo').value.trim()&&!confirm('Habilitar este canal de software? Use somente seu repositório e uma chave confiável.'))return;
+ refresh=true;send('channel',{repo:el('repo').value,auto:el('auto').checked,pub:el('pub').value})
+}
+function drawUpdate(u,busy){
+ if(initial||refresh){el('repo').value=u.repo;el('auto').checked=u.auto;el('pub').value=u.pub;refresh=false}
+ if(initial){for(const k of ['seconds','ending','mode','fit'])if(k in u.prefs)el(k).value=u.prefs[k];initial=false}
+ el('version').textContent=u.version;
+ el('notice').hidden=!u.message;el('notice').textContent=u.message;
+ for(const k of ['zip','check','channel','prepare','undo'])el(k).disabled=busy||u.working||(u.pending&&k!=='undo')
+ el('undo').hidden=!u.undo;el('check').disabled||=!u.repo;
+ el('release').hidden=!u.repo;if(u.repo)el('release').href='https://github.com/'+u.repo+'/releases/new'
+}
+for(const k of ['seconds','ending','mode','fit'])el(k).onchange=()=>{dirty=true}
+function run(quality){let o={quality};for(let k of ['seconds','ending','mode','fit']){if(!el(k).reportValidity()||!el(k).value)return;o[k]=el(k).value}send('run',o)}
+let poll=false;
+setInterval(()=>{
+ if(pending)return;
+ if(dirty){
+  const o={};for(const k of ['seconds','ending','mode','fit']){if(!el(k).checkValidity()||!el(k).value){dirty=false;return}o[k]=el(k).value}
+  dirty=false;send('prefs',o)
+ }else if(poll)send('state')
+},800)
+async function send(op,more={}){
+ if(pending)return;pending=true;
+ try{let r=await fetch(location.pathname,{method:'POST',headers:{'X-Editor':'local'},body:JSON.stringify({op,...more})});let d=await r.json();
+ if(op==='exit'){poll=dirty=false;document.querySelector('main').textContent='Editor encerrado. Você pode fechar esta aba.';return}
+ if(initial){el('window').checked=d.window;el('dark').checked=d.dark;document.body.classList.toggle('night',d.dark)}
+ const changed=JSON.stringify(info)!==JSON.stringify(d.meta)||initial;info=d.meta;
+ if(changed){
+ let l=el('list');l.replaceChildren();if(!d.files.length)l.innerHTML='<div class="empty">Selecione os vídeos originais do celular.<br>Não precisa dividir nem acelerar.</div>';
+ d.files.forEach((name,index)=>{let row=document.createElement('div');row.className='item';let t=document.createElement('span');t.textContent=(index+1)+' · '+name;let m=info[index];if(m.key){
+ let pic=document.createElement('img');pic.src=location.pathname+'/img/'+m.key;pic.alt='Miniatura';row.append(pic)
+ let sub=document.createElement('small');sub.textContent=clock(m.duration)+' · '+m.w+'×'+m.h+' · '+m.fps+' fps · '+m.mb+' MB';t.append(document.createElement('br'),sub)
+ let crop=document.createElement('button');crop.textContent=m.rect?'Recorte ✓':'Enquadrar';crop.onclick=()=>frame(index,name);row.append(t,crop)
+ }else{t.append(' · sem miniatura');row.append(t)}
+ for(let [op,txt,title] of [['up','↑','Subir'],['down','↓','Descer'],['remove','×','Remover da lista']]){let btn=document.createElement('button');btn.textContent=txt;btn.title=title;btn.onclick=()=>send(op,{index});row.append(btn)}l.append(row)});
+ }
+ el('sound').textContent=d.audio||'Sem narração. O som das gravações será removido.';el('mute').hidden=!d.audio;el('dir').textContent=d.folder;
+ el('status').hidden=!d.msg;el('msg').textContent=d.msg;el('progress').value=d.progress;el('cancel').hidden=!d.busy;el('show').hidden=el('play').hidden=!d.ready;
+ document.querySelectorAll('button,input,select').forEach(b=>b.disabled=d.busy&&b.id!=='cancel');drawUpdate(d.updates,d.busy);speed();poll=d.busy||d.updates.working;
+ }catch(e){poll=false;el('status').hidden=false;el('msg').textContent='Conexão local interrompida. Abra o editor novamente.'}finally{pending=false}}
+send('state')
+</script></html>

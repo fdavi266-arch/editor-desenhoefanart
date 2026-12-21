@@ -1,0 +1,157 @@
+from pathlib import Path
+import numpy as np, subprocess as sp, os, threading, tempfile, shutil, re, time
+ROOT=Path(__file__).resolve().parent
+FF=str(next((Path(__import__('updates').__file__).resolve().parent/'imageio_ffmpeg/binaries').glob('*.exe'))) if os.name=='nt' else 'ffmpeg'
+stop=threading.Event()
+class Cancelled(Exception): pass
+def check():
+ if stop.is_set():raise Cancelled()
+def launch(args,**kw):
+ return sp.Popen([FF,'-hide_banner','-nostdin',*map(str,args)],creationflags=getattr(sp,'CREATE_NO_WINDOW',0),**kw)
+def framing(fit):
+ if isinstance(fit,list):
+  x,y,w,h=fit
+  return f'crop=trunc(iw*{w}/2000)*2:trunc(ih*{h}/2000)*2:trunc(iw*{x}/2000)*2:trunc(ih*{y}/2000)*2,'
+ return 'crop=min(iw\\,ih):ih,' if fit=='center' else ''
+def analyze(file,progress,fit):
+ with tempfile.TemporaryFile() as err:
+  p=launch(['-v','error','-threads',3,'-i',file,'-map','0:v:0','-an','-vf','setpts=PTS-STARTPTS,fps=2,'+framing(fit)+'scale=128:80:flags=fast_bilinear,format=gray','-f','rawvideo','-'],stdout=sp.PIPE,stderr=err)
+  scores=[];prev=None
+  try:
+   while True:
+    check();b=p.stdout.read(128*80)
+    if len(b)!=10240:break
+    a=np.frombuffer(b,np.uint8).reshape(80,128)[4:76,16:112].astype('float32')
+    d=0 if prev is None else np.abs(a-prev).mean()
+    prev=a
+    # Keep some time for faint, slow pencil work. Limit large page movements.
+    scores.append((.14+min(1.2,max(0,(d-1)/8)))*(.24 if d>36 or (a<75).mean()>.45 else 1))
+    if len(scores)%8==0:progress(len(scores)//2)
+   if p.wait() or not scores:raise ValueError('Não consegui ler '+file.name+'. Verifique se o arquivo abre no computador.')
+  finally:
+   if p.poll() is None:p.kill();p.wait()
+  return np.convolve(np.pad(scores,3,mode='edge'),[.04,.1,.2,.32,.2,.1,.04],'valid')
+def scan_pauses(file,progress,fit):
+ crop=framing(fit)
+ vf='setpts=PTS-STARTPTS,fps=6,'+crop+'scale=144:144,format=gray'
+ with tempfile.TemporaryFile() as err:
+  p=launch(['-v','error','-threads',3,'-i',file,'-map','0:v:0','-an','-vf',vf,'-f','rawvideo','-'],stdout=sp.PIPE,stderr=err)
+  prev=None; quiet=[]
+  try:
+   while True:
+    check();b=p.stdout.read(144*144)
+    if len(b)!=144*144:break
+    a=np.frombuffer(b,np.uint8).astype('int16')
+    if prev is not None:
+     d=np.abs(a-prev)
+     quiet.append(d.mean()<2 and (d>35).sum()<70)
+    prev=a
+    if len(quiet)%24==0:progress(len(quiet)//6)
+   if p.wait() or prev is None:raise ValueError('Não consegui analisar '+file.name)
+  finally:
+   if p.poll() is None:p.kill();p.wait()
+ return np.array(quiet,dtype=bool)
+def pause_plan(scans,seconds,ending):
+ sizes=[(len(q)+1)*5 for q in scans]
+ tail=min(ending*30,sizes[-1]//2,seconds*10)
+ active=[];count=0;removed=0
+ for i,q in enumerate(scans):
+  n=sizes[i]-(tail if i==len(scans)-1 else 0)
+  keep=np.ones(n,dtype=bool)
+  for start,end in np.flatnonzero(np.diff(np.r_[False,q,False])).reshape(-1,2):
+   # Keep a margin at both sides of each still interval.
+   end=min(end,n//5)
+   if end-start<7:continue
+   margin=min(8,(end-start)*5//6)
+   lo=start*5+margin;hi=end*5-margin
+   keep[lo:hi]=False;removed+=int(hi-lo);count+=1
+  active.append(np.flatnonzero(keep))
+ total=sum(map(len,active));limit=min(total,seconds*30-tail)
+ if limit<len(active):raise ValueError('Aumente a duração para incluir todos os arquivos.')
+ # Sample the joined timeline evenly, retaining at least one frame per clip.
+ seq=[];pos=done=0
+ for i,frames in enumerate(active):
+  pos+=len(frames)
+  left=len(active)-i-1
+  take=min(len(frames),limit-done-left,max(1,round(pos*limit/total)-done,limit-done-(total-pos)))
+  seq.append(frames[((np.arange(take)+.5)*len(frames)/take).astype(int)])
+  done+=take
+ if tail:seq[-1]=np.r_[seq[-1],np.arange(sizes[-1]-tail,sizes[-1])]
+ return seq,count,removed
+
+def plan(scores,seconds,ending,mode):
+ # Count frames at a normalized 30 fps. Leave 0.5 s safety for duration rounding.
+ sizes=np.array([len(s)*15 for s in scores])
+ cap=min(30*seconds,max(1,int(sizes.sum())-15))
+ tail=min(ending*30,max(0,int(sizes[-1])//2),cap//3)
+ lengths=sizes.copy();lengths[-1]-=tail
+ if cap-tail<len(scores):raise ValueError('Pouco tempo para tantas gravações.')
+ masses=np.array([max(1,np.sum(s[:max(1,n//15)])) for s,n in zip(scores,lengths)])
+ if mode=='uniform':masses=lengths.astype(float)
+ else:masses=masses**.72
+ quotas=np.ones(len(scores),int)
+ for _ in range(cap-tail-len(scores)):
+  quotas[np.argmax(np.where(quotas<lengths,masses/(quotas+.5),-1))]+=1
+ result=[]
+ for k,(s,n,q) in enumerate(zip(scores,lengths,quotas)):
+  weights=np.repeat(s,15)[:n] if mode!='uniform' else np.ones(n)
+  acc=np.cumsum(weights);ids=np.searchsorted(acc,(np.arange(q)+.5)*acc[-1]/q)
+  ids=np.minimum(ids,np.arange(q)+n-q)
+  ids=np.maximum.accumulate(ids-np.arange(q))+np.arange(q)
+  if k==len(scores)-1 and tail:ids=np.r_[ids,np.arange(n,n+tail)]
+  result.append(ids)
+ return result
+def expr(ids):
+ if len(ids)==1:return 'eq(n,%d)'%ids[0]
+ if ids[-1]-ids[0]==len(ids)-1:return 'between(n,%d,%d)'%(ids[0],ids[-1])
+ if len(ids)<=18:return '('+'+'.join('eq(n,%d)'%n for n in ids)+')'
+ j=len(ids)//2
+ return 'if(lt(n,%d),%s,%s)'%(ids[j],expr(ids[:j]),expr(ids[j:]))
+def export(files,folder,seconds=59,ending=4,mode='motion',fit='center',audio=None,quality='full',notify=lambda a,b:None,stats=None,cuts=None,durations=None):
+ if not files:raise ValueError('Adicione pelo menos um vídeo.')
+ if not folder.is_dir():raise ValueError('Escolha uma pasta para o resultado.')
+ cuts=cuts or {};durations=durations or [0]*len(files)
+ scores=[]
+ for j,f in enumerate(files):
+  def note(t):notify(int(40*(sum(durations[:j])+min(t,durations[j]))/sum(durations)) if sum(durations) else int(40*j/len(files)),f'Analisando {j+1}/{len(files)} · {f.name} · {t}s lidos')
+  note(0);scores.append(scan_pauses(f,note,cuts.get(f,fit)) if mode=="pauses" else analyze(f,note,cuts.get(f,fit)))
+ if mode=="pauses":
+  seq,ncuts,removed=pause_plan(scores,seconds,ending)
+  if stats is not None:stats.update(cuts=ncuts,removed=removed/30)
+ else:seq=plan(scores,seconds,ending,mode)
+ total=sum(map(len,seq));done=0
+ W,H=(720,1280) if quality=='preview' else (1080,1920)
+ out=folder/('Desenho_'+('Previa_' if W==720 else '')+time.strftime('%Y%m%d_%H%M%S')+'.mp4')
+ with tempfile.TemporaryDirectory(dir=folder) as d:
+  tmp=Path(d)/'video.mp4';log=Path(d)/'processo.log'
+  with log.open('wb') as err:
+   args=['-v','error','-f','rawvideo','-pix_fmt','yuv420p','-s',f'{W}x{H}','-r',30,'-i','pipe:0']
+   if audio:args+=['-i',audio,'-map','0:v','-map','1:a:0','-af','apad','-shortest','-c:a','aac','-b:a','192k']
+   else:args+=['-an']
+   args+=['-c:v','libx264','-threads',4,'-preset','veryfast','-crf',14 if W==1080 else 21,'-pix_fmt','yuv420p','-movflags','+faststart',tmp]
+   enc=launch(args,stdin=sp.PIPE,stderr=err)
+   try:
+    for j,(f,ids) in enumerate(zip(files,seq)):
+     check()
+     crop=framing(cuts.get(f,fit))
+     vf="setpts=PTS-STARTPTS,fps=30,select='"+expr(ids)+"',"+crop+f'scale={W}:{H}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={W}:{H}:(ow-iw)/2:(oh-ih)/2:color=0x141414,setsar=1,format=yuv420p'
+     script=Path(d)/'select.txt';script.write_text(vf,encoding='ascii')
+     dec=launch(['-v','error','-threads',3,'-filter_threads',2,'-i',f,'-map','0:v:0','-an','-filter_script:v',script,'-fps_mode','passthrough','-f','rawvideo','-'],stdout=sp.PIPE,stderr=err)
+     try:
+      size=W*H*3//2;count=0
+      while True:
+       check();data=dec.stdout.read(size)
+       if len(data)!=size:break
+       enc.stdin.write(data);count+=1;done+=1
+       if done%6==1:notify(40+int(58*done/total),f'Montando vídeo {j+1}/{len(files)} · {done/30:.1f}s prontos')
+      if dec.wait() or count<1:raise ValueError('Falha no processamento de '+f.name)
+     finally:
+      if dec.poll() is None:dec.kill();dec.wait()
+    enc.stdin.close()
+    if enc.wait() or not tmp.stat().st_size:raise ValueError('Erro na exportação. Verifique o espaço e a faixa de áudio.')
+    check()
+   finally:
+    if enc.poll() is None:enc.kill();enc.wait()
+  if out.exists():raise ValueError('Já existe um vídeo com esse nome. Tente novamente.')
+  tmp.rename(out)
+ return out,done
