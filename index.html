@@ -241,11 +241,13 @@ footer{margin:14px 0}
 
 </section></dialog>
 <section id="status" hidden><strong id="msg" role="status"></strong><progress id="progress" max="100"></progress><button id="cancel" onclick="send('cancel')">Cancelar</button> <button id="play" class="primary" onclick="watch()">Assistir</button> <button id="show" onclick="send('show')">Abrir pasta</button></section><dialog id="blomp" aria-label="Blomp"><div class="top"><h2><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M6 19A5 5 0 0 1 5 9A7 7 0 0 1 18.5 10A4.5 4.5 0 0 1 18 19Z"/></svg>Minha nuvem · Blomp</h2><button onclick="el('blomp').close()">Fechar</button></div><p id="cloudMsg" role="status"></p><button id="stopCloud" hidden onclick="send('cancel')">Cancelar</button>
+<p id="connectionNote" role="status"></p>
+<button id="reconnect" class="primary" hidden onclick="send('reconnect')">Reconectar com a chave salva</button>
 <div id="logincloud"><p>Use uma chave S3 restrita à pasta DesenhoFanart/. <a href="https://dashboard.blomp.com/dashboard/s3-keys" target="_blank" rel="noreferrer">Abrir chaves S3</a></p>
 <label>Bucket do Blomp<input id="bucket" autocomplete="off"></label>
 <div class="fields"><label>Access Key ID<input id="access" autocomplete="off"></label><label>Secret Access Key<input id="secret" type="password" autocomplete="off"></label></div>
-<label><input type="checkbox" id="keep"> Manter conectado neste usuário do Windows</label><button id="forget" hidden onclick="send('disconnect')">Esquecer chave salva</button> <button class="primary" onclick="connectCloud()">Conectar</button></div>
-<div id="storage" hidden><small id="keepNote"></small><div class="row"><b id="usage"></b><button onclick="send('refresh')">Atualizar lista</button><button onclick="send('disconnect')">Desconectar e esquecer</button></div>
+<label><input type="checkbox" id="keep"> Manter conectado neste usuário do Windows</label><button id="forget" hidden onclick="forgetCloud()">Esquecer chave salva</button> <button class="primary" onclick="connectCloud()">Conectar</button></div>
+<div id="storage" hidden><small id="keepNote"></small><div class="row"><b id="usage"></b><button onclick="send('refresh')">Atualizar lista</button><button onclick="forgetCloud()">Desconectar e esquecer</button><button onclick="send('signout')">Sair só nesta sessão</button></div>
 <div class="vaultBox"><div class="top"><div><small class="tag">ARQUIVOS DO EDITOR</small><h2 id="usedBytes"></h2><small id="breakdown"></small></div><div id="meterCircle" class="ok"><b id="percent"></b></div></div><small id="estimateSpace"></small></div>
 <div class="top"><b id="folderTitle"></b><button id="sendNow" onclick="send('sendcloud')">Enviar pendentes</button></div>
 <div id="syncRows"></div>
@@ -282,7 +284,7 @@ footer{margin:14px 0}
 <p>Use uma chave do <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">Google AI Studio</a> de um projeto sem faturamento. O editor não verifica seu plano. Projetos pagos podem gerar cobranças. No nível gratuito, o Google pode usar os dados enviados para melhorar seus produtos.</p>
 <label>Chave de API<input id="aiSecret" type="password" autocomplete="off" spellcheck="false"></label>
 <label><input type="checkbox" id="aiKeep"> Guardar com a proteção deste usuário do Windows</label>
-<button onclick="setupAI()">Configurar chave</button> <button id="aiRemove" onclick="send('aiForget')">Esquecer chave</button><p id="keyFeedback" role="status" aria-live="polite"></p></details>
+<button onclick="setupAI()">Configurar chave</button> <button id="aiReload" hidden onclick="send('aiReload')">Recuperar chave salva</button> <button id="aiRemove"  onclick="send('aiForget')">Esquecer chave</button><p id="keyFeedback" role="status" aria-live="polite"></p></details>
 <div class="fields"><label>Estilo do roteiro<select id="aiTone"><option>Desafio</option><option>Processo do desenho</option><option>Humor</option><option>Suspense</option><option>História</option><option>Curiosidades</option><option>Personalizado</option></select></label>
 <label>Contexto opcional<input id="aiHint" maxlength="350" placeholder="Personagem, técnica ou pedido para o final"></label></div>
 <button id="writeAI" onclick="doAI('aiScript')">Analisar prévia e criar roteiro</button>
@@ -440,7 +442,10 @@ function projectPanel(d){
  el('finish').textContent=pr.finished?'Marcar em andamento':'Marcar finalizado'
  el('recover').hidden=!d.meta.some(m=>m.missing)||!d.connected
  el('forget').hidden=!d.remembered||d.connected
- el('keepNote').textContent=d.remembered?'Reconexão automática ativada':'Conexão apenas nesta sessão'
+ if(lastSaved!==d.remembered||d.connected){el('keep').checked=d.remembered;lastSaved=d.remembered}
+ el('connectionNote').textContent=d.connection.message
+ el('reconnect').hidden=d.connected||!d.remembered||d.connection.running
+ el('keepNote').textContent=d.connection.savedSession?'Reconexão automática ativada':d.remembered?'Conexão temporária. A chave anterior continua salva.':'Conexão apenas nesta sessão'
  el('restoreIcon').hidden=!d.savedIcon||!!d.icon
  el('defaultIcon').hidden=!d.icon
  applyIcon(d.icon)
@@ -456,6 +461,10 @@ function applyIcon(custom){
  }
 }
 
+function forgetCloud(){
+ if(confirm('Desconectar e apagar a chave do Blomp salva neste PC?'))send('disconnect',{confirm:'forget'})
+}
+let lastSaved=null
 function connectCloud(){
  if(pending)return
  send('connect',{keep:el('keep').checked,bucket:el('bucket').value,access:el('access').value,secret:el('secret').value})
@@ -502,8 +511,8 @@ function syncPanel(d){
   el('quota').value=s.capacity||'';prefsLoaded=true
  }
  el('steps').replaceChildren(...items.map(x=>{const i=document.createElement('i');i.className=x.tone;return i}))
- el('syncTitle').textContent=d.connected?(n?count+' de '+n+(n===1?' gravação verificada no Blomp':' gravações verificadas no Blomp'):'Blomp conectado'):'Blomp desconectado'
- const note=!d.connected?'Conecte para salvar na nuvem. Mantenha os originais.':s.active.msg||(!n?(s.options.send?'Novas gravações entram na fila automaticamente.':'Envio automático desativado.'):count===n?'Cópias conferidas. Mantenha outro backup antes de apagar os originais.':'Guarde os originais até a verificação de cada vídeo.')
+ el('syncTitle').textContent=d.connected?(n?count+' de '+n+(n===1?' gravação verificada no Blomp':' gravações verificadas no Blomp'):'Blomp conectado'):d.connection.running?'Conectando ao Blomp…':d.remembered?'Blomp offline · chave salva':'Blomp desconectado'
+ const note=!d.connected?(d.connection.message||'Conecte para salvar na nuvem. Mantenha os originais.'):s.active.msg||(!n?(s.options.send?'Novas gravações entram na fila automaticamente.':'Envio automático desativado.'):count===n?'Cópias conferidas. Mantenha outro backup antes de apagar os originais.':'Guarde os originais até a verificação de cada vídeo.')
  el('syncNote').textContent=note
  el('manageSync').textContent=d.connected?'Gerenciar arquivos':'Conectar Blomp'
  el('reviewBtn').hidden=el('manageClean').hidden=!s.signature
@@ -633,6 +642,8 @@ function renderAI(d,op){
  }
  if(op==='aiForget'){el('aiSecret').value='';el('keyFeedback').textContent='';el('aiConfig').open=true;el('aiKeep').checked=false}
  el('aiConnection').textContent=a.key?(a.saved?'Chave salva no Windows':'Chave nesta sessão'):'Configurar Gemini'
+ el('aiReload').hidden=a.key||!a.saved
+ if(op==='aiReload'&&a.key){el('aiKeep').checked=true;el('aiConfig').open=false}
  el('aiRemove').hidden=!a.saved&&!a.key
  el('aiLength').textContent=a.length?'Prévia atual · '+a.length.toFixed(1)+' s':'Comece com uma prévia de 4 a 60 segundos.'
  el('aiWatch').hidden=!a.mix
@@ -718,7 +729,7 @@ async function send(op,more={}){
 
  el('sound').textContent=d.audio||'Sem narração. O som das gravações será removido.';el('mute').hidden=!d.audio;el('dir').textContent=d.folder;
  el('status').hidden=!d.msg;el('msg').textContent=d.msg;el('progress').value=d.progress;el('cancel').hidden=!d.busy;el('show').hidden=el('play').hidden=!d.ready;
- cloudPanel(d);document.querySelectorAll('button,input,select').forEach(b=>b.disabled=d.busy&&!['cancel','stopCloud','stopAI'].includes(b.id)&&b.textContent!=='Fechar');drawUpdate(d.updates,d.busy);renderAI(d,op);el('paperControl').hidden=el('mode').value!=='motion';speed();poll=d.busy||!!d.sync.active.id||d.updates.working;
+ cloudPanel(d);document.querySelectorAll('button,input,select').forEach(b=>b.disabled=d.busy&&!['cancel','stopCloud','stopAI'].includes(b.id)&&b.textContent!=='Fechar');drawUpdate(d.updates,d.busy);renderAI(d,op);el('paperControl').hidden=el('mode').value!=='motion';speed();if(d.connection.running)document.querySelectorAll('#logincloud input,#logincloud button').forEach(b=>b.disabled=true);poll=d.connection.running||d.busy||!!d.sync.active.id||d.updates.working;
  }catch(e){if(op==='aiKey')el('keyFeedback').textContent='Falha de comunicação com o editor. Tente novamente.';poll=false;el('status').hidden=false;el('msg').textContent='Conexão local interrompida. Abra o editor novamente.'}finally{pending=false}}
 send('state')
 </script></html>
