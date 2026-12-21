@@ -154,7 +154,7 @@ footer{margin:14px 0}
 <p>Suas preferências ficam neste computador. Apenas o editor é atualizado.</p>
 <div class="row"><button class="primary" id="check" onclick="send('check')">Verificar agora</button>
 <button id="undo" onclick="if(confirm('Restaurar a versão anterior e pausar a busca automática?'))send('undo')">Voltar à versão anterior</button></div>
-<details><summary>Histórico de versões</summary><p>0.5.2 · Nova área de edição e reprodução independente de cada amostra de voz.</p><p>0.5.1 · Compatibilidade com chaves do Gemini e confirmação de salvamento.</p><p>0.5.0 · Narração opcional com Gemini a partir da prévia editada.</p><p>0.4.8 · Temas em preto, branco e cinza e guia de enquadramento com contorno duplo.</p><p>0.4.7 · Dragão transparente com ícones ajustados ao tamanho e cabeçalho de 48 px.</p><p>0.4.6 · Atalho na Área de Trabalho sem terminal e novo enquadramento do dragão.</p><p>0.4.4 · Dragão transparente como ícone padrão.</p><p>0.4.3 · Projetos locais, recuperação pelo Blomp, reconexão e ícone personalizado.</p><p>0.4.0 · Biblioteca Blomp e envio com verificação.</p><p><b>0.3.1</b> · Enquadramento manual, miniaturas, informações, estimativas, player, tema escuro, janela e cópias verificadas.</p><p>0.3.0 · Atualizações assinadas e restauração.<br>0.2 · Ritmo uniforme sem pausas.<br>0.1 · Primeira montagem vertical.</p></details><details><summary>Instalar pacote local</summary>
+<details><summary>Histórico de versões</summary><p>0.5.3 · Mais tempo para a voz, indicação da etapa e retomada da sincronização.</p><p>0.5.2 · Nova área de edição e reprodução independente de cada amostra de voz.</p><p>0.5.1 · Compatibilidade com chaves do Gemini e confirmação de salvamento.</p><p>0.5.0 · Narração opcional com Gemini a partir da prévia editada.</p><p>0.4.8 · Temas em preto, branco e cinza e guia de enquadramento com contorno duplo.</p><p>0.4.7 · Dragão transparente com ícones ajustados ao tamanho e cabeçalho de 48 px.</p><p>0.4.6 · Atalho na Área de Trabalho sem terminal e novo enquadramento do dragão.</p><p>0.4.4 · Dragão transparente como ícone padrão.</p><p>0.4.3 · Projetos locais, recuperação pelo Blomp, reconexão e ícone personalizado.</p><p>0.4.0 · Biblioteca Blomp e envio com verificação.</p><p><b>0.3.1</b> · Enquadramento manual, miniaturas, informações, estimativas, player, tema escuro, janela e cópias verificadas.</p><p>0.3.0 · Atualizações assinadas e restauração.<br>0.2 · Ritmo uniforme sem pausas.<br>0.1 · Primeira montagem vertical.</p></details><details><summary>Instalar pacote local</summary>
 <small>Use apenas atualizações de uma fonte confiável. Cole o código enviado com o pacote e selecione o ZIP pequeno, sem extrair.</small>
 <label>SHA-256 da atualização<input autocomplete="off" id="sha" maxlength="64" placeholder="64 caracteres"></label>
 <button id="zip" onclick="send('zip',{sha:el('sha').value.trim()})">Selecionar ZIP e instalar</button></details>
@@ -447,7 +447,7 @@ function doAI(op){
  if(op==='aiSample')sampleName=''
  if(['aiVoice','aiSample','aiScript'].includes(op)){
   if(!aiState.key){el('aiConfig').open=true;el('aiSecret').focus();if(!el('keyFeedback').textContent)el('keyFeedback').textContent='Configure a chave para usar a voz. A amostra funciona sem vídeo.';return}
-  let question=op==='aiScript'?'Enviar ao Google até 12 imagens da prévia, o estilo e o contexto? O novo roteiro substituirá o texto atual.':op==='aiVoice'?'Enviar o roteiro ao Google para gerar a voz e substituir o áudio ativo?':'Gerar uma amostra com uma frase de teste se ela ainda não estiver salva?'
+  let question=op==='aiScript'?'Enviar ao Google até 12 imagens da prévia, o estilo e o contexto? O novo roteiro substituirá o texto atual.':op==='aiVoice'?'Sincronizar e substituir o áudio ativo? Se não houver voz pendente para este texto, o roteiro será enviado ao Google.':'Gerar uma amostra com uma frase de teste se ela ainda não estiver salva?'
   if(!confirm(question+' Use um projeto sem faturamento para evitar cobranças.'))return
  }
  send(op,q)
@@ -479,6 +479,8 @@ function renderAI(d,op){
  el('aiLength').textContent=a.length?'Prévia atual · '+a.length.toFixed(1)+' s':'Comece com uma prévia de 4 a 60 segundos.'
  el('aiWatch').hidden=!a.mix
  el('aiWarning').hidden=!a.stale
+ if(d.aiSeconds!=null)d.msg+=' · '+clock(d.aiSeconds)+' decorridos'
+ el('msg').textContent=d.msg||''
  el('aiInfo').textContent=d.msg||''
  el('stopAI').hidden=!d.busy
  el('stopAI').disabled=false
