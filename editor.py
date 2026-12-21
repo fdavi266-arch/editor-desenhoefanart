@@ -105,57 +105,146 @@ def manage(op,d):
 def preferences(d):
  if d['mode'] not in ('motion','uniform','pauses') or d['fit'] not in ('center','whole'):raise ValueError('Opção inválida.')
  return dict(seconds=max(10,min(60,int(d['seconds']))),ending=max(0,min(8,int(d['ending']))),mode=d['mode'],fit=d['fit'])
-def backup(dest):
- import hashlib,tempfile,shutil
- count=0
+import hashlib,hmac,datetime,http.client,urllib.parse,xml.etree.ElementTree as ET,shutil,tempfile
+cloud=None
+library=[]
+class CloudError(Exception):pass
+class Blomp:
+ host='storage.blomp.com'
+ def __init__(self,d):
+  self.bucket=d['bucket'].strip()
+  self.access=d['access'].strip()
+  self.secret=d['secret'].strip()
+  if not re.fullmatch('[a-zA-Z0-9_.-]{3,255}',self.bucket) or not re.fullmatch('[A-Za-z0-9+=/_-]{3,256}',self.access) or not self.secret:raise CloudError('Confira o bucket e as duas chaves S3.')
+ def api(self,method,key='',q=None,body=b'',sink=None):
+  quote=lambda s:urllib.parse.quote(str(s),safe='-_.~')
+  path='/'+self.bucket+'/'+urllib.parse.quote(key,safe='/')
+  query='&'.join(sorted(quote(k)+'='+quote(v) for k,v in (q or {}).items()))
+  stamp=datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%SZ')
+  sha=lambda b:hashlib.sha256(b).hexdigest()
+  headers={'host':self.host,'x-amz-content-sha256':sha(body),'x-amz-date':stamp}
+  keys=';'.join(headers)
+  canon='\n'.join([method,path,query,''.join(k+':'+v+'\n' for k,v in headers.items()),keys,sha(body)])
+  scope=stamp[:8]+'/us-east-1/s3/aws4_request'
+  msg='AWS4-HMAC-SHA256\n'+stamp+'\n'+scope+'\n'+sha(canon.encode())
+  seed=('AWS4'+self.secret).encode()
+  for part in scope.split('/'):seed=hmac.digest(seed,part.encode(),'sha256')
+  sig=hmac.digest(seed,msg.encode(),'sha256').hex()
+  headers['Authorization']=f'AWS4-HMAC-SHA256 Credential={self.access}/{scope}, SignedHeaders={keys}, Signature={sig}'
+  c=http.client.HTTPSConnection(self.host,timeout=120)
+  try:
+   c.request(method,path+('?'+query if query else ''),body,headers)
+   r=c.getresponse()
+   if r.status//100!=2:raise CloudError(f'Blomp HTTP {r.status}. Confira as chaves, a rede e o espaço disponível.')
+   if sink:
+    while True:
+     engine.check();b=r.read(1024**2)
+     if not b:break
+     sink(b)
+    return
+   return r.read(8*1024**2),r.getheader('ETag')
+  finally:c.close()
+ def listing(self):
+  items=[];q={'list-type':'2','prefix':'DesenhoFanart/'}
+  while True:
+   engine.check();root=ET.fromstring(self.api('GET',q=q)[0])
+   for obj in root.findall('{*}Contents'):
+    k=obj.findtext('{*}Key','')
+    if re.fullmatch('DesenhoFanart/[^/]+/[0-9a-f]{64}/[^/]+',k):
+     items.append(dict(key=k,size=int(obj.findtext('{*}Size'))))
+   nxt=root.findtext('{*}NextContinuationToken')
+   if not nxt:return items
+   q['continuation-token']=nxt
+ def receive(self,k,size,out=None):
+  h=hashlib.sha256();done=0
+  def sink(b):
+   nonlocal done
+   done+=len(b)
+   if done>size:raise CloudError('Tamanho divergente.')
+   h.update(b)
+   if out:out.write(b)
+   state.update(progress=int(done*100/size),msg=('Baixando e verificando' if out else 'Relendo a cópia na nuvem')+f' · {done*100/size:.1f}%')
+  self.api('GET',k,sink=sink)
+  if not done or done!=size or h.hexdigest()!=k.split('/')[2]:raise CloudError('A cópia não passou na verificação.')
+ def upload(self,f,project):
+  size=f.stat().st_size;h=hashlib.sha256()
+  if not size:raise CloudError('Arquivo vazio.')
+  with f.open('rb') as fp:
+   while b:=fp.read(2**20):
+    engine.check();h.update(b);state.update(msg='Conferindo original · '+f.name,progress=int(fp.tell()*100/size))
+   k='DesenhoFanart/'+project+'/'+h.hexdigest()+'/'+f.name
+   if any(o['key']==k for o in library):return self.receive(k,size)
+   record=up.STORE/('envio-'+hashlib.sha256((self.bucket+k).encode()).hexdigest()+'.json')
+   if record.exists():session=json.loads(record.read_bytes())
+   else:
+    uid=ET.fromstring(self.api('POST',k,{'uploads':''})[0]).findtext('{*}UploadId')
+    if not uid:raise CloudError('Blomp não abriu o envio.')
+    session=dict(uid=uid,parts=[]);up.atomic(record,up.encode(session))
+   parts=session['parts'];block=16*1024**2
+   fp.seek(len(parts)*block)
+   while b:=fp.read(block):
+    engine.check()
+    try:etag=self.api('PUT',k,{'partNumber':len(parts)+1,'uploadId':session['uid']},b)[1]
+    except CloudError as e:
+     if '404' in str(e):record.unlink(missing_ok=True)
+     raise
+    if not etag:raise CloudError('Parte sem confirmação.')
+    parts.append(etag);up.atomic(record,up.encode(session))
+    state.update(progress=int(fp.tell()*100/size),msg=f'Enviando {f.name} · {fp.tell()*100/size:.1f}%')
+   engine.check();root=ET.Element('CompleteMultipartUpload')
+   for n,etag in enumerate(parts,1):
+    p=ET.SubElement(root,'Part');ET.SubElement(p,'PartNumber').text=str(n);ET.SubElement(p,'ETag').text=etag
+   reply=self.api('POST',k,{'uploadId':session['uid']},ET.tostring(root))[0]
+   if ET.fromstring(reply).tag.split('}')[-1]!='CompleteMultipartUploadResult':raise CloudError('Envio não confirmado.')
+   record.unlink(missing_ok=True)
+  self.receive(k,size)
+def cloudwork(op,d,dest):
+ global cloud,library
  try:
-  if any(f.resolve().anchor.lower()==dest.resolve().anchor.lower() for f in files) and os.name=='nt':
-   raise ValueError('Escolha outro disco, por exemplo uma pasta do PC fora do pendrive.')
-  total=sum(f.stat().st_size for f in files)
-  if shutil.disk_usage(dest).free<total:raise ValueError('Espaço insuficiente no destino.')
-  folder=Path(tempfile.mkdtemp(prefix='DesenhoFanart_',dir=dest))
-  done=0
-  for i,f in enumerate(files):
-   target=folder/(str(i+1).zfill(2)+'_'+f.name)
-   part=target.with_name(target.name+'.part')
-   try:
-    hashes=[]
-    for source,label in [(f,'Copiando'),(part,'Verificando')]:
-     h=hashlib.sha256()
-     with source.open('rb') as inp:
-      out=part.open('xb') if source==f else None
-      try:
-       while True:
-        engine.check()
-        b=inp.read(2**20)
-        if not b:break
-        h.update(b)
-        if out:out.write(b)
-        done+=len(b)
-        state.update(progress=int(done*100/max(1,total*2)),msg=f'{label} {i+1}/{len(files)} · {f.name}')
-       if out:out.flush();os.fsync(out.fileno())
-      finally:
-       if out:out.close()
-     hashes.append(h.digest())
-    if hashes[0]!=hashes[1] or not part.stat().st_size or f.stat().st_size!=part.stat().st_size:raise ValueError('Falha ao verificar a cópia.')
-    part.rename(target);count+=1
-   finally:part.unlink(missing_ok=True)
-  state.update(progress=100,msg=f'{count} cópia(s) local(is) verificada(s) em {folder}. Envio à nuvem não verificado. Para usar as cópias, abra os arquivos dessa pasta.')
- except Exception as exc:state.update(msg=f'Cópia interrompida. {count} arquivo(s) concluído(s). {exc} Mantenha os originais.',progress=0)
+  if op=='connect':
+   candidate=Blomp(d);items=candidate.listing();cloud=candidate;library=items
+   msg='Blomp conectado nesta sessão.'
+  elif op=='sendcloud':
+   project=d['project'].strip()
+   if not re.fullmatch(r'[\w -]{1,60}',project):raise CloudError('Use letras, números, espaços ou hífens no projeto.')
+   library=cloud.listing()
+   for f in files:cloud.upload(f,project)
+   msg='Envio e leitura integral verificados por SHA-256. Originais preservados.'
+  elif op in ('retrieve','erase'):
+   obj=next(x for x in library if x['key']==d['key'])
+   k=obj['key'];name=k.split('/')[-1]
+   if op=='erase':
+    if d.get('confirm')!='EXCLUIR':raise CloudError('Exclusão cancelada.')
+    cloud.api('DELETE',k);msg='Gravação removida do Blomp.'
+   else:
+    if not re.fullmatch(r'[\w .()-]+\.(mp4|mov|mkv|m4v|avi|webm)',name,re.I):name='video.mp4'
+    if shutil.disk_usage(dest).free<obj['size']:raise CloudError('Espaço insuficiente.')
+    f=Path(tempfile.mkdtemp(prefix='Blomp_',dir=dest))/('video_'+name)
+    try:
+     with f.open('xb') as out:cloud.receive(k,obj['size'],out)
+    except Exception:f.unlink(missing_ok=True);raise
+    inspect(f);files.append(f);msg='Cópia verificada e adicionada à edição. Arquivo salvo em '+str(f)
+  else:msg='Biblioteca atualizada.'
+  if op!='connect':library=cloud.listing()
+  state.update(msg=msg,progress=100)
+ except engine.Cancelled:state.update(msg='Operação cancelada. Mantenha os originais.')
+ except CloudError as exc:state.update(msg=str(exc)+' Mantenha os originais.')
+ except Exception:state.update(msg='Não foi possível concluir. Confira a conexão e os arquivos. Mantenha os originais.')
  finally:state.update(busy=False)
 
 def act(op,d):
- global audio,folder,result
+ global audio,folder,result,cloud,library
  if op=='cancel':engine.stop.set();return
  if state['busy']:return
  if op in ('undo','channel','check','zip','prepare'):manage(op,d);return
- if op=='backup':
-  if not files:raise ValueError('Adicione vídeos antes de copiar.')
-  dest=pick('folder')
-  if dest:
-   engine.stop.clear();state.update(busy=True,msg='Iniciando cópia…',progress=0);result=None
-   threading.Thread(target=backup,args=(dest[0],)).start()
-  return
+ if op=='disconnect':cloud=None;library=[];state.update(msg='Blomp desconectado.');return
+ if op in ('connect','refresh','sendcloud','retrieve','erase'):
+  if op!='connect' and cloud is None:raise ValueError('Conecte o Blomp.')
+  if op=='sendcloud' and not files:raise ValueError('Adicione as gravações antes de enviar.')
+  dest=pick('folder') if op=='retrieve' else [None]
+  if not dest:return
+  engine.stop.clear();state.update(busy=True,progress=0,msg='Acessando Blomp…');result=None
+  threading.Thread(target=cloudwork,args=(op,d,dest[0])).start();return
  if op=='style':up.save(dark=bool(d['dark']),window=bool(d['window']));return
  if op=='frame':
   f=files[int(d['index'])]
@@ -203,10 +292,10 @@ class Handler(BaseHTTPRequestHandler):
   if self.path!='/'+token or self.headers.get('Origin')!='http://'+host or self.headers.get('Host')!=host or self.headers.get('X-Editor')!='local':return self.send_error(403)
   with lock:
    try:
-    d=json.loads(self.rfile.read(min(2048,int(self.headers['Content-Length']))))
+    d=json.loads(self.rfile.read(min(8192,int(self.headers['Content-Length']))))
     if d['op']!='state':act(d['op'],d)
    except Exception as e:state.update(msg=str(e))
-   res=dict(state,dark=up.cfg.get("dark",False),window=up.cfg.get("window",False),meta=[dict(meta[f],rect=cuts.get(f)) for f in files],updates=up.status(),files=[f.name for f in files],audio=audio.name if audio else '',folder=str(folder or (files[0].parent if files else 'Pasta do primeiro vídeo')),ready=bool(result))
+   res=dict(state,connected=cloud is not None,library=library,dark=up.cfg.get("dark",False),window=up.cfg.get("window",False),meta=[dict(meta[f],rect=cuts.get(f)) for f in files],updates=up.status(),files=[f.name for f in files],audio=audio.name if audio else '',folder=str(folder or (files[0].parent if files else 'Pasta do primeiro vídeo')),ready=bool(result))
    self.reply(json.dumps(res).encode(),'application/json')
 if __name__=='__main__':
  server=ThreadingHTTPServer(('127.0.0.1',0),Handler)
