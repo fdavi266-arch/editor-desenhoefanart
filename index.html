@@ -55,6 +55,15 @@ footer{border-top:1px solid var(--line);padding-top:16px}
  #projects .row button{flex:auto}#prList{flex-basis:100%!important}
  footer{gap:14px}footer div{display:flex;gap:8px;flex-wrap:wrap}
 }
+#studio{margin-top:16px}
+#aiSection{border:0;margin:0;padding:0}
+#aiSection>summary{font-size:18px;letter-spacing:-.025em}
+#aiSection>summary small{font-size:12px;font-weight:400;margin-left:10px}
+#studio p,#aiInfo{font-size:14px;margin:12px 0 0;overflow-wrap:anywhere}
+#studio .row{justify-content:flex-start;align-items:end}
+#studio textarea{display:block;width:100%;resize:vertical;font:400 15px/1.55 "Segoe UI",Arial;color:var(--ink);background:var(--control);border:1px solid var(--edge);border-radius:8px;margin:6px 0;padding:12px}
+#studio audio{max-width:100%;margin-top:12px}
+@media(max-width:600px){#studio .fields{grid-template-columns:1fr}}
 </style>
 <main><header><div id="brand">@desenhoefanart</div><small>Editor local · Windows · v<span id="version"></span></small><div class="row"><button onclick="openUpdates()">Atualizações</button><button onclick="send('exit')">Encerrar</button></div></header>
 <div class="tools"><label><input id="dark" type="checkbox" onchange="stylePrefs()"> Modo escuro</label><label><input type="checkbox" id="window" onchange="stylePrefs()"> Abrir em janela sem abas na próxima vez</label></div>
@@ -64,7 +73,7 @@ footer{border-top:1px solid var(--line);padding-top:16px}
 <p>Suas preferências ficam neste computador. Apenas o editor é atualizado.</p>
 <div class="row"><button class="primary" id="check" onclick="send('check')">Verificar agora</button>
 <button id="undo" onclick="if(confirm('Restaurar a versão anterior e pausar a busca automática?'))send('undo')">Voltar à versão anterior</button></div>
-<details><summary>Histórico de versões</summary><p>0.4.8 · Temas em preto, branco e cinza e guia de enquadramento com contorno duplo.</p><p>0.4.7 · Dragão transparente com ícones ajustados ao tamanho e cabeçalho de 48 px.</p><p>0.4.6 · Atalho na Área de Trabalho sem terminal e novo enquadramento do dragão.</p><p>0.4.4 · Dragão transparente como ícone padrão.</p><p>0.4.3 · Projetos locais, recuperação pelo Blomp, reconexão e ícone personalizado.</p><p>0.4.0 · Biblioteca Blomp e envio com verificação.</p><p><b>0.3.1</b> · Enquadramento manual, miniaturas, informações, estimativas, player, tema escuro, janela e cópias verificadas.</p><p>0.3.0 · Atualizações assinadas e restauração.<br>0.2 · Ritmo uniforme sem pausas.<br>0.1 · Primeira montagem vertical.</p></details><details><summary>Instalar pacote local</summary>
+<details><summary>Histórico de versões</summary><p>0.5.0 · Narração opcional com Gemini a partir da prévia editada.</p><p>0.4.8 · Temas em preto, branco e cinza e guia de enquadramento com contorno duplo.</p><p>0.4.7 · Dragão transparente com ícones ajustados ao tamanho e cabeçalho de 48 px.</p><p>0.4.6 · Atalho na Área de Trabalho sem terminal e novo enquadramento do dragão.</p><p>0.4.4 · Dragão transparente como ícone padrão.</p><p>0.4.3 · Projetos locais, recuperação pelo Blomp, reconexão e ícone personalizado.</p><p>0.4.0 · Biblioteca Blomp e envio com verificação.</p><p><b>0.3.1</b> · Enquadramento manual, miniaturas, informações, estimativas, player, tema escuro, janela e cópias verificadas.</p><p>0.3.0 · Atualizações assinadas e restauração.<br>0.2 · Ritmo uniforme sem pausas.<br>0.1 · Primeira montagem vertical.</p></details><details><summary>Instalar pacote local</summary>
 <small>Use apenas atualizações de uma fonte confiável. Cole o código enviado com o pacote e selecione o ZIP pequeno, sem extrair.</small>
 <label>SHA-256 da atualização<input autocomplete="off" id="sha" maxlength="64" placeholder="64 caracteres"></label>
 <button id="zip" onclick="send('zip',{sha:el('sha').value.trim()})">Selecionar ZIP e instalar</button></details>
@@ -104,12 +113,33 @@ footer{border-top:1px solid var(--line);padding-top:16px}
 <small>Baixar e editar salva uma cópia no PC. Consulte a cota real no painel Blomp. Mantenha outra cópia de segurança.</small></div></details></section>
 <article><section><div class="top"><h2><span class="step">1</span>Gravações</h2><button class="primary" onclick="send('add')">+ Adicionar vídeos</button></div>
 <div id="list"></div><small id="estimate"></small><p>Use as setas para ajustar a ordem. Coloque o desenho pronto por último.</p>
-<div class="row"><button onclick="send('audio')">Adicionar narração</button><button id="mute" onclick="send('mute')">Retirar áudio</button></div><small id="sound"></small>
+<div class="row"><button onclick="send('audio')">Importar áudio</button><button id="mute" onclick="send('mute')">Retirar áudio</button></div><small id="sound"></small>
 </section><section><h2><span class="step">2</span>Montagem</h2>
 <div class="fields"><label>Limite (s)<input id="seconds" type="number" min="10" max="60" value="59"></label><label>Final em 1× (s)<input id="ending" type="number" min="0" max="8" value="4"></label></div>
 <label>Ritmo<select id="mode"><option value="pauses" selected>Uniforme sem pausas</option><option value="motion">Priorizar movimento</option><option value="uniform">Velocidade uniforme</option></select></label>
 <label>Enquadramento<select id="fit"><option value="center">Centro da folha · recorta as laterais</option><option value="whole">Imagem inteira · sem recorte</option></select></label>
 <label>Salvar em</label><small id="dir"></small><button onclick="send('folder')">Escolher pasta</button></section></article>
+<section id="studio">
+<details id="aiSection"><summary><span class="step">3</span>Narração inteligente <small>Gemini · opcional</small></summary>
+<div class="top"><strong id="aiLength"></strong><button onclick="run('preview')">Gerar prévia 720p</button></div>
+<details id="aiConfig"><summary id="aiConnection">Configurar Gemini</summary>
+<p>Use uma chave do <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">Google AI Studio</a> de um projeto sem faturamento. O editor não verifica seu plano. Projetos pagos podem gerar cobranças. No nível gratuito, o Google pode usar os dados enviados para melhorar seus produtos.</p>
+<label>Chave de API<input id="aiSecret" type="password" autocomplete="off" spellcheck="false" maxlength="256"></label>
+<label><input type="checkbox" id="aiKeep"> Guardar com a proteção deste usuário do Windows</label>
+<button onclick="setupAI()">Configurar chave</button> <button id="aiRemove" onclick="send('aiForget')">Esquecer chave</button></details>
+<div class="fields"><label>Estilo do roteiro<select id="aiTone"><option>Desafio</option><option>Processo do desenho</option><option>Humor</option><option>Suspense</option><option>História</option><option>Curiosidades</option><option>Personalizado</option></select></label>
+<label>Contexto opcional<input id="aiHint" maxlength="350" placeholder="Personagem, técnica ou pedido para o final"></label></div>
+<button id="writeAI" onclick="doAI('aiScript')">Analisar prévia e criar roteiro</button>
+<label>Roteiro editável<textarea id="scriptAI" rows="6" maxlength="2000" placeholder="Gere um roteiro ou escreva sua própria narração."></textarea></label>
+<div class="top"><small id="aiWords"></small><button onclick="doAI('aiSave')">Salvar roteiro</button></div>
+<div class="row"><label>Voz em português brasileiro<select id="aiVoice"><option>Puck</option><option>Kore</option><option>Charon</option><option>Aoede</option></select></label>
+<button onclick="doAI('aiSample')">Ouvir amostra</button><button onclick="doAI('aiFavorite')">Definir como favorita</button></div>
+<audio id="voiceSample" controls hidden></audio>
+<p>O editor ajusta a duração da fala à montagem. A nova voz substitui o áudio ativo após a geração. O roteiro e a faixa ficam neste PC.</p>
+<div class="row"><button class="primary" id="speakAI" onclick="doAI('aiVoice')">Gerar voz e sincronizar</button><button id="aiWatch" onclick="send('aiWatch')">Assistir à prévia narrada</button></div>
+<p id="aiWarning" hidden>A montagem, o roteiro ou a voz mudou. Gere uma nova narração antes de exportar ou retire o áudio anterior.</p>
+<div id="aiInfo" role="status"></div><button id="stopAI" hidden onclick="send('cancel')">Cancelar</button>
+</details></section>
 <footer><small>9:16 · MP4 · 30 fps · Sem filtros ou zoom animado</small><div><button onclick="run('preview')">Prévia 720p</button> <button class="primary" onclick="run('full')">Exportar 1080p</button></div></footer>
 
 <dialog id="cropper">
@@ -228,6 +258,58 @@ canvas.onpointermove=e=>{
  for(let i=0;i<2;i++)box[i]=Math.round(Math.max(0,Math.min(1000-box[i+2],drag[2+i]+((i?e.clientY:e.clientX)-drag[i])*1000/(i?canvas.clientHeight:canvas.clientWidth))))
  draw()
 }
+let aiState={},aiProject='',aiLast='',sampleName=''
+function setupAI(){
+ const key=el('aiSecret').value.trim()
+ el('aiSecret').value=''
+ send('aiKey',{key,keep:el('aiKeep').checked})
+}
+function aiDraft(){
+ return {projectId:activeId,voice:el('aiVoice').value,tone:el('aiTone').value,hint:el('aiHint').value,script:el('scriptAI').value}
+}
+function doAI(op){
+ const q=aiDraft()
+ if(op==='aiSample')sampleName=''
+ if(['aiVoice','aiSample','aiScript'].includes(op)){
+  if(!aiState.key){el('aiConfig').open=true;el('aiSecret').focus();return}
+  let question=op==='aiScript'?'Enviar ao Google até 12 imagens da prévia, o estilo e o contexto? O novo roteiro substituirá o texto atual.':op==='aiVoice'?'Enviar o roteiro ao Google para gerar a voz e substituir o áudio ativo?':'Gerar uma amostra com uma frase de teste se ela ainda não estiver salva?'
+  if(!confirm(question+' Use um projeto sem faturamento para evitar cobranças.'))return
+ }
+ send(op,q)
+}
+function countAI(){
+ const words=el('scriptAI').value.match(/\S+/g)||[]
+ el('aiWords').textContent=words.length+' palavras'+(aiState.length?' · alvo aproximado de '+Math.round((aiState.length-1)*2.1):'')
+}
+el('scriptAI').oninput=countAI
+el('aiVoice').onchange=()=>{el('voiceSample').pause();el('voiceSample').hidden=true}
+el('viewer').addEventListener('play',()=>el('voiceSample').pause(),true)
+function renderAI(d,op){
+ let a=d.ai
+ aiState=a
+ if(d.current!==aiProject){
+  aiProject=d.current;el('aiHint').value=a.hint;el('aiTone').value=a.tone;el('aiVoice').value=a.voice
+  el('aiConfig').open=!a.key;el('aiKeep').checked=a.saved
+  el('scriptAI').value=a.script
+ }else if(a.script!==aiLast)el('scriptAI').value=a.script
+ aiLast=a.script
+ if(op==='aiKey'&&a.key)el('aiConfig').open=false
+ if(op==='aiForget'){el('aiConfig').open=true;el('aiKeep').checked=false}
+ el('aiConnection').textContent=a.key?(a.saved?'Chave salva no Windows':'Chave nesta sessão'):'Configurar Gemini'
+ el('aiRemove').hidden=!a.saved&&!a.key
+ el('aiLength').textContent=a.length?'Prévia atual · '+a.length.toFixed(1)+' s':'Comece com uma prévia de 4 a 60 segundos.'
+ el('aiWatch').hidden=!a.mix
+ el('aiWarning').hidden=!a.stale
+ el('aiInfo').textContent=d.msg||''
+ el('stopAI').hidden=!d.busy
+ el('stopAI').disabled=false
+ el('scriptAI').disabled=d.busy
+ if(!d.busy&&a.sample&&a.sample==='amostra-'+el('aiVoice').value+'.wav'&&(a.sample!==sampleName||op==='aiSample'&&!d.busy)){
+  sampleName=a.sample;let player=el('voiceSample');player.src=location.pathname+'/sample';player.hidden=false;player.play().catch(()=>{})
+ }
+ if(op==='aiWatch'&&d.ready&&a.mix&&d.msg==='Prévia narrada selecionada.')watch()
+ countAI()
+}
 function watch(){el('film').src=location.pathname+'/video';el('viewer').showModal()}
 el('viewer').onclose=()=>{el('film').removeAttribute('src');el('film').load()}
 function stylePrefs(){applyIcon(customIcon);document.body.classList.toggle('night',el('dark').checked);send('style',{dark:el('dark').checked,window:el('window').checked})}
@@ -262,6 +344,7 @@ async function send(op,more={}){
  if(pending){if(op!=='state'&&op!=='prefs'&&op!=='deleteproject'&&op!=='erase')setTimeout(()=>send(op,more),150);return}
  pending=true;
  if(op!=='state'&&op!=='cancel'&&!initial){
+  if(['exit','save','run','open','new','duplicate','finish','rename'].includes(op))more.draft=aiDraft()
   const settings={};for(const k of ['seconds','ending','mode','fit'])settings[k]=el(k).value
   if(+settings.seconds>=10&&+settings.seconds<=60&&+settings.ending>=0&&+settings.ending<=8&&Number.isInteger(+settings.seconds)&&Number.isInteger(+settings.ending)&&settings.ending!=='')more.settings=settings
  }
@@ -282,7 +365,7 @@ async function send(op,more={}){
  }
  el('sound').textContent=d.audio||'Sem narração. O som das gravações será removido.';el('mute').hidden=!d.audio;el('dir').textContent=d.folder;
  el('status').hidden=!d.msg;el('msg').textContent=d.msg;el('progress').value=d.progress;el('cancel').hidden=!d.busy;el('show').hidden=el('play').hidden=!d.ready;
- cloudPanel(d);document.querySelectorAll('button,input,select').forEach(b=>b.disabled=d.busy&&b.id!=='cancel');drawUpdate(d.updates,d.busy);speed();poll=d.busy||d.updates.working;
+ cloudPanel(d);document.querySelectorAll('button,input,select').forEach(b=>b.disabled=d.busy&&b.id!=='cancel');drawUpdate(d.updates,d.busy);renderAI(d,op);speed();poll=d.busy||d.updates.working;
  }catch(e){poll=false;el('status').hidden=false;el('msg').textContent='Conexão local interrompida. Abra o editor novamente.'}finally{pending=false}}
 send('state')
 </script></html>
