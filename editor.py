@@ -175,6 +175,11 @@ def work(options):
    left=round(elapsed*(100-a)/max(a,1))
    eta=f' · Restam ~{left//60} min {left%60} s' if a>=2 and elapsed>2 else ' · Estimando tempo…'
    state.update(progress=a,msg=b+eta)
+  if any(not source(f) for f in files):
+   if not cloud or not policy()['recover']:raise ValueError('Recupere os vídeos ausentes.')
+   recover()
+   if any(not source(f) for f in files):raise ValueError('Localize as gravações que faltam.')
+   options.update(cuts={source(f):v for f,v in cuts.items()},durations=[meta[f].get('duration',0) for f in files])
   stats={}
   prev=preview_info()
   if options['quality']=='full' and prev and prev.get('ids'):options['frame_plan']=prev['ids']
@@ -185,6 +190,9 @@ def work(options):
     projects[current].update(basePreview=None,manual=[])
     projects[current]['preview']=dict(ids=[row[:n] for row,n in zip(stats['ids'],stats['segments'])],path=str(result),stamp=stamp(result),timeline=timeline(),seconds=count/30,segments=stats.get('segments',[]))
     saveproject()
+  else:
+   thumb=final_thumb(result)
+   with lock:record_export(result,thumb)
   detail=(" · Pausas cortadas: %d (%.1f s das gravações)"%(stats["cuts"],stats["removed"])) if "cuts" in stats else ""
   state.update(progress=100,msg=f'Pronto · {count/30:.1f} segundos · {result.name}{detail}')
  except engine.Cancelled:state.update(msg='Operação cancelada.',progress=0)
@@ -218,6 +226,126 @@ import hashlib,hmac,datetime,http.client,urllib.parse,xml.etree.ElementTree as E
 cloud=None
 library=[]
 class CloudError(Exception):pass
+# Single persistent upload queue. Keep the renderer and transfer state independent.
+transfer=threading.local()
+activeJob={}
+switches=('send','recover','final','ask')
+def policy():
+ return {k:up.cfg.get('sync',{}).get(k,True) for k in switches}
+def netcheck():
+ if not getattr(transfer,'job',None):engine.check()
+ elif state['busy']:time.sleep(.012)
+def report(**kw):
+ getattr(transfer,'job',state).update(kw)
+def prefix(p):
+ return p.get('prefix') or re.sub(r'[^\w -]','_',p['name'])[:50].strip()+'-'+current[:8]
+def exists(ref):
+ return bool(ref and cloud and ref['bucket']==cloud.bucket and any(o['key']==ref['key'] and o['size']==ref['size'] for o in library))
+def queue(f,final=False,manual=False):
+ p=projects[current];s=stamp(f)
+ if not s or (not final and (f in links or s!=stamps.get(f))):return
+ p.setdefault('prefix',prefix(p))
+ jobs=p.setdefault('jobs',[])
+ if any(j['path']==str(f) and j['stamp']==s and j['final']==final for j in jobs):return
+ jobs.append(dict(path=str(f),stamp=s,final=final,manual=manual,bucket=cloud.bucket if cloud else '',id=secrets.token_hex(8)))
+def eligible(j):
+ return (j.get('manual') or policy()['final' if j['final'] else 'send']) and not j.get('error') and j['bucket'] in ('',cloud.bucket)
+def pump():
+ if state['busy'] or not cloud or activeJob:return
+ for pid,p in projects.items():
+  for j in p.get('jobs',[]):
+   if eligible(j):
+    if not j['bucket']:
+     j['bucket']=cloud.bucket;saveproject()
+    activeJob.update(id=j['id'],pid=pid,progress=0,msg='Preparando envio')
+    threading.Thread(target=backup,args=(pid,p,j,cloud),daemon=True).start()
+    return
+def backup(pid,p,j,client):
+ global library
+ transfer.job=activeJob
+ f=Path(j['path'])
+ try:
+  if stamp(f)!=j['stamp']:raise CloudError('Reconecte o original sem alterações.')
+  folder=p['prefix']+('/Finalizados' if j['final'] else '/Gravacoes')
+  k,size=client.upload(f,folder)
+  if stamp(f)!=j['stamp']:raise CloudError('Arquivo alterado. Confira o original.')
+  with lock:
+   ref=dict(bucket=client.bucket,key=k,size=size)
+   library=[o for o in library if o['key']!=k]+[dict(key=k,size=size)]
+   if j['final']:
+    if p.get('export',{}).get('id')==j['id']:p.update(finalRef=ref,offer=policy()['ask'])
+   else:
+    for c in p['clips']:
+     if c['path']==str(f) and c['stamp']==j['stamp']:
+      c['remote']=ref
+      if pid==current:links[f]=ref
+   p['jobs'].remove(j)
+   saveproject()
+ except Exception as exc:
+  with lock:
+   j['error']=str(exc) if isinstance(exc,CloudError) else 'Falha na transferência. Mantenha o original.'
+   if j not in p['jobs']:p['jobs'].append(j)
+   saveproject()
+ finally:
+  with lock:
+   activeJob.clear();pump()
+def final_thumb(f):
+ try:
+  raw=sp.check_output([engine.FF,'-v','error','-sseof','-0.6','-threads','1','-i',str(f),'-frames:v','1','-vf','scale=180:-2','-c:v','mjpeg','-threads','1','-f','image2pipe','-'],timeout=8,creationflags=getattr(sp,'CREATE_NO_WINDOW',0))
+  if raw:return cache_thumb(raw)
+ except Exception:pass
+ return ''
+def record_export(f,thumb):
+ p=projects[current]
+ p.update(finalThumb=thumb,finalRef=None,offer=False,export=dict(path=str(f),stamp=stamp(f),clips=[[str(x),stamps[x]] for x in files],timeline=edit_signature()))
+ if policy()['final']:enqueue_final()
+ saveproject()
+def enqueue_final():
+ p=projects[current];x=p['export'];f=Path(x['path'])
+ if stamp(f)!=x['stamp']:raise ValueError('O arquivo final mudou ou foi movido.')
+ queue(f,True,False)
+ x['id']=next(j['id'] for j in p['jobs'] if j['final'] and j['path']==str(f))
+def cleanup_plan():
+ p=projects[current];x=p.get('export',{});ref=p.get('finalRef')
+ if activeJob or not exists(ref) or x.get('timeline')!=edit_signature() or x.get('clips')!=[[str(f),stamps[f]] for f in files] or p.get('jobs'):return [],''
+ if not ref['key'].startswith('DesenhoFanart/'+prefix(p)+'/Finalizados/'):return [],''
+ used={c['remote']['key'] for other in projects.values() if other is not p for c in other['clips'] if c.get('remote') and c['remote']['bucket']==cloud.bucket}
+ safe={r['key']:r for r in links.values() if exists(r) and r['key'].startswith('DesenhoFanart/'+prefix(p)+'/Gravacoes/') and r['key'] not in used}
+ rows=list(safe.values())
+ return rows,hashlib.sha256(up.encode([current,ref,rows])).hexdigest() if rows else ''
+def clean(d):
+ global library
+ library=cloud.listing()
+ rows,sig=cleanup_plan()
+ if not sig or d.get('signature')!=sig or d.get('confirm')!='EXCLUIR':raise CloudError('A seleção mudou. Revise novamente.')
+ p=projects[current];ref=p['finalRef']
+ cloud.receive(ref['key'],ref['size'])
+ for r in rows:
+  engine.check()
+  cloud.api('DELETE',r['key'])
+  library=[o for o in library if o['key']!=r['key']]
+  for f in list(links):
+   if links[f]==r:links.pop(f)
+  saveproject()
+ p.update(offer=False,finished=True);saveproject()
+ return 'Limpeza concluída no Blomp. Vídeo final preservado.'
+def panel():
+ p=projects[current];rows,sig=cleanup_plan()
+ jobs=[dict(name=Path(j['path']).name,final=j['final'],error=j.get('error',''),id=j['id'],wrong=bool(cloud and j['bucket'] not in ('',cloud.bucket))) for j in p.get('jobs',[])]
+ return dict(finalThumb=p.get("finalThumb",""),cached=bool(cache),options=policy(),capacity=up.cfg.get('capacity',0),folder=prefix(p),jobs=jobs,active=dict(activeJob),final=p.get('finalRef') if exists(p.get('finalRef')) else None,exported=bool(p.get('export')),offer=bool(p.get('offer')),rows=rows,signature=sig)
+def clip_status(f):
+ p=projects[current]
+ job=next((j for j in p.get('jobs',[]) if not j['final'] and j['path']==str(f)),None)
+ if job:
+  if job.get('error'):return dict(label='Falha · '+job['error'],tone='bad',retry=job['id'])
+  if not cloud or job['bucket'] not in ('',cloud.bucket):return dict(label='Aguardando conexão com o Blomp',tone='wait')
+  if activeJob.get('id')==job['id']:
+   v=activeJob['progress']
+   return dict(label=('Verificando' if v>=75 else 'Enviando' if v>=10 else 'Lendo original')+f' · {v}%',tone='live',pct=v)
+  return dict(label='Na fila' if eligible(job) else 'Envio pausado',tone='wait')
+ return dict(label='Verificado no Blomp' if verified(f) else badge(f),tone='ok' if verified(f) else 'wait')
+def summary(p):
+ return dict(total=sum((c.get('stamp') or [0])[0] for c in p['clips']),safe=sum(exists(c.get('remote')) for c in p['clips']))
 def meter(label,total,start=0,low=10,high=75):
  began=time.monotonic()
  def update(done):
@@ -227,7 +355,7 @@ def meter(label,total,start=0,low=10,high=75):
   if rate>0 and elapsed>=.5:
    left=round((total-done)/rate)
    detail=f' · {rate/1e6:.2f} MB/s · ~{left//60} min {left%60} s nesta etapa'
-  state.update(progress=min(high,low+int((high-low)*done/total)),msg=f'{label} · {done/1e6:.1f} de {total/1e6:.1f} MB'+detail)
+  report(progress=min(high,low+int((high-low)*done/total)),msg=f'{label} · {done/1e6:.1f} de {total/1e6:.1f} MB'+detail)
  return update
 class Blomp:
  host='storage.blomp.com'
@@ -243,7 +371,7 @@ class Blomp:
   stamp=datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%SZ')
   sha=lambda b:hashlib.sha256(b).hexdigest()
   direct=method=='PUT' and not q and hasattr(body,'read')
-  payload=key.split('/')[2] if direct else sha(body)
+  payload=key.split('/')[-2] if direct else sha(body)
   headers={'host':self.host,'x-amz-content-sha256':payload,'x-amz-date':stamp}
   keys=';'.join(headers)
   canon='\n'.join([method,path,query,''.join(k+':'+v+'\n' for k,v in headers.items()),keys,payload])
@@ -262,7 +390,7 @@ class Blomp:
    def chunks():
     pos=0
     while True:
-     engine.check()
+     netcheck()
      chunk=source.read(262144) if direct else source[pos:pos+262144]
      if not chunk:break
      yield chunk
@@ -282,7 +410,7 @@ class Blomp:
     raise CloudError(f'Blomp HTTP {r.status} · {phase}{detail}.')
    if sink:
     while True:
-     engine.check();b=r.read(1024**2)
+     netcheck();b=r.read(1024**2)
      if not b:break
      sink(b)
     return
@@ -298,12 +426,12 @@ class Blomp:
   if version==2:q['list-type']='2'
   seen=set()
   while True:
-   engine.check();root=ET.fromstring(self.api('GET',q=q)[0])
+   netcheck();root=ET.fromstring(self.api('GET',q=q)[0])
    if root.tag.split('}')[-1]!='ListBucketResult':raise CloudError('Resposta de listagem inesperada.')
    last=None
    for obj in root.findall('{*}Contents'):
     k=last=obj.findtext('{*}Key','')
-    if re.fullmatch('DesenhoFanart/[^/]+/[0-9a-f]{64}/[^/]+',k):
+    if re.fullmatch('DesenhoFanart/[^/]+/(?:(?:Gravacoes|Finalizados)/)?[0-9a-f]{64}/[^/]+',k):
      items.append(dict(key=k,size=int(obj.findtext('{*}Size'))))
    if root.findtext('{*}IsTruncated','false').lower()!='true':return items
    nxt=root.findtext('{*}NextContinuationToken') if version==2 else (root.findtext('{*}NextMarker') or last)
@@ -321,23 +449,23 @@ class Blomp:
    tick(done)
   tick(0)
   self.api('GET',k,sink=sink)
-  if not done or done!=size or h.hexdigest()!=k.split('/')[2]:raise CloudError('A cópia não passou na verificação.')
+  if not done or done!=size or h.hexdigest()!=k.split('/')[-2]:raise CloudError('A cópia não passou na verificação.')
  def upload(self,f,project):
   size=f.stat().st_size;h=hashlib.sha256()
   if not size:raise CloudError('Arquivo vazio.')
   with f.open('rb') as fp:
    while b:=fp.read(2**20):
-    engine.check();h.update(b);state.update(msg='Conferindo original · '+f.name,progress=int(fp.tell()*10/size))
+    netcheck();h.update(b);report(msg='Conferindo original · '+f.name,progress=int(fp.tell()*10/size))
    k='DesenhoFanart/'+project+'/'+h.hexdigest()+'/'+f.name
    if any(o['key']==k for o in library):self.receive(k,size);return k,size
    record=up.STORE/('envio-'+hashlib.sha256((self.bucket+k).encode()).hexdigest()+'.json')
    if size<=128*1024**2 and not record.exists():
-    engine.check();fp.seek(0)
-    state.update(msg='Enviando arquivo inteiro · '+f.name,progress=10)
+    netcheck();fp.seek(0)
+    report(msg='Enviando arquivo inteiro · '+f.name,progress=10)
     self.offset=0;self.tick=meter('Envio direto · '+f.name,size)
     self.api('PUT',k,body=fp)
     self.receive(k,size);return k,size
-   state.update(msg='Abrindo envio em partes · '+f.name,progress=10)
+   report(msg='Abrindo envio em partes · '+f.name,progress=10)
    if record.exists():session=json.loads(record.read_bytes())
    else:
     uid=ET.fromstring(self.api('POST',k,{'uploads':''})[0]).findtext('{*}UploadId')
@@ -347,7 +475,7 @@ class Blomp:
    fp.seek(min(size,len(parts)*block))
    self.tick=meter('Enviando · '+f.name,size,fp.tell())
    while b:=fp.read(block):
-    engine.check()
+    netcheck()
     self.offset=fp.tell()-len(b)
     try:etag=self.api('PUT',k,{'partNumber':len(parts)+1,'uploadId':session['uid']},b)[1]
     except CloudError as e:
@@ -356,8 +484,8 @@ class Blomp:
     if not etag:raise CloudError('Parte sem confirmação.')
     parts.append(etag);up.atomic(record,up.encode(session))
     self.tick(fp.tell())
-   state.update(progress=75,msg='Confirmando envio no Blomp…')
-   engine.check();root=ET.Element('CompleteMultipartUpload')
+   report(progress=75,msg='Confirmando envio no Blomp…')
+   netcheck();root=ET.Element('CompleteMultipartUpload')
    for n,etag in enumerate(parts,1):
     p=ET.SubElement(root,'Part');ET.SubElement(p,'PartNumber').text=str(n);ET.SubElement(p,'ETag').text=etag
    reply=self.api('POST',k,{'uploadId':session['uid']},ET.tostring(root))[0]
@@ -464,7 +592,7 @@ def replaceclip(i,f):
   h=hashlib.sha256()
   with f.open('rb') as fp:
    while b:=fp.read(1024**2):h.update(b)
-  if h.hexdigest()!=links[old]['key'].split('/')[2]:raise ValueError('O vídeo escolhido difere da cópia verificada.')
+  if h.hexdigest()!=links[old]['key'].split('/')[-2]:raise ValueError('O vídeo escolhido difere da cópia verificada.')
   links[f]=links.pop(old)
  if old in cuts:cuts[f]=cuts.pop(old)
  files[i]=f;cache.pop(old,None);stamps[f]=stamp(f);inspect(f)
@@ -478,7 +606,7 @@ def recover():
  for f in missing:
   if not verified(f):continue
   ref=links[f];k=ref['key']
-  tmp=Path(scratch.name)/(k.split('/')[2]+'.mp4')
+  tmp=Path(scratch.name)/(k.split('/')[-2]+'.mp4')
   if not tmp.exists():
    part=tmp.with_suffix('.part')
    try:
@@ -584,27 +712,16 @@ def cloudwork(op,d,dest):
     if d.get('keep'):up.atomic(vault,protect(up.encode({x:d[x].strip() for x in ('bucket','access','secret')})))
     else:vault.unlink(missing_ok=True)
    msg='Blomp conectado. Use Recuperar ausentes para baixar os vídeos vinculados.' if any(not source(f) for f in files) else 'Blomp conectado.'
+  elif op=='clean':msg=clean(d)
   elif op=='restore':
    library=cloud.listing();msg=recover()
-  elif op=='sendcloud':
-   project=d['project'].strip()
-   if not re.fullmatch(r'[\w -]{1,60}',project):raise CloudError('Use letras, números, espaços ou hífens no projeto.')
-   library=cloud.listing()
-   for f in files:
-    if verified(f) and (not source(f) or f in cache):
-     cloud.receive(links[f]['key'],links[f]['size'])
-     continue
-    if source(f)!=f:raise CloudError('Localize o original antes de enviar.')
-    k,size=cloud.upload(f,project)
-    if source(f)!=f:raise CloudError('O arquivo mudou durante o envio.')
-    remember(f,k,size)
-   msg='Envio e leitura integral verificados por SHA-256. Originais preservados.'
   elif op in ('retrieve','erase'):
    obj=next(x for x in library if x['key']==d['key'])
    k=obj['key'];name=k.split('/')[-1]
    if op=='erase':
     if d.get('confirm')!='EXCLUIR':raise CloudError('Exclusão cancelada.')
     if any(x.get('remote') and x['remote']['key']==k and x['remote']['bucket']==cloud.bucket for pr in projects.values() for x in pr['clips']):raise CloudError('Vídeo vinculado a um projeto. Remova o vínculo antes de excluir.')
+    if any(pr.get('finalRef',{} ) and pr['finalRef']['key']==k for pr in projects.values()):raise CloudError('Vídeo final protegido.')
     cloud.api('DELETE',k);msg='Gravação removida do Blomp.'
    else:
     if not re.fullmatch(r'[\w .()-]+\.(mp4|mov|mkv|m4v|avi|webm)',name,re.I):name='video.mp4'
@@ -948,6 +1065,36 @@ def act(op,d):
   try:shortcut()
   except sp.CalledProcessError:state.update(msg='Confira se já existe um atalho DesenhoFanart na Área de Trabalho.')
   return
+ p=projects[current]
+ if op=='clearTemp':
+  if not cloud:raise ValueError('Conecte o Blomp primeiro.')
+  for f in list(cache):
+   if not verified(f) and stamp(f)!=stamps.get(f):raise ValueError('Confira a cópia no Blomp primeiro.')
+  for tmp in set(cache.values()):
+   if tmp.parent==Path(scratch.name):tmp.unlink(missing_ok=True)
+  cache.clear();state.update(msg='Downloads temporários removidos.');return
+ if op=='syncPrefs':
+  up.save(sync={k:bool(d.get(k)) for k in switches},capacity=max(0,min(100000,float(d.get('capacity') or 0))))
+  state.update(msg='Preferências salvas. Envios já iniciados continuam até terminar.');return
+ if op=='keepAll':p['offer']=False;saveproject();return
+ if op=='retry':
+  for j in p.get('jobs',[]):
+   if j['id']==d['id']:j.pop('error',None);j['manual']=True
+  saveproject();return
+ if op=='sendcloud':
+  if any(j.get('bucket') and cloud and j['bucket']!=cloud.bucket for j in p.get('jobs',[])):raise ValueError('Reconecte a conta original deste projeto.')
+  for f in files:
+   if f in links or source(f)!=f:continue
+   queue(f,manual=True)
+  for j in p.get('jobs',[]):j.update(manual=True,error='')
+  saveproject();state.update(msg='Fila atualizada. Mantenha os originais até a verificação.');return
+ if op=='sendFinal':
+  enqueue_final()
+  for j in p['jobs']:
+   if j['id']==p['export']['id']:j['manual']=True
+  saveproject();return
+ if activeJob and op in ('connect','disconnect','refresh','restore','clean','retrieve','erase','deleteproject','locate'):
+  raise ValueError('Aguarde o envio em segundo plano terminar.')
  if op=='disconnect':vault.unlink(missing_ok=True);cloud=None;library=[];state.update(msg='Blomp desconectado. Credenciais removidas.');return
  if op=='save':saveproject();state.update(msg='Projeto salvo neste PC.');return
  if op in ('new','rename','duplicate'):
@@ -956,7 +1103,7 @@ def act(op,d):
   if op=='new':newproject(name)
   elif op=='rename':projects[current]['name']=name;revision+=1
   else:
-   ident=secrets.token_hex(8);projects[ident]=dict(projects[current],name=name,finished=False);activate(ident)
+   ident=secrets.token_hex(8);projects[ident]=json.loads(up.encode(projects[current]));projects[ident].update(name=name,finished=False,jobs=[],offer=False,finalRef=None);projects[ident].pop('prefix',None);projects[ident].pop('export',None);activate(ident)
   return
  if op=='finish':projects[current]['finished']=not projects[current]['finished'];return
  if op=='deleteproject':
@@ -966,17 +1113,22 @@ def act(op,d):
   else:newproject('Meu desenho')
   return
  if op=='locate':
+  old=files[int(d['index'])]
   chosen=pick('locate')
-  if chosen:replaceclip(int(d['index']),chosen[0]);result=None
+  if chosen:
+   replaceclip(int(d['index']),chosen[0]);result=None
+   p['jobs']=[j for j in p.get('jobs',[]) if j['path']!=str(old) or j['final']]
+   if policy()['send']:queue(chosen[0])
   return
  if op=='open':
   activate(d['id']);saveproject()
-  if not any(not source(f) for f in files):return
+  if activeJob or not any(not source(f) for f in files):return
   if not cloud:state.update(msg='Conecte o Blomp e use Recuperar ausentes ou localize os vídeos.');return
+  if not policy()['recover']:return
   op='restore'
- if op in ('connect','refresh','sendcloud','retrieve','erase','restore'):
+ if op in ('connect','refresh','clean','retrieve','erase','restore'):
   if op!='connect' and cloud is None:raise ValueError('Conecte o Blomp.')
-  if op=='sendcloud' and not files:raise ValueError('Adicione as gravações antes de enviar.')
+  # Transfers use a dedicated worker.
   dest=pick('folder') if op=='retrieve' else [None]
   if not dest:return
   engine.stop.clear();state.update(busy=True,progress=0,msg='Acessando Blomp…');result=None
@@ -1006,8 +1158,11 @@ def act(op,d):
   chosen=pick(op)
   if not chosen:return
   if op=='add':
+   if any(f in files and stamp(f)!=stamps.get(f) for f in chosen):raise ValueError('Há uma gravação diferente com o mesmo caminho. Renomeie o novo arquivo e adicione novamente.')
    for f in chosen:
-    if f not in files:inspect(f);files.append(f);stamps[f]=stamp(f);links.pop(f,None);cache.pop(f,None)
+    if f not in files:
+     inspect(f);files.append(f);stamps[f]=stamp(f);links.pop(f,None);cache.pop(f,None)
+     if policy()['send'] and not meta[f].get('error'):queue(f)
   elif op=='audio':audio=chosen[0]
   else:folder=chosen[0]
  elif op=='mute':audio=None
@@ -1018,11 +1173,13 @@ def act(op,d):
  elif op in ['up','down','remove']: 
   i=int(d['index']);j=i+(1 if op=='down' else -1)
   if op=='remove':
+   if any(j['path']==str(files[i]) and j['id']==activeJob.get('id') for j in p.get('jobs',[])):raise ValueError('Aguarde a verificação deste vídeo.')
+   p['jobs']=[j for j in p.get('jobs',[]) if j['path']!=str(files[i]) or j['final']]
    f=files.pop(i);links.pop(f,None);cache.pop(f,None);images.pop(meta.pop(f,{}).get('key'),None);cuts.pop(f,None)
   elif 0<=j<len(files):files[i],files[j]=files[j],files[i]
  elif op=='run':
   if not files:raise ValueError('Selecione seus vídeos.')
-  if any(not source(f) for f in files):raise ValueError('Recupere ou localize os vídeos ausentes.')
+  if any(not source(f) for f in files) and not (cloud and policy()['recover']):raise ValueError('Recupere ou localize os vídeos ausentes.')
   if projects[current].get('manual') and (d.get('quality')!='full' or not preview_info()) and not d.get('resetCuts'):raise ValueError('Restaure a montagem anterior ou gere nova prévia para substituir os cortes.')
   if d.get('quality')=='full' and ai_panel()['stale']:raise ValueError('A narração anterior não corresponde à edição atual. Gere outra ou retire o áudio.')
   if audio and not audio.is_file():raise ValueError('Selecione novamente a narração ou retire o áudio.')
@@ -1073,7 +1230,8 @@ class Handler(BaseHTTPRequestHandler):
      keyAccepted=op=='aiKey'
      if op in ('new','rename','deleteproject','finish','duplicate','locate','frame','prefs','add','remove','up','down','mute','audio','folder','run'):saveproject()
    except Exception as e:state.update(msg=str(e))
-   res=dict(state,aiSeconds=int(time.monotonic()-state['aiStarted']) if state.get('aiStarted') else None,keyAccepted=keyAccepted,ai=ai_panel(),current=current,rev=revision,outputID=hashlib.sha256(str(result).encode()).hexdigest()[:20] if result else '',projects=[dict(id=i,cover=cover(p),name=p['name'],finished=p['finished'],count=len(p.get('clips',[]))) for i,p in projects.items()],remembered=vault.exists(),savedIcon=icon.is_file(),icon=icon.stat().st_mtime_ns if custom_icon() else 0,connected=cloud is not None,library=cloud_gallery(),dark=up.cfg.get("dark",False),window=up.cfg.get("window",False),meta=[dict(meta.get(f,{}),rect=cuts.get(f),badge=badge(f),missing=not source(f)) for f in files],updates=up.status(),files=[f.name for f in files],audio=audio.name if audio else '',folder=str(target() if files else folder or 'Pasta do primeiro vídeo'),ready=bool(result))
+   pump()
+   res=dict(state,sync=panel(),aiSeconds=int(time.monotonic()-state['aiStarted']) if state.get('aiStarted') else None,keyAccepted=keyAccepted,ai=ai_panel(),current=current,rev=revision,outputID=hashlib.sha256(str(result).encode()).hexdigest()[:20] if result else '',projects=[dict(**summary(p),id=i,cover=cover(p),name=p['name'],finished=p['finished'],count=len(p.get('clips',[]))) for i,p in projects.items()],remembered=vault.exists(),savedIcon=icon.is_file(),icon=icon.stat().st_mtime_ns if custom_icon() else 0,connected=cloud is not None,library=cloud_gallery(),dark=up.cfg.get("dark",False),window=up.cfg.get("window",False),meta=[dict(meta.get(f,{}),rect=cuts.get(f),bytes=(stamps.get(f) or [0])[0],sync=clip_status(f),badge=badge(f),missing=not source(f)) for f in files],updates=up.status(),files=[f.name for f in files],audio=audio.name if audio else '',folder=str(target() if files else folder or 'Pasta do primeiro vídeo'),ready=bool(result))
    try:self.reply(json.dumps(res).encode(),'application/json')
    finally:
     if res.get('closing'):server.shutdown()
