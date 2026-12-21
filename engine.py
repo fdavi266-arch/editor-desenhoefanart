@@ -6,8 +6,18 @@ stop=threading.Event()
 class Cancelled(Exception): pass
 def check():
  if stop.is_set():raise Cancelled()
+def economical():
+ if os.name!='nt':return False
+ try:
+  import ctypes
+  # MEMORYSTATUSEX starts with two DWORDs followed by seven 64-bit fields.
+  status=(ctypes.c_ulonglong*8)()
+  status[0]=64
+  return not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)) or status[2]<1536*1024**2
+ except Exception:return True
+
 def launch(args,**kw):
- return sp.Popen([FF,'-hide_banner','-nostdin',*map(str,args)],creationflags=getattr(sp,'CREATE_NO_WINDOW',0),**kw)
+ return sp.Popen([FF,'-hide_banner','-nostdin',*map(str,args)],creationflags=getattr(sp,'CREATE_NO_WINDOW',0)|(getattr(sp,'BELOW_NORMAL_PRIORITY_CLASS',0) if economical() else 0),**kw)
 def framing(fit):
  if isinstance(fit,list):
   x,y,w,h=fit
@@ -132,14 +142,43 @@ def expr(ids):
  if len(ids)<=18:return '('+'+'.join('eq(n,%d)'%n for n in ids)+')'
  j=len(ids)//2
  return 'if(lt(n,%d),%s,%s)'%(ids[j],expr(ids[:j]),expr(ids[j:]))
-def export(files,folder,seconds=59,ending=4,mode='motion',fit='center',audio=None,quality='full',notify=lambda a,b:None,stats=None,cuts=None,durations=None,strength="off",frame_plan=None):
+def scan_cached(f,note,fit,mode,strength,identity,stats):
+ import hashlib
+ # Cache only small numeric arrays, never decoded video frames.
+ def compute():
+  return scan_pauses(f,note,fit) if mode=='pauses' else analyze(f,note,fit,strength if mode=='motion' else 'off')
+ if identity is None:return compute()
+ key=hashlib.sha256(repr(('scan58',identity,fit,mode=='pauses',strength if mode=='motion' else 'off')).encode()).hexdigest()
+ folder=__import__('updates').STORE/'analises58'
+ path=folder/(key+'.npy')
+ try:
+  if path.stat().st_size<8*1024**2:
+   arr=np.load(path,allow_pickle=False)
+   if arr.ndim==1 and arr.dtype==(np.bool_ if mode=='pauses' else np.float64) and (mode=='pauses' or (arr.size and np.all(np.isfinite(arr)&(arr>0)))):
+    if stats is not None:stats['hits']=stats.get('hits',0)+1
+    return arr
+ except (OSError,ValueError,EOFError):pass
+ arr=compute()
+ try:
+  if arr.nbytes<8*1024**2:
+   import io
+   buf=io.BytesIO();np.save(buf,arr,allow_pickle=False)
+   __import__('updates').atomic(path,buf.getvalue())
+   total=0
+   for item in sorted(folder.glob('*.npy'),key=lambda x:x.stat().st_mtime,reverse=True):
+    st=item.stat();total+=st.st_size
+    if total>32*1024**2 or time.time()-st.st_mtime>30*86400:item.unlink(missing_ok=True)
+ except OSError:pass
+ return arr
+
+def export(files,folder,seconds=59,ending=4,mode='motion',fit='center',audio=None,quality='full',notify=lambda a,b:None,stats=None,cuts=None,durations=None,strength="off",frame_plan=None,identities=None):
  if not files:raise ValueError('Adicione pelo menos um vídeo.')
  if not folder.is_dir():raise ValueError('Escolha uma pasta para o resultado.')
  cuts=cuts or {};durations=durations or [0]*len(files)
  scores=[]
  for j,f in enumerate(files if frame_plan is None else []):
   def note(t):notify(int(40*(sum(durations[:j])+min(t,durations[j]))/sum(durations)) if sum(durations) else int(40*j/len(files)),f'Analisando {j+1}/{len(files)} · {f.name} · {t}s lidos')
-  note(0);scores.append(scan_pauses(f,note,cuts.get(f,fit)) if mode=="pauses" else analyze(f,note,cuts.get(f,fit),strength if mode=="motion" else "off"))
+  note(0);scores.append(scan_cached(f,note,cuts.get(f,fit),mode,strength,identities[j] if identities else None,stats))
  if frame_plan is not None:
   seq=[np.asarray(row,dtype=int) for row in frame_plan]
   if len(seq)!=len(files) or not any(map(len,seq)):raise ValueError('Gere outra prévia.')
@@ -159,6 +198,7 @@ def export(files,folder,seconds=59,ending=4,mode='motion',fit='center',audio=Non
    else:args+=['-an']
    args+=['-c:v','libx264','-threads',4,'-preset','veryfast','-crf',14 if W==1080 else 21,'-pix_fmt','yuv420p','-movflags','+faststart',tmp]
    enc=launch(args,stdin=sp.PIPE,stderr=err)
+   data=bytearray(W*H*3//2)
    try:
     for j,(f,ids) in enumerate(zip(files,seq)):
      check()
@@ -172,10 +212,10 @@ def export(files,folder,seconds=59,ending=4,mode='motion',fit='center',audio=Non
      try:
       size=W*H*3//2;count=0
       while True:
-       check();data=dec.stdout.read(size)
-       if len(data)!=size:break
+       check()
+       if dec.stdout.readinto(data)!=size:break
        enc.stdin.write(data);count+=1;done+=1
-       if done%6==1:notify(40+int(58*done/total),f'Montando vídeo {j+1}/{len(files)} · {done/30:.1f}s prontos')
+       if done%6==1:notify((0 if frame_plan is not None else 40)+int((98 if frame_plan is not None else 58)*done/total),f'Montando vídeo {j+1}/{len(files)} · {done/30:.1f}s prontos')
       if stats is not None:stats["segments"].append(count)
       if dec.wait() or count<1:raise ValueError('Falha no processamento de '+f.name)
      finally:
