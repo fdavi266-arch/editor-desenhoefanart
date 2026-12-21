@@ -56,15 +56,110 @@ def media(handler):
     if not b:break
     handler.wfile.write(b);left-=len(b)
  except OSError:pass
+window_tag=''
+def task_icon():
+ dark=up.cfg.get('dark',False)
+ try:
+  import winreg
+  with winreg.OpenKey(winreg.HKEY_CURRENT_USER,r'Software\Microsoft\Windows\CurrentVersion\Themes\Personalize') as k:
+   dark=not winreg.QueryValueEx(k,'SystemUsesLightTheme')[0]
+ except (ImportError,OSError):pass
+ png=appicon(dark)
+ path=up.STORE/('icone.ico' if icon.exists() else ('dragao-branco.ico' if dark else 'dragao-preto.ico'))
+ data=struct.pack('<HHHBBBBHHII',0,1,1,0,0,0,0,1,32,len(png),22)+png
+ if not path.exists() or path.read_bytes()!=data:up.atomic(path,data)
+ return path
+
+def identify_window(hwnd,path):
+ # Set window-specific Shell properties, leaving other browser windows alone.
+ import uuid
+ c=ctypes
+ ptr=c.c_void_p
+ ole=c.windll.ole32
+ if ole.CoInitializeEx(None,2)<0:return
+ try:
+  store=ptr()
+  iid=uuid.UUID('886d8eeb-8cf2-4446-8d02-cdba1dbdcf99').bytes_le
+  if c.windll.shell32.SHGetPropertyStoreForWindow(ptr(hwnd),iid,c.byref(store))<0:return
+  table=c.cast(store,c.POINTER(c.POINTER(ptr))).contents
+  release=c.WINFUNCTYPE(c.c_ulong,ptr)(table[2])
+  try:
+   set_value=c.WINFUNCTYPE(c.c_long,ptr,ptr,ptr)(table[6])
+   fmt=uuid.UUID('9f4c2855-9f79-4b39-a8d0-e1d42de1d5f3').bytes_le
+   command='"'+str(up.BASE.parent/'Abrir.bat')+'"'
+   for pid,value in [(2,command),(3,str(path)+',0'),(4,'Desenho & Fanart'),(5,'DesenhoFanart.Editor.Windows')]:
+    key=c.create_string_buffer(fmt+struct.pack('<I',pid))
+    string=c.create_unicode_buffer(value)
+    # VT_LPWSTR, borrowed for this synchronous SetValue call.
+    variant=(c.c_uint64*3)(31,c.addressof(string),0)
+    if set_value(store,key,variant)<0:return
+  finally:release(store)
+ finally:ole.CoUninitialize()
+
+def decorate_window(tag):
+ try:
+  c=ctypes
+  from ctypes import wintypes as w
+  u=c.windll.user32
+  path=task_icon()
+  def matches(h):
+   buf=c.create_unicode_buffer(512)
+   u.GetClassNameW(h,buf,512)
+   if not buf.value.startswith('Chrome_WidgetWin_'):return False
+   u.GetWindowTextW(h,buf,512)
+   return tag in buf.value
+  found=[]
+  @c.WINFUNCTYPE(w.BOOL,w.HWND,w.LPARAM)
+  def visit(h,_):
+   if matches(w.HWND(h)):
+    found.append(w.HWND(h))
+    return False
+   return True
+  for _ in range(40):
+   time.sleep(.25)
+   u.EnumWindows(visit,0)
+   if found:break
+  if not found:return
+  h=found[0]
+  u.LoadImageW.restype=w.HANDLE
+  icons=[]
+  for kind,metric in [(1,11),(0,49)]:
+   size=u.GetSystemMetrics(metric)
+   handle=u.LoadImageW(None,str(path),1,size,size,16)
+   if handle:icons.append((kind,w.LPARAM(handle)))
+  # Keep HICONs alive until editor exit. No ongoing polling.
+  for delay in (0,.7,2):
+   time.sleep(delay)
+   if not matches(h):return
+   for kind,handle in icons:
+    u.SendMessageTimeoutW(h,0x80,kind,handle,2,250,None)
+   if delay==0:identify_window(h.value,path)
+ except Exception:
+  print('Não foi possível aplicar o ícone da janela.',flush=True)
+
+def editor_page():
+ page=(engine.ROOT/'index.html').read_bytes()
+ if window_tag:
+  page=page.replace(b'</title>',b' '+window_tag.encode()+b'</title><script>setTimeout(()=>{document.title=document.title.split(" [DF-")[0]},15000)</script>',1)
+  key='white' if up.cfg.get('dark',False) else 'black'
+  page=page.replace(b'<title>',f'<link rel="icon" href="/{token}/icon?v={key}"><title>'.encode(),1)
+ return page
+
 def launch():
+ global window_tag
  if os.name=='nt' and up.cfg.get('window',False):
   for root in ['ProgramFiles(x86)','ProgramFiles','LOCALAPPDATA']:
    if not os.getenv(root):continue
    for exe in ['Microsoft/Edge/Application/msedge.exe','Google/Chrome/Application/chrome.exe']:
     path=Path(os.environ[root])/exe
     if path.is_file():
-     try:sp.Popen([str(path),'--app='+url]);return
-     except OSError:pass
+     window_tag='[DF-'+secrets.token_hex(6)+']'
+     try:sp.Popen([str(path),'--app='+url])
+     except OSError:
+      window_tag=''
+      continue
+     threading.Thread(target=decorate_window,args=(window_tag,),daemon=True).start()
+     return
  webbrowser.open(url)
 
 def work(options):
@@ -378,11 +473,7 @@ def chooseicon():
  up.atomic(icon.with_suffix('.ico'),struct.pack('<HHHBBBBHHII',0,1,1,0,0,0,0,1,32,len(png),22)+png)
  state.update(msg='Ícone salvo. Reabra a janela para aplicar.')
 def shortcut():
- shortcut_icon=icon.with_suffix('.ico')
- if not icon.exists():
-  png=appicon(up.cfg.get('dark',False))
-  shortcut_icon=up.STORE/'dragao.ico'
-  up.atomic(shortcut_icon,struct.pack('<HHHBBBBHHII',0,1,1,0,0,0,0,1,32,len(png),22)+png)
+ shortcut_icon=task_icon()
  cmd="""$ErrorActionPreference='Stop'
  $shell=New-Object -ComObject WScript.Shell
  $file=Join-Path ([Environment]::GetFolderPath('Desktop')) 'DesenhoFanart.lnk'
@@ -533,7 +624,7 @@ class Handler(BaseHTTPRequestHandler):
   if self.path=='/'+token+'/video':return media(self)
   if self.path.startswith('/'+token+'/img/') and self.path.split('/')[-1] in images:return self.reply(images[self.path.split('/')[-1]],'image/jpeg')
   if self.path!='/'+token or self.headers.get('Host')!=host:return self.send_error(404)
-  self.reply((engine.ROOT/'index.html').read_bytes(),'text/html; charset=utf-8')
+  self.reply(editor_page(),'text/html; charset=utf-8')
  def do_POST(self):
   if self.path!='/'+token or self.headers.get('Origin')!='http://'+host or self.headers.get('Host')!=host or self.headers.get('X-Editor')!='local':return self.send_error(403)
   with lock:
