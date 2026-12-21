@@ -108,7 +108,7 @@ header .tag{margin-left:auto}header small{font-size:12px}
 #desk .item small{display:block}
 #desk .item .flag{font-size:11px}
 #desk p{font-size:13px;margin:9px 0}
-#list{max-height:290px;margin:8px 0}
+#list{max-height:380px;margin:8px 0}
 #estimate{font-size:12px}
 #player{display:flex;flex-direction:column;gap:12px}
 #player small{font-size:12px}
@@ -143,10 +143,53 @@ footer{margin:14px 0}
 @media(max-width:1190px){main{padding-left:99px}#rail{width:74px}#rail span{display:none}main:not(.compact) #rail.expanded{width:190px;box-shadow:0 0 0 100vw #0006}#rail.expanded span{display:inline}}
 @media(max-width:975px){#desk{grid-template-columns:minmax(210px,1fr) minmax(295px,1.4fr)}#desk section:last-child{grid-column:1/-1}#desk #monitor{min-height:335px}}
 @media(max-width:730px){main,main.compact{padding:0 12px 76px}#rail,.compact #rail,main:not(.compact) #rail.expanded{width:100%;inset:auto 0 0 0;flex-direction:row;padding:6px;box-shadow:none;border-top:1px solid var(--line);flex-wrap:nowrap;justify-content:space-around}#rail #collapse{display:none}#rail button{padding:9px;text-align:center}#rail .glyph{margin:0}#rail span,.compact #rail span,#rail.expanded span{display:block;font-size:10px}#desk{grid-template-columns:100%}#desk #monitor{height:325px;flex:none}header .tag{display:none}#gear{margin:0}#rail #gear{margin:0}#activeProject{font-size:24px}#gallery{grid-template-columns:1fr 1fr}}
+#backupBar,.vaultBox,.doneBox{border:1px solid var(--line);border-radius:14px;padding:16px 18px;background:var(--panel);margin-bottom:15px}
+#backupBar,.backupLine,.fileLine,.heroDone{display:flex;align-items:center;gap:14px}
+#backupBar{flex-wrap:wrap}#backupBar>div,.fileLine>div,.heroDone>div{flex:1;min-width:150px}
+#backupBar small,.vaultBox small,.doneBox small,.fileLine small{display:block}
+.syncIcon{width:44px;height:44px;flex:none;color:var(--ink)}
+#syncTitle,.fileLine b{font-size:14px}
+.steps{display:flex;gap:4px;margin:8px 0;max-width:410px}
+.steps i,.usageBar i{display:block;height:6px;flex:1;border-radius:5px;background:var(--line)}
+.ok,.live,.bad,.wait{--accent:#888}
+.ok{--accent:#26805c}.live{--accent:#396fb0}.bad{--accent:#bc3737}.wait{--accent:#98630b}
+.night .ok{--accent:#78dbb3}.night .live{--accent:#95c6ff}.night .bad{--accent:#ff9999}.night .wait{--accent:#f3c67b}
+.flag,.signal{color:var(--accent);font-weight:600}
+.steps i.ok,.steps i.live,.usageBar i{background:var(--accent)}
+.usageBar{height:6px;background:var(--line);border-radius:6px;overflow:hidden;margin:8px 0}
+.fileLine{padding:12px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere;flex-wrap:wrap}
+.fileLine img,.heroDone img{width:52px;height:57px;object-fit:cover;border-radius:7px}
+.vaultBox{background:var(--page);margin-top:12px}
+#storage .vaultBox h2{margin:0;font-size:22px}
+#finalImg{min-width:86px;flex:0 0 86px}#finalImg .tileArt{width:84px;height:112px}#finalImg img{object-fit:cover;width:100%;height:100%}
+#finishSheet{width:min(510px,94vw)}.heroDone{margin:20px 0}.heroDone img{width:85px;height:112px}
+.doneBox strong{font-size:29px;letter-spacing:-.8px}
+#delList{max-height:148px;overflow:auto;padding:0 0 0 18px;font-size:13px;overflow-wrap:anywhere}
+#cloudOptions label{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:9px 0;margin:0;border-bottom:1px solid var(--line)}
+#cloudOptions input[type=checkbox]{appearance:none;width:36px;height:21px;padding:2px;border-radius:20px;background:var(--line);cursor:pointer}
+#cloudOptions input[type=checkbox]:before{content:'';display:block;width:15px;height:15px;border-radius:50%;background:var(--ink)}
+#cloudOptions input:checked{background:var(--action)}
+#cloudOptions input:checked:before{transform:translateX(15px);background:var(--on-action)}
+#cloudOptions input[type=number]{width:100px}
+#cloudOptions small{display:block;margin:9px 0}
+#desk .item .flag{display:block;color:var(--accent);font-size:12px}
+#desk .usageBar{margin:4px 0}
+#backupBar button{font-size:13px}
+#meterCircle{width:71px;height:71px;border-radius:50%;display:grid;place-items:center;background:conic-gradient(var(--accent) var(--portion),var(--line) 0)}
+#meterCircle b{display:grid;place-items:center;width:57px;height:57px;border-radius:50%;background:var(--page);font-size:13px}
+#meterCircle[hidden]{display:none}
 </style>
 <main id="home"><header><div id="brand">@desenhoefanart</div><nav id="rail"><button id="collapse" aria-expanded="true" title="Menu" aria-label="Menu" onclick="toggleRail()"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H21M3 12H17M3 18H21"/></svg><span>Menu</span></button><button class="selected" title="Edição" aria-label="Edição" onclick="jump('home')"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M3 4H21V20H3ZM7 4V20M17 4V20M3 9H7M17 9H21M3 15H7M17 15H21M7 12H17"/></svg><span>Edição</span></button><button  title="Projetos" aria-label="Projetos" onclick="el('library').showModal()"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M2 6Q2 4 4 4H9L12 7H20Q22 7 22 9V18Q22 20 20 20H4Q2 20 2 18Z M2 10H22"/></svg><span>Projetos</span></button><button  title="Blomp" aria-label="Blomp" onclick="el('blomp').showModal()"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M6 19A5 5 0 0 1 5 9A7 7 0 0 1 18.5 10A4.5 4.5 0 0 1 18 19Z"/></svg><span>Blomp</span></button><button  title="Narração" aria-label="Narração" onclick="jump('studio')"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M9 5A3 3 0 0 1 15 5V12A3 3 0 0 1 9 12ZM5 11V12A7 7 0 0 0 19 12V11M12 19V22M9 22H15"/></svg><span>Narração</span></button><button id="gear" title="Ajustes" aria-label="Ajustes" onclick="el('settings').showModal()"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M9.7 2H14.3L15 5L17 6L20 5.5L22 9L20 11V13L22 15L20 18.5L17 18L15 19L14.3 22H9.7L9 19L7 18L4 18.5L2 15L4 13V11L2 9L4 5.5L7 6L9 5Z M15.5 12A3.5 3.5 0 1 1 8.5 12A3.5 3.5 0 1 1 15.5 12"/></svg><span>Ajustes</span></button></nav><small class="tag">EDITOR DE TIMELAPSE　 /　 9:16</small></header>
 <dialog id="settings" aria-label="Configurações"><div class="top"><h2><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M9.7 2H14.3L15 5L17 6L20 5.5L22 9L20 11V13L22 15L20 18.5L17 18L15 19L14.3 22H9.7L9 19L7 18L4 18.5L2 15L4 13V11L2 9L4 5.5L7 6L9 5Z M15.5 12A3.5 3.5 0 1 1 8.5 12A3.5 3.5 0 1 1 15.5 12"/></svg>Configurações</h2><button onclick="el('settings').close()">Fechar</button></div>
-<small>Editor local · Windows · v<span id="version"></span></small><h3>Aparência e abertura</h3>
+<small>Editor local · Windows · v<span id="version"></span></small><details id="cloudOptions"><summary>Blomp · armazenamento automático</summary>
+<label>Enviar novas gravações<input type="checkbox" id="auto_send"></label>
+<label>Recuperar vídeos ausentes ao editar<input type="checkbox" id="auto_recover"></label>
+<label>Salvar exportações 1080p no Blomp<input type="checkbox" id="auto_final"></label>
+<label>Sugerir limpeza após verificar o final<input type="checkbox" id="auto_ask"></label>
+<label>Cota da conta em GB (opcional)<input type="number" min="0" max="100000" id="quota" placeholder="GB"></label>
+<small>O editor só mede os arquivos que reconhece. Consulte o Blomp para saber o espaço livre real. Desativar o envio pausa a fila após o arquivo atual.</small>
+<button onclick="saveSync()">Salvar preferências</button></details>
+<h3>Aparência e abertura</h3>
 <div class="tools"><label><input id="dark" type="checkbox" onchange="stylePrefs()"> Modo escuro</label><label><input type="checkbox" id="window" onchange="stylePrefs()"> Abrir em janela sem abas na próxima vez</label></div><details><summary>Personalizar ícone</summary><button id="restoreIcon" hidden onclick="send('restoreicon')">Usar imagem salva</button> <button id="defaultIcon" hidden onclick="send('dragon')">Usar dragão padrão</button> <button onclick="send('icon')">Escolher imagem</button> <button onclick="send('shortcut')">Criar atalho na Área de Trabalho</button><p>O dragão acompanha o tema. Para substituir, escolha um PNG, JPG ou WebP quadrado. O ícone da barra de tarefas depende do navegador e do Windows.</p></details><details><summary><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M20 10A8 8 0 1 0 19 16M20 4V10H14"/></svg>Atualizações do editor</summary>
 <div id="updateMsg" role="status"></div>
 <div id="updates">
@@ -171,6 +214,19 @@ footer{margin:14px 0}
 </div></details><p id="configMsg" role="status"></p><button onclick="el('settings').close();send('exit')"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M12 2V12M7 5A9 9 0 1 0 17 5"/></svg>Encerrar editor</button></dialog>
 <div id="notice" hidden></div>
 <div class="top projectbar"><div><small class="tag">PROJETO ATUAL</small><h1 id="activeProject"></h1></div><div class="row"><button onclick="send('save')"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M4 3H16L21 8V21H3V3Z M8 3V9H15V3 M8 21V14H16V21"/></svg>Salvar</button><button onclick="nameProject('new')">+ Novo projeto</button></div></div>
+<div id="backupBar">
+<svg class="syncIcon" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M5 31V11q0-3 3-3h11l5 5h16q3 0 3 3v4M4 33l4-13h24M7 38q-4 0-3-5m3 5h7"/><path d="M23 40a6 6 0 0 1-1-12 9 9 0 0 1 17 2 5 5 0 0 1 0 10Z"/><path d="M27 32l3-3 3 3m-3-3v7"/></svg>
+<div><b id="syncTitle"></b><div class="steps" id="steps"></div><small id="syncNote"></small></div>
+<button id="manageSync" onclick="el('blomp').showModal()">Gerenciar arquivos</button>
+<button class="primary" id="reviewBtn" hidden onclick="review()">Revisar limpeza</button>
+</div>
+<dialog id="finishSheet"><div class="top"><small class="tag">FINALIZAÇÃO DO PROJETO</small><button onclick="el('finishSheet').close()">Fechar</button></div>
+<div class="heroDone"><div id="finalImg"></div><div><div class="ok signal">✓ Vídeo final verificado</div><h2 id="finalTitle"></h2><small id="finalFile"></small></div></div>
+<div class="doneBox"><small>Espaço que você pode liberar no Blomp</small><strong id="recoverBytes"></strong><small id="recoverCount"></small></div>
+<details><summary>Ver arquivos selecionados</summary><ul id="delList"></ul></details>
+<p>O vídeo final e os arquivos locais ficam intactos. Se estas forem as únicas cópias das gravações, você perderá a possibilidade de remontar o vídeo.</p>
+<div class="row"><button class="primary" onclick="el('finishSheet').close();send('keepAll')">Manter tudo</button><button onclick="confirmClean()">Liberar espaço no Blomp</button></div>
+</dialog>
 <dialog id="library" aria-label="Meus projetos"><div class="top"><h2><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M2 6Q2 4 4 4H9L12 7H20Q22 7 22 9V18Q22 20 20 20H4Q2 20 2 18Z M2 10H22"/></svg>Meus projetos</h2><button onclick="el('library').close()">Fechar</button></div>
 
 <div id="gallery"></div><template id="emptyArt"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M3 4H21V20H3ZM7 4V20M17 4V20M3 9H7M17 9H21M3 15H7M17 15H21M7 12H17"/></svg></template><section id="projects">
@@ -181,7 +237,7 @@ footer{margin:14px 0}
 <button onclick="nameProject('rename')">Renomear</button><button onclick="nameProject('duplicate')">Duplicar</button>
 <button id="finish" onclick="send('finish')"></button>
 <button onclick="if(confirm('Excluir o projeto aberto '+activeName+' deste PC? Os vídeos serão mantidos.'))send('deleteproject',{confirm:activeId})">Excluir projeto</button></div>
-<small>Salvamento automático neste PC. O projeto guarda os recortes e caminhos locais. Envie os vídeos ao Blomp para vinculá-los. A narração permanece local.</small>
+<small>Salvamento automático neste PC. O projeto guarda os recortes e caminhos locais. Confira o status de cada gravação antes de liberar espaço. A narração permanece local.</small>
 
 </section></dialog>
 <section id="status" hidden><strong id="msg" role="status"></strong><progress id="progress" max="100"></progress><button id="cancel" onclick="send('cancel')">Cancelar</button> <button id="play" class="primary" onclick="watch()">Assistir</button> <button id="show" onclick="send('show')">Abrir pasta</button></section><dialog id="blomp" aria-label="Blomp"><div class="top"><h2><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M6 19A5 5 0 0 1 5 9A7 7 0 0 1 18.5 10A4.5 4.5 0 0 1 18 19Z"/></svg>Minha nuvem · Blomp</h2><button onclick="el('blomp').close()">Fechar</button></div><p id="cloudMsg" role="status"></p><button id="stopCloud" hidden onclick="send('cancel')">Cancelar</button>
@@ -190,11 +246,16 @@ footer{margin:14px 0}
 <div class="fields"><label>Access Key ID<input id="access" autocomplete="off"></label><label>Secret Access Key<input id="secret" type="password" autocomplete="off"></label></div>
 <label><input type="checkbox" id="keep"> Manter conectado neste usuário do Windows</label><button id="forget" hidden onclick="send('disconnect')">Esquecer chave salva</button> <button class="primary" onclick="connectCloud()">Conectar</button></div>
 <div id="storage" hidden><small id="keepNote"></small><div class="row"><b id="usage"></b><button onclick="send('refresh')">Atualizar lista</button><button onclick="send('disconnect')">Desconectar e esquecer</button></div>
-<label>Projeto<input id="project" value="Desenhos" maxlength="60"></label>
-<button class="primary" onclick="if(confirm('Enviar todas as gravações da lista e reler os arquivos pela internet para verificar?'))send('sendcloud',{project:el('project').value})">Enviar gravações e verificar</button>
-<p>Para retomar, use os mesmos arquivos e projeto. A verificação baixa os dados para conferir o conteúdo. O editor mantém os originais. Arquivos recuperados automaticamente são temporários.</p>
-<div id="objects" style="max-height:320px;overflow:auto"></div>
-<small>Baixar e editar salva uma cópia no PC. Consulte a cota real no painel Blomp. Mantenha outra cópia de segurança.</small></div></dialog>
+<div class="vaultBox"><div class="top"><div><small class="tag">ARQUIVOS DO EDITOR</small><h2 id="usedBytes"></h2><small id="breakdown"></small></div><div id="meterCircle" class="ok"><b id="percent"></b></div></div><small id="estimateSpace"></small></div>
+<div class="top"><b id="folderTitle"></b><button id="sendNow" onclick="send('sendcloud')">Enviar pendentes</button></div>
+<div id="syncRows"></div>
+<p id="safeTip"></p>
+<button id="publishFinal" onclick="send('sendFinal')">Salvar vídeo final no Blomp</button>
+<button id="manageClean" onclick="el('blomp').close();review()">Revisar limpeza</button>
+<button id="clearTemp" onclick="if(confirm('Remover somente os downloads temporários deste projeto?'))send('clearTemp')">Liberar downloads temporários</button>
+<input hidden id="project">
+<details><summary>Todos os arquivos do editor</summary><div id="objects" style="max-height:320px;overflow:auto"></div>
+<small>Baixar e editar salva uma cópia no PC. Consulte a cota real no painel Blomp. Mantenha outra cópia de segurança.</small></details></div></dialog>
 <article id="desk"><section id="player"><div class="top"><h2>Monitor</h2><button hidden id="bigScreen" title="Ampliar vídeo">Ampliar</button></div>
 <div id="monitor"><img alt="" id="still" hidden><video id="inlineFilm" controls playsinline preload="metadata" hidden></video><div id="noPreview"><span>Confira a montagem</span><button onclick="run('preview')" class="primary">Gerar prévia</button></div></div>
 <small id="elapsed" hidden></small></section><section><div class="top"><h2><span class="step">1</span>Gravações</h2><button class="primary" onclick="send('add')">+ Adicionar vídeos</button></div>
@@ -290,7 +351,7 @@ function gallery(d){
   const btn=document.createElement('button'),title=document.createElement('strong'),caption=document.createElement('small')
   title.textContent=pr.name;caption.textContent=pr.count+' vídeo(s) · '+(pr.id===d.current?'Aberto':pr.finished?'Finalizado':'Em andamento')
   btn.classList.toggle('active',pr.id===d.current)
-  btn.append(tile(pr.cover),title,caption)
+  const sync=document.createElement('small');sync.textContent=units(pr.total)+' · '+(d.connected?pr.safe+'/'+pr.count+' no Blomp':'Nuvem offline');btn.append(tile(pr.cover),title,caption,sync)
   btn.onclick=()=>{if(pr.id===d.current){el('library').close();return}el('prList').value=pr.id;openProject()}
   grid.append(btn)
  }
@@ -401,18 +462,92 @@ function connectCloud(){
  el('secret').value=el('access').value=''
 }
 let lastCloud=''
+let latest,asked='',reviewSig='',prefsLoaded=false
+const units=n=>(n>=1e9?(n/1e9).toFixed(2)+' GB':(n/1e6).toFixed(1)+' MB').replace('.',',')
+function saveSync(){
+ const data={capacity:el('quota').value}
+ for(const k of Object.keys(latest.sync.options))data[k]=el('auto_'+k).checked
+ send('syncPrefs',data)
+}
+function review(){
+ const s=latest.sync
+ if(!s.signature)return
+ reviewSig=s.signature
+ el('finalTitle').textContent=activeName
+ el('finalFile').textContent=s.final.key.split('/').at(-1)+' · '+units(s.final.size)
+ el('finalImg').replaceChildren(tile(s.finalThumb||latest.projects.find(p=>p.id===activeId).cover))
+ el('recoverBytes').textContent=units(s.rows.reduce((n,o)=>n+o.size,0))
+ el('recoverCount').textContent=s.rows.length+(s.rows.length===1?' gravação exclusiva':' gravações exclusivas')+' deste projeto'
+ el('delList').replaceChildren(...s.rows.map(r=>{const li=document.createElement('li');li.textContent=r.key.split('/').at(-1)+' · '+units(r.size);return li}))
+ el('finishSheet').showModal()
+}
+function confirmClean(){
+ if(!reviewSig||reviewSig!==latest.sync.signature)return
+ if(prompt('A exclusão no Blomp é permanente. Digite EXCLUIR para apagar somente as gravações selecionadas de '+activeName+'.')!=='EXCLUIR')return
+ el('finishSheet').close();send('clean',{signature:reviewSig,confirm:'EXCLUIR'})
+}
+function syncLabel(t,x){
+ const b=document.createElement('small');b.className='flag '+x.tone
+ b.textContent=({ok:'✓ ',live:'↑ ',bad:'! ',wait:'○ '})[x.tone]+x.label;t.append(b)
+ if(x.pct!=null){
+  const bar=document.createElement('div'),i=document.createElement('i')
+  bar.className='usageBar live';i.style.width=x.pct+'%';bar.append(i);t.append(bar)
+ }
+}
+function syncPanel(d){
+ latest=d
+ const s=d.sync,items=d.meta.map(m=>m.sync),count=items.filter(x=>x.tone==='ok').length,n=items.length
+ if(!prefsLoaded){
+  for(const [k,v] of Object.entries(s.options))el('auto_'+k).checked=v
+  el('quota').value=s.capacity||'';prefsLoaded=true
+ }
+ el('steps').replaceChildren(...items.map(x=>{const i=document.createElement('i');i.className=x.tone;return i}))
+ el('syncTitle').textContent=d.connected?(n?count+' de '+n+(n===1?' gravação verificada no Blomp':' gravações verificadas no Blomp'):'Blomp conectado'):'Blomp desconectado'
+ const note=!d.connected?'Conecte para salvar na nuvem. Mantenha os originais.':s.active.msg||(!n?(s.options.send?'Novas gravações entram na fila automaticamente.':'Envio automático desativado.'):count===n?'Cópias conferidas. Mantenha outro backup antes de apagar os originais.':'Guarde os originais até a verificação de cada vídeo.')
+ el('syncNote').textContent=note
+ el('manageSync').textContent=d.connected?'Gerenciar arquivos':'Conectar Blomp'
+ el('reviewBtn').hidden=el('manageClean').hidden=!s.signature
+ el('clearTemp').hidden=!s.cached
+ el('publishFinal').hidden=!s.exported||!!s.final||s.jobs.some(j=>j.final)
+ el('sendNow').hidden=!n||count===n
+ el('folderTitle').textContent=activeName+'  /  Gravações'
+ el('safeTip').textContent='Mantenha os originais até ver o selo verde. A verificação relê o vídeo inteiro pela internet.'
+ const total=d.library.reduce((n,o)=>n+o.size,0),finals=d.library.filter(o=>o.key.includes('/Finalizados/')&&o.key.split('/').length===5).reduce((n,o)=>n+o.size,0)
+ el('usedBytes').textContent=units(total)+(s.capacity?' de '+s.capacity+' GB':'')
+ el('breakdown').textContent=units(total-finals)+' em gravações  ·  '+units(finals)+' em finais'
+ const pct=Math.round(total/1e7/(s.capacity||1))
+ el('meterCircle').hidden=!s.capacity;el('meterCircle').style.setProperty('--portion',Math.min(100,pct)+'%')
+ el('percent').textContent=pct+'%'
+ el('estimateSpace').textContent=s.capacity?'Estimativa · até '+units(Math.max(0,s.capacity*1e9-total))+' livres, considerando só o editor.':'Informe a cota nas configurações para estimar o espaço.'
+ let list=el('syncRows');list.replaceChildren()
+ function line(name,x,thumb){
+  let row=document.createElement('div'),t=document.createElement('div'),b=document.createElement('b')
+  row.className='fileLine';b.textContent=name;t.append(b);syncLabel(t,x)
+  if(thumb){let img=new Image();img.src=location.pathname+'/thumb/'+thumb;img.alt='';row.append(img)}
+  row.append(t)
+  if(x.retry){let r=document.createElement('button');r.textContent='Tentar novamente';r.onclick=()=>send('retry',{id:x.retry});row.append(r)}
+  list.append(row)
+ }
+ d.files.forEach((f,i)=>line(f+' · '+units(d.meta[i].bytes),items[i],d.meta[i].thumb))
+ for(const j of s.jobs.filter(j=>j.final))line(j.name,{tone:j.error?'bad':'live',retry:j.error?j.id:null,label:j.error||(s.active.id===j.id?s.active.msg:'Final na fila')})
+ if(s.final)line(s.final.key.split('/').at(-1),{tone:'ok',label:'Final verificado · '+units(s.final.size)})
+ if(s.offer&&s.signature&&s.options.ask&&asked!==s.signature&&!d.busy&&!document.querySelector('dialog[open]')){
+  asked=s.signature;review()
+ }
+}
 function cloudPanel(d){
+ syncPanel(d)
  el('logincloud').hidden=d.connected;el('storage').hidden=!d.connected
  const signature=JSON.stringify(d.library)
  if(signature===lastCloud)return
  lastCloud=signature
- const bytes=d.library.reduce((s,x)=>s+x.size,0);el('usage').textContent=(bytes<1e8?(bytes/1e6).toFixed(1)+' MB':(bytes/1e9).toFixed(2)+' GB')+' no editor'
+ const bytes=d.library.reduce((s,x)=>s+x.size,0);el('usage').hidden=true;el('usage').textContent=(bytes<1e8?(bytes/1e6).toFixed(1)+' MB':(bytes/1e9).toFixed(2)+' GB')+' no editor'
  let list=el('objects');list.replaceChildren()
  for(let {key,size,thumb} of d.library){
   let row=document.createElement('div'),label=document.createElement('span'),get=document.createElement('button'),del=document.createElement('button')
   row.className='item';label.textContent=key.split('/')[1]+' / '+key.split('/').at(-1)+' · '+(size/1e6).toFixed(1)+' MB'
   get.textContent='Baixar e editar';get.onclick=()=>send('retrieve',{key})
-  del.textContent='Excluir';del.onclick=()=>{if(prompt('Excluir permanentemente do Blomp? '+label.textContent+' · Digite EXCLUIR')==='EXCLUIR')send('erase',{key,confirm:'EXCLUIR'})}
+  del.hidden=key.includes('/Finalizados/');del.textContent='Excluir';del.onclick=()=>{if(prompt('Excluir permanentemente do Blomp? '+label.textContent+' · Digite EXCLUIR')==='EXCLUIR')send('erase',{key,confirm:'EXCLUIR'})}
   row.append(tile(thumb),label,get,del);list.append(row)
  }
 }
@@ -571,7 +706,7 @@ async function send(op,more={}){
  let sub=document.createElement('small');sub.textContent=clock(m.duration)+' · '+m.w+'×'+m.h+' · '+m.fps+' fps · '+m.mb+' MB';t.append(document.createElement('br'),sub)
  let crop=document.createElement('button');crop.textContent=m.rect?'Recorte ✓':'Enquadrar';crop.onclick=()=>frame(index,name);row.append(t,crop)
  }else{t.append(' · sem miniatura');row.append(t)}
- let badge=document.createElement('small');badge.className='flag';badge.textContent=m.badge;t.append(badge)
+ syncLabel(t,m.sync)
  if(m.missing){let loc=document.createElement('button');loc.textContent='Localizar';loc.onclick=()=>send('locate',{index});row.append(loc)}
  for(let [op,txt,title] of [['up','↑','Subir'],['down','↓','Descer'],['remove','×','Remover da lista']]){let btn=document.createElement('button');btn.textContent=txt;btn.title=title;btn.onclick=()=>send(op,{index});row.append(btn)}l.append(row)});
  }
@@ -583,7 +718,7 @@ async function send(op,more={}){
 
  el('sound').textContent=d.audio||'Sem narração. O som das gravações será removido.';el('mute').hidden=!d.audio;el('dir').textContent=d.folder;
  el('status').hidden=!d.msg;el('msg').textContent=d.msg;el('progress').value=d.progress;el('cancel').hidden=!d.busy;el('show').hidden=el('play').hidden=!d.ready;
- cloudPanel(d);document.querySelectorAll('button,input,select').forEach(b=>b.disabled=d.busy&&!['cancel','stopCloud','stopAI'].includes(b.id)&&b.textContent!=='Fechar');drawUpdate(d.updates,d.busy);renderAI(d,op);el('paperControl').hidden=el('mode').value!=='motion';speed();poll=d.busy||d.updates.working;
+ cloudPanel(d);document.querySelectorAll('button,input,select').forEach(b=>b.disabled=d.busy&&!['cancel','stopCloud','stopAI'].includes(b.id)&&b.textContent!=='Fechar');drawUpdate(d.updates,d.busy);renderAI(d,op);el('paperControl').hidden=el('mode').value!=='motion';speed();poll=d.busy||!!d.sync.active.id||d.updates.working;
  }catch(e){if(op==='aiKey')el('keyFeedback').textContent='Falha de comunicação com o editor. Tente novamente.';poll=false;el('status').hidden=false;el('msg').textContent='Conexão local interrompida. Abra o editor novamente.'}finally{pending=false}}
 send('state')
 </script></html>
