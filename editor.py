@@ -177,7 +177,8 @@ def fast_source(f):
   before,tmp,stored=entry
   if before==stamp(f) and stamp(tmp)==stored:return tmp
  return f
-def fingerprint(f,fp,size):
+def fingerprint(f,fp,size,hashes=None):
+ piece=hashlib.sha256();left=PIECE
  h=hashlib.sha256();before=stamp(f);out=None;tmp=None
  try:
   if fast_source(f)==f and removable(f) and size<=12*1024**3 and shutil.disk_usage(scratch.name).free>size+6*1024**3:
@@ -189,6 +190,11 @@ def fingerprint(f,fp,size):
  try:
   while b:=fp.read(1024**2):
    netcheck();h.update(b)
+   if hashes is not None:
+    view=memoryview(b)
+    while view:
+     take=min(len(view),left);piece.update(view[:take]);view=view[take:];left-=take
+     if not left:hashes.append(piece.hexdigest());piece=hashlib.sha256();left=PIECE
    if out:
     try:out.write(b)
     except OSError:
@@ -196,6 +202,7 @@ def fingerprint(f,fp,size):
      except OSError:pass
      out=None
    report(msg='Conferindo original · '+f.name,progress=int(fp.tell()*10/size))
+  if hashes is not None and left!=PIECE:hashes.append(piece.hexdigest())
   if stamp(f)!=before or fp.tell()!=size:raise CloudError('Original alterado durante a leitura.')
   if out:
    try:
@@ -318,9 +325,12 @@ def prefix(p):
  return p.get('prefix') or re.sub(r'[^\w -]','_',p['name'])[:50].strip()+'-'+current[:8]
 def exists(ref):
  return bool(ref and cloud and ref['bucket']==cloud.bucket and any(o['key']==ref['key'] and o['size']==ref['size'] for o in library))
+def repairable(f):
+ ref=links.get(f)
+ return bool(ref and cloud and ref['bucket']==cloud.bucket and PIECE_KEY.fullmatch(ref['key']) and not exists(ref) and stamp(f)==stamps.get(f))
 def queue(f,final=False,manual=False):
  p=projects[current];s=stamp(f)
- if not s or (not final and (f in links or s!=stamps.get(f))):return
+ if not s or (not final and ((f in links and not repairable(f)) or s!=stamps.get(f))):return
  p.setdefault('prefix',prefix(p))
  jobs=p.setdefault('jobs',[])
  if any(j['path']==str(f) and j['stamp']==s and j['final']==final for j in jobs):return
@@ -361,6 +371,7 @@ def backup(pid,p,j,client):
  except Exception as exc:
   with lock:
    j['error']=str(exc) if isinstance(exc,CloudError) else 'Falha na transferência. Mantenha o original.'
+   if hasattr(client,'groups'):client.partial=sum(sum(o.values()) for k,o in client.groups.items() if not complete_set(k,o))
    if j not in p['jobs']:p['jobs'].append(j)
    saveproject()
  finally:
@@ -406,7 +417,7 @@ def clean(d):
  cloud.receive(ref['key'],ref['size'])
  for r in rows:
   engine.check()
-  cloud.api('DELETE',r['key'])
+  cloud.remove_video(r['key'],r['size'])
   library=[o for o in library if o['key']!=r['key']]
   for f in list(links):
    if links[f]==r:links.pop(f)
@@ -416,7 +427,7 @@ def clean(d):
 def panel():
  p=projects[current];rows,sig=cleanup_plan()
  jobs=[dict(name=Path(j['path']).name,final=j['final'],error=j.get('error',''),id=j['id'],wrong=bool(cloud and j['bucket'] not in ('',cloud.bucket))) for j in p.get('jobs',[])]
- return dict(finalThumb=p.get("finalThumb",""),eco=engine.economical(),cached=bool(cache or fastCopies),options=policy(),capacity=up.cfg.get('capacity',0),folder=prefix(p),jobs=jobs,active=dict(activeJob),final=p.get('finalRef') if exists(p.get('finalRef')) else None,exported=bool(p.get('export')),offer=bool(p.get('offer')),rows=rows,signature=sig)
+ return dict(partial=getattr(cloud,'partial',0),finalThumb=p.get("finalThumb",""),eco=engine.economical(),cached=bool(cache or fastCopies),options=policy(),capacity=up.cfg.get('capacity',0),folder=prefix(p),jobs=jobs,active=dict(activeJob),final=p.get('finalRef') if exists(p.get('finalRef')) else None,exported=bool(p.get('export')),offer=bool(p.get('offer')),rows=rows,signature=sig)
 def clip_status(f):
  p=projects[current]
  job=next((j for j in p.get('jobs',[]) if not j['final'] and j['path']==str(f)),None)
@@ -425,8 +436,10 @@ def clip_status(f):
   if not cloud or job['bucket'] not in ('',cloud.bucket):return dict(label='Aguardando conexão com o Blomp',tone='wait')
   if activeJob.get('id')==job['id']:
    v=activeJob['progress']
+   if activeJob.get('stage'):return dict(label=activeJob['stage']+f' · {v}%',tone='live',pct=v)
    return dict(label=('Verificando' if v>=75 else 'Enviando' if v>=10 else 'Lendo original')+f' · {v}%',tone='live',pct=v)
   return dict(label='Na fila' if eligible(job) else 'Envio pausado',tone='wait')
+ if repairable(f):return dict(label='Cópia incompleta · use Enviar pendentes',tone='bad')
  return dict(label='Verificado no Blomp' if verified(f) else badge(f),tone='ok' if verified(f) else 'wait')
 def summary(p):
  return dict(total=sum((c.get('stamp') or [0])[0] for c in p['clips']),safe=sum(exists(c.get('remote')) for c in p['clips']))
@@ -450,9 +463,29 @@ def meter(label,total,start=0,low=10,high=75):
      detail+=f' · Fila ~{eta//60} min {eta%60} s'
   report(progress=min(high,low+int((high-low)*done/total)),msg=f'{label} · {done/1e6:.1f} de {total/1e6:.1f} MB'+detail)
  return update
+# Physical objects are private to one project, recording name and content.
+# A logical entry is visible only after all sizes and the final marker exist.
+PIECE=100_000_000
+PIECE_KEY=re.compile(r'DesenhoFanart/[A-Za-z0-9]+-[0-9a-f]{16}-[GF]/df511/([1-9][0-9]{0,11})/([0-9a-f]{64})/[^/]+')
+def piece_count(size):return (size+PIECE-1)//PIECE
+def part_name(i):return f'{i+1:05d}.part'
+def part_len(size,i):return min(PIECE,size-i*PIECE)
+def complete_set(key,objects):
+ size=int(PIECE_KEY.fullmatch(key)[1]);n=piece_count(size)
+ return 0<objects.get('complete.json',0)<1024**2 and len(objects)>=n+1 and all(objects.get(part_name(i))==part_len(size,i) for i in range(n))
+class PieceReader:
+ def __init__(self,fp,size,digest):
+  self.fp=fp;self.size=self.left=size;self.digest=digest
+ def read(self,n):
+  data=self.fp.read(min(n,self.left))
+  if not data and self.left:raise CloudError('A leitura parou antes do fim. Confira o pendrive.')
+  self.left-=len(data)
+  return data
+class BadPiece(CloudError):pass
 class Blomp:
  host='storage.blomp.com'
  def __init__(self,d):
+  self.groups={}
   self.bucket=d['bucket'].strip()
   self.access=d['access'].strip()
   self.secret=d['secret'].strip()
@@ -464,7 +497,7 @@ class Blomp:
   stamp=datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%SZ')
   sha=lambda b:hashlib.sha256(b).hexdigest()
   direct=method=='PUT' and not q and hasattr(body,'read')
-  payload=key.split('/')[-2] if direct else sha(body)
+  payload=body.digest if isinstance(body,PieceReader) else key.split('/')[-2] if direct else sha(body)
   headers={'host':self.host,'x-amz-content-sha256':payload,'x-amz-date':stamp}
   keys=';'.join(headers)
   canon='\n'.join([method,path,query,''.join(k+':'+v+'\n' for k,v in headers.items()),keys,payload])
@@ -474,7 +507,7 @@ class Blomp:
   for part in scope.split('/'):seed=hmac.digest(seed,part.encode(),'sha256')
   sig=hmac.digest(seed,msg.encode(),'sha256').hex()
   headers['Authorization']=f'AWS4-HMAC-SHA256 Credential={self.access}/{scope}, SignedHeaders={keys}, Signature={sig}'
-  if direct:headers['Content-Length']=str(os.fstat(body.fileno()).st_size)
+  if direct:headers['Content-Length']=str(body.size if isinstance(body,PieceReader) else os.fstat(body.fileno()).st_size)
   if method=='PUT' or (q and 'uploads' in q):headers['Content-Type']='application/octet-stream'
   if method=='POST' and body:headers['Content-Type']='application/xml'
   if method=='PUT':
@@ -521,7 +554,7 @@ class Blomp:
    except CloudError as exc:
     if version==1 or not str(exc).startswith(('Blomp HTTP 500 ', 'Blomp HTTP 501 ', 'Blomp HTTP 502 ', 'Blomp HTTP 503 ', 'Blomp HTTP 504 ')):raise
  def pages(self,version):
-  items=[];q={'prefix':'DesenhoFanart/','max-keys':'500'}
+  groups={};items=[];q={'prefix':'DesenhoFanart/','max-keys':'500'}
   if version==2:q['list-type']='2'
   seen=set()
   while True:
@@ -531,13 +564,123 @@ class Blomp:
    last=None
    for obj in root.findall('{*}Contents'):
     k=last=obj.findtext('{*}Key','')
-    if re.fullmatch('DesenhoFanart/[^/]+/(?:(?:Gravacoes|Finalizados)/)?[0-9a-f]{64}/[^/]+',k):
+    parent,_,leaf=k.rpartition('/')
+    if PIECE_KEY.fullmatch(parent) and re.fullmatch(r'(?:[0-9]{5}\.part|complete\.json)',leaf):
+     groups.setdefault(parent,{})[leaf]=int(obj.findtext('{*}Size'))
+    elif re.fullmatch('DesenhoFanart/[^/]+/(?:(?:Gravacoes|Finalizados)/)?[0-9a-f]{64}/[^/]+',k):
      items.append(dict(key=k,size=int(obj.findtext('{*}Size'))))
-   if root.findtext('{*}IsTruncated','false').lower()!='true':return items
+   if root.findtext('{*}IsTruncated','false').lower()!='true':
+    self.groups=groups;self.partial=sum(sum(o.values()) for k,o in groups.items() if not complete_set(k,o))
+    for key,objects in groups.items():
+     if complete_set(key,objects):items.append(dict(key=key,size=int(PIECE_KEY.fullmatch(key)[1])))
+    return items
    nxt=root.findtext('{*}NextContinuationToken') if version==2 else (root.findtext('{*}NextMarker') or last)
    if not nxt or nxt in seen:raise CloudError('Listagem incompleta.')
    seen.add(nxt);q['continuation-token' if version==2 else 'marker']=nxt
+ def read_piece(self,key,i,size,expected,whole,out,tick):
+  name=key+'/'+part_name(i);length=part_len(size,i)
+  def attempt(_):
+   if out is not None:out.seek(i*PIECE);out.truncate()
+   count=0;digest=hashlib.sha256();updated=whole.copy()
+   def sink(b):
+    nonlocal count
+    count+=len(b)
+    if count>length:raise BadPiece('Parte maior que o esperado.')
+    digest.update(b);updated.update(b)
+    if out is not None:out.write(b)
+    tick(count)
+   self.api('GET',name,sink=sink)
+   if count!=length or digest.hexdigest()!=expected:raise BadPiece('Conteúdo divergente.')
+   return updated
+  return self.retry(f'Leitura {i+1}/{piece_count(size)}',attempt)
+ def read_index(self,key,size):
+  raw=self.retry('Índice',lambda _:self.api('GET',key+'/complete.json')[0])
+  try:
+   if len(raw)>1024**2:raise ValueError
+   data=json.loads(raw)
+   if data['version']!=1 or data['bytes']!=size or data['sha256']!=key.split('/')[-2]:raise ValueError
+   hashes=data['parts']
+   if not isinstance(hashes,list) or len(hashes)!=piece_count(size) or any(not re.fullmatch('[0-9a-f]{64}',v) for v in hashes):raise ValueError
+   return hashes
+  except (ValueError,TypeError,KeyError):raise CloudError('Índice do vídeo inválido. Mantenha o original.') from None
+ def restore_parts(self,key,size,out):
+  hashes=self.read_index(key,size);whole=hashlib.sha256()
+  for i,digest in enumerate(hashes):
+   netcheck()
+   label=f'Parte {i+1}/{len(hashes)}'
+   tick=meter(('Recuperando ' if out else 'Conferindo ')+label,size,i*PIECE,0,99)
+   try:whole=self.read_piece(key,i,size,digest,whole,out,lambda n:tick(i*PIECE+n))
+   except CloudError as exc:raise CloudError(label+' · '+str(exc)) from None
+  if whole.hexdigest()!=key.split('/')[-2]:raise CloudError('SHA-256 final divergente. Mantenha o original.')
+ def upload_independent(self,fp,key,size,hashes):
+  n=len(hashes);objects=self.groups.setdefault(key,{})
+  whole=hashlib.sha256();began=time.monotonic()
+  for i,digest in enumerate(hashes):
+   netcheck()
+   length=part_len(size,i);name=part_name(i);label=f'parte {i+1}/{n}'
+   def progress(action,count):
+    ratio=count/length
+    portion=ratio*.5 if action=='Enviando' else .5+ratio*.5
+    pct=min(98,int(10+88*(i+portion)/n))
+    eta=''
+    if i>=1:
+     elapsed=time.monotonic()-began
+     rate=(i*PIECE+length*portion)/max(.001,elapsed)
+     remaining=max(0,round(size/rate-elapsed))
+     eta=f' · ~{remaining//60} min {remaining%60} s neste vídeo'
+     if getattr(transfer,'job',None) and cloud:
+      if 'waitingBytes' not in activeJob or activeJob.get('lastIndex')!=i:
+       with lock:
+        activeJob.update(lastIndex=i,waitingBytes=sum(j['stamp'][0] for pr in projects.values() for j in pr.get('jobs',[]) if j['id']!=activeJob.get('id') and eligible(j)))
+      if activeJob['waitingBytes']:
+       total=remaining+round(activeJob['waitingBytes']/rate)
+       eta+=f' · Fila ~{total//60} min {total%60} s'
+    report(progress=pct,stage=action+' '+label,msg=f'{action} {label} · {i} de {n} verificadas · {count/1e6:.1f} de {length/1e6:.1f} MB'+eta)
+   def put(_):
+    fp.seek(i*PIECE);self.offset=0
+    self.tick=lambda pos:progress('Enviando',pos)
+    self.api('PUT',key+'/'+name,body=PieceReader(fp,length,digest))
+   def read():
+    return self.read_piece(key,i,size,digest,whole,None,lambda pos:progress('Verificando',pos))
+   try:
+    if objects.get(name)==length:
+     try:
+      whole=read()
+      continue
+     except CloudError as exc:
+      if not isinstance(exc,BadPiece) and not str(exc).startswith('Blomp HTTP 404 '):raise
+    self.retry('Envio '+label,put)
+    objects[name]=length
+    whole=read()
+   except CloudError as exc:
+    raise CloudError(f'{label} · {i} verificadas. '+str(exc)) from None
+  if whole.hexdigest()!=key.split('/')[-2]:raise CloudError('SHA-256 do conjunto divergente. Mantenha o original.')
+  report(progress=99,stage='Confirmando índice',msg=f'{n} partes verificadas · salvando índice…')
+  raw=up.encode(dict(version=1,bytes=size,sha256=whole.hexdigest(),parts=hashes))
+  self.tick=lambda pos:None;self.offset=0
+  self.retry('Salvar índice',lambda _:self.api('PUT',key+'/complete.json',body=raw))
+  if self.read_index(key,size)!=hashes:raise CloudError('Falha ao confirmar o índice das partes.')
+  objects['complete.json']=len(raw)
+  self.partial=sum(sum(o.values()) for k,o in self.groups.items() if not complete_set(k,o))
+  return key,size
+ def remove_video(self,key,size):
+  match=PIECE_KEY.fullmatch(key)
+  if not match:return self.api('DELETE',key)
+  if int(match[1])!=size:raise CloudError('Tamanho divergente.')
+  global library
+  # Never advertise an intact copy during or after a partial deletion.
+  library=[o for o in library if o['key']!=key]
+  for i in range(piece_count(size)):
+   netcheck()
+   self.api('DELETE',key+'/'+part_name(i))
+   self.groups.get(key,{}).pop(part_name(i),None)
+  self.api('DELETE',key+'/complete.json')
+  self.groups.pop(key,None)
  def receive(self,k,size,out=None):
+  match=PIECE_KEY.fullmatch(k)
+  if match:
+   if int(match[1])!=size:raise CloudError('Tamanho divergente.')
+   return self.restore_parts(k,size,out)
   h=hashlib.sha256();done=0
   tick=meter('Baixando e verificando' if out else 'Relendo a cópia na nuvem',size,0,0 if out else 75,99)
   def sink(b):
@@ -561,58 +704,12 @@ class Blomp:
     wait=2*(2**attempt)
     report(msg=f'{phase} · tentativa {attempt+2}/3 em {wait} s · {reason}')
     time.sleep(wait)
- def upload_parts(self,fp,k,session,record,size):
-  slots=[[],[]]
-  try:self.send_batches(fp,k,session,record,size,slots)
-  finally:
-   for slot in slots:
-    if slot:slot.pop().close()
- def send_batches(self,fp,k,session,record,size,slots):
-  parts=session['parts'];block=16*1024**2
-  start=min(size,len(parts)*block);fp.seek(start)
-  tick=meter('Enviando · '+fp.name.split(os.sep)[-1],size,start)
-  parent=getattr(transfer,'job',None)
-  # At most two in-flight chunks. Only commit a contiguous confirmed prefix.
-  while fp.tell()<size:
-   netcheck()
-   parallel=not state['busy'] and not engine.economical() and size>=256*1024**2
-   base=fp.tell();first=len(parts)+1
-   buffers=[]
-   for _ in range(2 if parallel else 1):
-    chunk=fp.read(block)
-    if not chunk:break
-    buffers.append(chunk)
-   if not buffers:raise CloudError('O arquivo mudou durante a transferência.')
-   result=[None]*len(buffers);sent=[0]*len(buffers);guard=threading.Lock()
-   def send(i):
-    def advance(n):
-     with guard:
-      sent[i]=max(sent[i],n)
-      tick(base+sum(sent))
-    transfer.advance=advance;transfer.slot=slots[i]
-    if parent is not None:transfer.job=parent
-    try:
-     result[i]=self.retry('Parte '+str(first+i),lambda _:self.api('PUT',k,{'partNumber':first+i,'uploadId':session['uid']},buffers[i])[1])
-    except Exception as exc:result[i]=exc
-    finally:del transfer.advance,transfer.slot
-   if parallel and len(buffers)==2:
-    worker=threading.Thread(target=send,args=(1,),daemon=True);worker.start()
-    try:send(0)
-    finally:worker.join()
-   else:send(0)
-   del chunk,buffers
-   for tag in result:
-    if isinstance(tag,Exception):
-     if str(tag).startswith('Blomp HTTP 404 '):record.unlink(missing_ok=True)
-     raise tag
-    if not tag:raise CloudError('Parte sem confirmação.')
-    parts.append(tag);up.atomic(record,up.encode(session))
-   tick(fp.tell())
  def upload(self,f,project):
   size=f.stat().st_size
   if not size:raise CloudError('Arquivo vazio.')
+  hashes=[] if size>PIECE else None
   with f.open('rb') as original:
-   digest=fingerprint(f,original,size)
+   digest=fingerprint(f,original,size,hashes)
   with fast_source(f).open('rb') as fp:
    tail='/'+digest+'/'+f.name
    keys=['DesenhoFanart/'+folder+tail for folder in (project,compact_folder(project))]
@@ -624,8 +721,11 @@ class Blomp:
     return key,size
    for key in keys:
     if any(o['key']==key for o in library):return verify(key)
-   k=next((key for key in keys if checkpoint(key).exists()),keys[0])
-   record=checkpoint(k)
+   if hashes:
+    key='DesenhoFanart/'+compact_folder(project)+'/df511/'+str(size)+tail
+    if not PIECE_KEY.fullmatch(key):raise CloudError('Nome ou tamanho incompatível com o envio independente.')
+    return self.upload_independent(fp,key,size,hashes)
+   k=keys[0]
    def direct(key):
     def send(attempt):
      fp.seek(0)
@@ -634,37 +734,7 @@ class Blomp:
      self.api('PUT',key,body=fp)
     self.retry('Envio direto',send)
     return verify(key)
-   if record.exists():session=json.loads(record.read_bytes())
-   elif size<=128*1024**2:return direct(k)
-   else:
-    def begin(attempt):
-     key=keys[min(attempt,1)]
-     mode='pasta compacta' if attempt else 'pasta do projeto'
-     report(msg=f'Abrindo envio em partes · {mode} · {attempt+1}/3',progress=10)
-     uid=ET.fromstring(self.api('POST',key,{'uploads':''})[0]).findtext('{*}UploadId')
-     if not uid:raise CloudError('Blomp não abriu o envio.')
-     return key,uid
-    try:k,uid=self.retry('Início do envio',begin)
-    except CloudError as exc:
-     if not str(exc).startswith('Início do envio · 3 tentativas') or size>5*1024**3:raise
-     try:return direct(keys[1])
-     except CloudError as err:raise CloudError('Envio em partes indisponível após 3 tentativas. Alternativa · '+str(err)) from None
-    record=checkpoint(k)
-    session=dict(uid=uid,parts=[]);up.atomic(record,up.encode(session))
-   self.upload_parts(fp,k,session,record,size)
-   report(progress=75,msg='Confirmando envio no Blomp…')
-   netcheck();root=ET.Element('CompleteMultipartUpload')
-   for n,etag in enumerate(session['parts'],1):
-    p=ET.SubElement(root,'Part');ET.SubElement(p,'PartNumber').text=str(n);ET.SubElement(p,'ETag').text=etag
-   try:
-    reply=self.api('POST',k,{'uploadId':session['uid']},ET.tostring(root))[0]
-    if ET.fromstring(reply).tag.split('}')[-1]!='CompleteMultipartUploadResult':raise CloudError('Envio não confirmado.')
-   except (CloudError,ConnectionError,TimeoutError,http.client.HTTPException,ET.ParseError) as exc:
-    # Completion can succeed even if the acknowledgement is lost.
-    if not any(item['key']==k and item['size']==size for item in self.listing()):
-     if '404' in str(exc):record.unlink(missing_ok=True)
-     raise
-  return verify(k)
+   return direct(k)
 import ctypes,struct
 vault=up.STORE/'blomp.dpapi'
 catalog=up.STORE/'projetos.json'
@@ -716,7 +786,7 @@ def cloud_gallery():
    ref=clip.get('remote')
    if ref and ref['bucket']==cloud.bucket and clip.get('thumb'):mapping[ref['key']]=clip['thumb']
  aliases={compact_folder(prefix(pr)+'/'+kind):pr['name'] for pr in projects.values() if pr.get('prefix') for kind in ('Gravacoes','Finalizados')}
- return [dict(o,thumb=mapping.get(o['key'],''),project=aliases.get(o['key'].split('/')[1]),isFinal=bool(re.fullmatch(r'DesenhoFanart/(?:[^/]+/Finalizados|[^/]+-[0-9a-f]{16}-F)/[^/]+/[^/]+',o['key']))) for o in library]
+ return [dict(o,pieces=piece_count(o['size']) if PIECE_KEY.fullmatch(o['key']) else 0,thumb=mapping.get(o['key'],''),project=aliases.get(o['key'].split('/')[1]),isFinal=bool((PIECE_KEY.fullmatch(o['key']) and o['key'].split('/')[1].endswith('-F')) or re.fullmatch(r'DesenhoFanart/(?:[^/]+/Finalizados|[^/]+-[0-9a-f]{16}-F)/[^/]+/[^/]+',o['key']))) for o in library]
 def saveproject():
  if not current:return
  p=projects[current]
@@ -945,7 +1015,7 @@ def cloudwork(op,d,dest):
     if d.get('confirm')!='EXCLUIR':raise CloudError('Exclusão cancelada.')
     if any(x.get('remote') and x['remote']['key']==k and x['remote']['bucket']==cloud.bucket for pr in projects.values() for x in pr['clips']):raise CloudError('Vídeo vinculado a um projeto. Remova o vínculo antes de excluir.')
     if any(pr.get('finalRef',{} ) and pr['finalRef']['key']==k for pr in projects.values()):raise CloudError('Vídeo final protegido.')
-    cloud.api('DELETE',k);msg='Gravação removida do Blomp.'
+    cloud.remove_video(k,obj['size']);msg='Gravação removida do Blomp.'
    else:
     if not re.fullmatch(r'[\w .()-]+\.(mp4|mov|mkv|m4v|avi|webm)',name,re.I):name='video.mp4'
     if shutil.disk_usage(dest).free<obj['size']:raise CloudError('Espaço insuficiente.')
@@ -1398,7 +1468,7 @@ def act(op,d):
  if op=='sendcloud':
   if any(j.get('bucket') and cloud and j['bucket']!=cloud.bucket for j in p.get('jobs',[])):raise ValueError('Reconecte a conta original deste projeto.')
   for f in files:
-   if f in links or source(f)!=f:continue
+   if (f in links and not repairable(f)) or stamp(f)!=stamps.get(f):continue
    queue(f,manual=True)
   for j in p.get('jobs',[]):j.update(manual=True,error='')
   saveproject();state.update(msg='Fila atualizada. Mantenha os originais até a verificação.');return
