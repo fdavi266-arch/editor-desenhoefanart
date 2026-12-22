@@ -274,6 +274,7 @@ def work(options):
   if any(not source(f) and not drive_ready(f) for f in files):
    raise ValueError('Localize os vídeos ausentes ou reconecte o Drive.')
   stats={}
+  if options['quality']=='full':options['captions']=caption_sheet(projects[current])
   inputs={f:source(f) for f in files}
   options['cuts']=dict(cuts)
   options['identities']=[(str(f),stamps.get(f)) for f in files]
@@ -284,6 +285,8 @@ def work(options):
   with tempfile.TemporaryDirectory(dir=scratch.name) as tmp:
    resolver=MediaResolver(inputs,Path(tmp))
    result,count=engine.export(files,target(),audio=track,notify=notify,stats=stats,resolve=resolver,**options)
+  if options.get('captions'):
+   with lock:projects[current]['burnedPath']=str(result);saveproject()
   if resolver.downloads:stats['downloads']=resolver.downloads
   if options['quality']=='preview':
    with lock:
@@ -322,7 +325,7 @@ def manage(op,d):
 def preferences(d):
  if d['mode'] not in ('motion','uniform','pauses') or d['fit'] not in ('center','whole'):raise ValueError('Opção inválida.')
  strength=d.get('strength','off') if d['mode']=='motion' else 'off'
- if strength not in ('off','soft','balanced','strong'):raise ValueError('Intensidade inválida.')
+ if strength not in ('off','soft','balanced','strong','focus'):raise ValueError('Intensidade inválida.')
  return dict(**({'strength':strength} if strength!='off' else {}),seconds=max(10,min(60,int(d['seconds']))),ending=max(0,min(8,int(d['ending']))),mode=d['mode'],fit=d['fit'])
 import hashlib,http.client,urllib.parse,shutil,tempfile
 class CloudError(Exception):pass
@@ -982,6 +985,117 @@ def start_trim(op,d):
  engine.stop.clear();state.update(taskKind='video',taskLabel='Cortes',busy=True,progress=10,msg='Aplicando cortes na prévia…')
  threading.Thread(target=trim_preview,args=(p,p.get('basePreview') or prev,history),daemon=True).start()
 
+# Short-form captions are derived locally from an existing recording and script.
+def cap_key(p):
+ return hashlib.sha256(up.encode([edit_signature(),str(audio),stamp(audio) if audio else None,p.get('script','')])).hexdigest()
+
+def make_cues(raw,text):
+ np=engine.np
+ signal=np.frombuffer(raw[:len(raw)//160*160],'<i2').astype('float32')
+ if signal.size<800:raise ValueError('Áudio curto demais.')
+ energy=np.sqrt((signal.reshape(-1,80)**2).mean(axis=1))
+ spoken=np.flatnonzero(energy>max(18,float(np.percentile(energy,95))*.085))
+ if len(spoken)<30:raise ValueError('Não detectei fala. Confira o áudio.')
+ groups=[];words=[]
+ for word in text.split():
+  if words and (len(' '.join(words+[word]))>30 or len(words)>=5):
+   groups.append(' '.join(words));words=[]
+  words.append(word)
+  if word.endswith(('.','!','?',':',';')):groups.append(' '.join(words));words=[]
+ if words:groups.append(' '.join(words))
+ if not groups or len(groups)>160 or len(groups)*14>len(spoken):raise ValueError('Confira se o roteiro corresponde à fala.')
+ weights=[sum(max(2,len(w.strip('.,!?'))) for w in g.split()) for g in groups]
+ marks=[int(spoken[0])];acc=0
+ boundaries=np.flatnonzero(np.diff(spoken)>=12)+1
+ for i,v in enumerate(weights[:-1]):
+  acc+=v
+  target=round(acc*len(spoken)/sum(weights))
+  near=min(boundaries,key=lambda j:abs(j-target),default=target)
+  if abs(near-target)<=min(24,len(spoken)/len(groups)*.3):target=int(near)
+  at=int(spoken[min(target,len(spoken)-1)])
+  marks.append(max(marks[-1]+10,min(at,int(spoken[-1])+1-10*(len(groups)-1-i))))
+ marks.append(min(len(energy),int(spoken[-1])+13))
+ cues=[]
+ for i,g in enumerate(groups):
+  a,b=marks[i:i+2]
+  j=int(np.searchsorted(spoken,b))-1
+  if j>=0 and spoken[j]>=a:b=min(b,int(spoken[j])+25)
+  cues.append([a/100,b/100,g])
+ return cues
+
+def caption_job(p,seconds):
+ global result
+ try:
+  raw=ai_ff(['-i',audio,'-vn','-t',f'{min(seconds,60):.3f}','-ac','1','-ar','8000','-f','s16le','pipe:1'],'leitura da voz')
+  cues=make_cues(raw,p['script'])
+  engine.check()
+  with lock:
+   p.update(cueKey=cap_key(p),cues=cues,showCaps=True)
+   mix=ai_panel()['mix']
+   result=Path(mix) if mix and Path(mix).is_file() else None
+   saveproject()
+   state.update(msg='Legendas estimadas pela fala. Revise os tempos antes de exportar.',progress=100)
+ except engine.Cancelled:state.update(msg='Legendas canceladas.')
+ except Exception as exc:state.update(msg=str(exc))
+ finally:state.update(busy=False)
+
+def caption_sheet(p):
+ if not p.get('showCaps'):return None
+ if not audio or not p.get('cues') or p.get('cueKey')!=cap_key(p):raise ValueError('Refaça as legendas após alterar a montagem, a voz ou o roteiro, ou desative-as.')
+ def fmt(sec):
+  n=round(float(sec)*100)
+  return f'0:{n//6000:02}:{n//100%60:02}.{n%100:02}'
+ size=int(p.get('fontSize',58));margin=180 if p.get('capPos')=='top' else 350
+ color='&H0000E8FF' if p.get('capColor')=='yellow' else '&H00FFFFFF'
+ align=8 if p.get('capPos')=='top' else 2
+ body=f"""[Script Info]
+ScriptType: v4.00+
+PlayResX: 1080
+PlayResY: 1920
+ScaledBorderAndShadow: yes
+WrapStyle: 0
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Voz,Arial,{size},{color},&H00FFFFFF,&H00101010,&H70000000,-1,0,0,0,100,100,0,0,1,4,1,{align},88,88,{margin},1
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+"""
+ for a,b,t in p['cues']:
+  clean=' '.join(t.split()).translate(str.maketrans({'{':'(', '}':')',chr(92):'／'}))
+  body+=f'Dialogue: 0,{fmt(a)},{fmt(b)},Voz,,0,0,0,,{clean}\n'
+ return body
+
+def studio_state():
+ p=projects[current]
+ return dict(post=p.get('post',{}),show=p.get('showCaps',False),size=p.get('fontSize',58),color=p.get('capColor','white'),position=p.get('capPos','bottom'),cues=p.get('cues',[]),valid=bool(p.get('cues') and p.get('cueKey')==cap_key(p)),burned=bool(result and str(result)==p.get('burnedPath')))
+
+def save_studio(d):
+ if d.get('pid')!=current:raise ValueError('Abra o projeto novamente.')
+ p=projects[current]
+ cues=d.get('cues',[])
+ if not isinstance(cues,list) or len(cues)>160:raise ValueError('Confira as legendas.')
+ rows=[];last=0
+ for a,b,t in cues:
+  a,b=round(float(a),2),round(float(b),2)
+  if not last<=a<b<=60.1 or not t.strip() or len(t)>200:raise ValueError('Confira a ordem, o texto e os tempos das legendas.')
+  rows.append([a,b,t.strip()]);last=b
+ post={k:str(d.get('post',{}).get(k,''))[:1600] for k in ('subject','description','tags','comment')}
+ p.update(post=post,showCaps=bool(d.get('show')),fontSize=max(42,min(76,int(d.get('size',58)))),capPos='top' if d.get('position')=='top' else 'bottom',capColor='yellow' if d.get('color')=='yellow' else 'white')
+ if p.get('cues') and rows:p['cues']=rows
+ saveproject()
+
+film_lock=threading.Lock()
+film_cache={}
+def filmstrip(pr,key):
+ with film_lock:
+  if key not in film_cache:
+   fps=12/pr['seconds']
+   vf=f'fps={fps:.7f},scale=90:160:flags=fast_bilinear,tile=12x1'
+   pic=sp.run([engine.FF,'-v','error','-nostdin','-threads','1','-filter_threads','1','-i',str(pr['path']),'-an','-vf',vf,'-frames:v','1','-q:v','4','-c:v','mjpeg','-f','image2pipe','-'],capture_output=True,timeout=45,creationflags=getattr(sp,'CREATE_NO_WINDOW',0))
+   if pic.returncode or not pic.stdout:raise ValueError()
+   film_cache.clear();film_cache[key]=pic.stdout
+  return film_cache[key]
+
 def ai_panel():
  p=projects.get(current,{})
  prev=preview_info()
@@ -1241,6 +1355,13 @@ def act(op,d):
  if activeJob.get('drive') and op in ('open','new','duplicate','deleteproject','locate','exit'):
   raise ValueError('Pause o Drive em Gerenciar arquivos antes de trocar de projeto ou sair.')
  if op in ('driveAuth','driveForget','pcCopy','pcOpen','driveSend','driveRestore','driveRefresh','driveAuto','drivePause'):archive_start(op,d);return
+ if op=='studioSave':state.update(msg='Legendas e textos salvos no projeto.');return
+ if op=='captions':
+  p=projects[current];prev=preview_info()
+  if not prev or not audio or not audio.is_file() or not p.get('script','').strip():raise ValueError('Gere a prévia, selecione a narração e preencha o roteiro.')
+  if ai_panel()['stale']:raise ValueError('Sincronize a voz com a montagem e o roteiro atuais.')
+  engine.stop.clear();state.update(taskKind='voice',taskLabel='Legendas',busy=True,progress=5,msg='Analisando os intervalos de fala…')
+  threading.Thread(target=caption_job,args=(p,prev['seconds']),daemon=True).start();return
  if op=='performance':
   up.save(fastTemp514=bool(d.get('fastTemp')),idle514=bool(d.get('idle')),gpu514=bool(d.get('gpu')))
   state.update(msg='Preferências de desempenho salvas.');return
@@ -1358,6 +1479,11 @@ class Handler(BaseHTTPRequestHandler):
     name='amostra-'+voice+'.wav'
     if self.path=='/'+token+'/sample/'+name:return media(self,up.STORE/name)
    return self.send_error(404)
+  if self.path.startswith('/'+token+'/strip/'):
+   pr=preview_info();key=self.path.split('/')[-1]
+   if not pr or key!=hashlib.sha256(up.encode(pr)).hexdigest()[:20]:return self.send_error(404)
+   try:return self.reply(filmstrip(pr,key),'image/jpeg')
+   except Exception:return self.send_error(404)
   if self.path.startswith('/'+token+'/thumb/'):
    key=self.path.split('/')[-1]
    if re.fullmatch('[0-9a-f]{64}',key):
@@ -1377,12 +1503,13 @@ class Handler(BaseHTTPRequestHandler):
   with lock:
    keyAccepted=False
    try:
-    d=json.loads(self.rfile.read(min(32768,int(self.headers['Content-Length']))))
+    d=json.loads(self.rfile.read(min(131072,int(self.headers['Content-Length']))))
     op=d['op']
     if op!='state':
      if not state['busy'] and d.get('settings'):
       prefs=preferences(d['settings'])
       if prefs!=up.cfg.get('prefs'):up.save(prefs=prefs);saveproject()
+     if not state['busy'] and d.get('studio'):save_studio(d['studio'])
      if not state['busy'] and d.get('draft'):save_draft(d['draft'])
      if op=='aiKey' and state['busy']:raise ValueError('Aguarde a tarefa atual antes de configurar a chave.')
      act(op,d)
@@ -1390,7 +1517,7 @@ class Handler(BaseHTTPRequestHandler):
      if op in ('new','rename','deleteproject','finish','duplicate','locate','frame','prefs','add','remove','up','down','mute','audio','folder','run'):saveproject()
    except Exception as e:state.update(msg=str(e))
    pump()
-   res=dict(state,perf=dict(fastTemp=up.cfg.get('fastTemp514',False),idle=up.cfg.get('idle514',False),gpu=up.cfg.get('gpu514',False),preparing=idleLabel),archive=archive_panel(),sync=dict(active=dict(activeJob),eco=engine.economical()),aiSeconds=int(time.monotonic()-state['aiStarted']) if state.get('aiStarted') else None,keyAccepted=keyAccepted,ai=ai_panel(),current=current,rev=revision,outputID=hashlib.sha256(str(result).encode()).hexdigest()[:20] if result else '',projects=[dict(**summary(p),id=i,cover=cover(p),name=p['name'],finished=p['finished'],count=len(p.get('clips',[]))) for i,p in projects.items()],savedIcon=icon.is_file(),icon=icon.stat().st_mtime_ns if custom_icon() else 0,dark=up.cfg.get("dark",False),window=up.cfg.get("window",False),meta=[dict(meta.get(f,{}),rect=cuts.get(f),bytes=(stamps.get(f) or [0])[0],driveStatus=drive_status(f),temporary=drive_ready(f) and not source(f),copies='Cópia no PC' if durable(f) else '',missing=not source(f)) for f in files],updates=up.status(),files=[f.name for f in files],audio=audio.name if audio else '',folder=str(target() if files else folder or 'Pasta do primeiro vídeo'),ready=bool(result))
+   res=dict(state,studio=studio_state(),perf=dict(fastTemp=up.cfg.get('fastTemp514',False),idle=up.cfg.get('idle514',False),gpu=up.cfg.get('gpu514',False),preparing=idleLabel),archive=archive_panel(),sync=dict(active=dict(activeJob),eco=engine.economical()),aiSeconds=int(time.monotonic()-state['aiStarted']) if state.get('aiStarted') else None,keyAccepted=keyAccepted,ai=ai_panel(),current=current,rev=revision,outputID=hashlib.sha256(str(result).encode()).hexdigest()[:20] if result else '',projects=[dict(**summary(p),id=i,cover=cover(p),name=p['name'],finished=p['finished'],count=len(p.get('clips',[]))) for i,p in projects.items()],savedIcon=icon.is_file(),icon=icon.stat().st_mtime_ns if custom_icon() else 0,dark=up.cfg.get("dark",False),window=up.cfg.get("window",False),meta=[dict(meta.get(f,{}),rect=cuts.get(f),bytes=(stamps.get(f) or [0])[0],driveStatus=drive_status(f),temporary=drive_ready(f) and not source(f),copies='Cópia no PC' if durable(f) else '',missing=not source(f)) for f in files],updates=up.status(),files=[f.name for f in files],audio=audio.name if audio else '',folder=str(target() if files else folder or 'Pasta do primeiro vídeo'),ready=bool(result))
    try:self.reply(json.dumps(res).encode(),'application/json')
    finally:
     if res.get('closing'):server.shutdown()
