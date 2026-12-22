@@ -217,6 +217,19 @@ footer{margin:14px 0}
 #selection516{background:#ef634733;border:2px solid #fa8369}
 #cursor516{width:2px;background:white;box-shadow:0 0 4px black}
 @media(max-width:560px){.cueLine{grid-template-columns:34px 1fr 1fr}.cueLine input:last-child{grid-column:1/-1}}
+#moods,.choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+#moods button{display:flex;align-items:center;justify-content:flex-start;text-align:left;gap:12px;margin:0;padding:15px;white-space:normal}
+#moods svg{flex-shrink:0}
+#moods button[aria-pressed=true]{color:var(--on-action);background:var(--action)}
+#moods small{color:inherit;opacity:.82;font-weight:400}
+.direct small{display:block;margin:5px 0;font-size:12px}
+.direct h3{border-top:1px solid var(--line);padding-top:18px;font-size:15px;margin:20px 0 12px}
+.direct h3 small{display:inline;margin-left:7px;font-weight:400}
+.direct .fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.direct label{min-width:0}.direct textarea{min-height:65px}
+.choices{margin-top:14px}.choices label{display:flex;align-items:center;margin:0;gap:6px}
+#dspeed{padding:0;width:100%;accent-color:var(--ink)}
+@media(max-width:650px){#moods,.choices,.direct .fields{grid-template-columns:1fr}}
 </style>
 <main id="home"><header><div id="brand">@desenhoefanart</div><nav id="rail"><button id="collapse" aria-expanded="true" title="Menu" aria-label="Menu" onclick="toggleRail()"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H21M3 12H17M3 18H21"/></svg><span>Menu</span></button><button class="selected" title="Edição" aria-label="Edição" onclick="jump('home')"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M3 4H21V20H3ZM7 4V20M17 4V20M3 9H7M17 9H21M3 15H7M17 15H21M7 12H17"/></svg><span>Edição</span></button><button  title="Projetos" aria-label="Projetos" onclick="el('library').showModal()"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M2 6Q2 4 4 4H9L12 7H20Q22 7 22 9V18Q22 20 20 20H4Q2 20 2 18Z M2 10H22"/></svg><span>Projetos</span></button><button  title="Armazenamento" aria-label="Armazenamento" onclick="el('archiveDialog').showModal()"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M6 19A5 5 0 0 1 5 9A7 7 0 0 1 18.5 10A4.5 4.5 0 0 1 18 19Z"/></svg><span>Armazenamento</span></button><button  title="Narração" aria-label="Narração" onclick="jump('studio')"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M9 5A3 3 0 0 1 15 5V12A3 3 0 0 1 9 12ZM5 11V12A7 7 0 0 0 19 12V11M12 19V22M9 22H15"/></svg><span>Narração</span></button><div id="tasks" hidden aria-label="Processos em andamento"></div><button id="gear" title="Ajustes" aria-label="Ajustes" onclick="el('settings').showModal()"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M9.7 2H14.3L15 5L17 6L20 5.5L22 9L20 11V13L22 15L20 18.5L17 18L15 19L14.3 22H9.7L9 19L7 18L4 18.5L2 15L4 13V11L2 9L4 5.5L7 6L9 5Z M15.5 12A3.5 3.5 0 1 1 8.5 12A3.5 3.5 0 1 1 15.5 12"/></svg><span>Ajustes</span></button></nav><small class="tag">EDITOR DE TIMELAPSE　 /　 9:16</small></header>
 <dialog id="settings" aria-label="Configurações"><div class="top"><h2><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M9.7 2H14.3L15 5L17 6L20 5.5L22 9L20 11V13L22 15L20 18.5L17 18L15 19L14.3 22H9.7L9 19L7 18L4 18.5L2 15L4 13V11L2 9L4 5.5L7 6L9 5Z M15.5 12A3.5 3.5 0 1 1 8.5 12A3.5 3.5 0 1 1 15.5 12"/></svg>Configurações</h2><button onclick="el('settings').close()">Fechar</button></div>
@@ -329,17 +342,45 @@ footer{margin:14px 0}
 <label>Chave de API<input id="aiSecret" type="password" autocomplete="off" spellcheck="false"></label>
 <label><input type="checkbox" id="aiKeep"> Guardar com a proteção deste usuário do Windows</label>
 <button onclick="setupAI()">Configurar chave</button> <button id="aiReload" hidden onclick="send('aiReload')">Recuperar chave salva</button> <button id="aiRemove"  onclick="send('aiForget')">Esquecer chave</button><p id="keyFeedback" role="status" aria-live="polite"></p></details>
-<div class="fields"><label>Estilo do roteiro<select id="aiTone"><option>Clássico</option><option>Desafio</option><option>Processo do desenho</option><option>Humor</option><option>Suspense</option><option>História</option><option>Curiosidades</option><option>Personalizado</option></select></label>
-<label>Contexto opcional<input id="aiHint" maxlength="350" placeholder="Personagem, técnica ou pedido para o final"></label></div>
-<small>Voz natural e pausas breves.</small>
-<button id="writeAI" onclick="doAI('aiScript')">Analisar prévia e criar roteiro</button>
-<label>Roteiro editável<textarea id="scriptAI" rows="6" maxlength="2000" placeholder="Gere um roteiro ou escreva sua própria narração."></textarea></label>
-<div class="top"><small id="aiWords"></small><button onclick="doAI('aiSave')">Salvar roteiro</button></div>
-<div class="row"><label>Voz em português brasileiro<select id="aiVoice"><option>Puck</option><option>Kore</option><option>Charon</option><option>Aoede</option></select></label>
-<button onclick="doAI('aiSample')">Ouvir amostra</button><button onclick="doAI('aiFavorite')">Definir como favorita</button></div>
+<div class="direct">
+<h3>01　Como você quer contar?</h3>
+<input type="hidden" id="aiTone" value="Amigo descontraído">
+<div id="moods" role="group" aria-label="Estilo de narração">
+<button type="button" data-mood="Amigo descontraído" aria-pressed="false"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M3 4h18v13H9l-5 4v-4H3z M8 10q4 6 8 0"/></svg><span>Amigo descontraído<small>Como num papo entre amigos</small></span></button><button type="button" data-mood="TikToker energético" aria-pressed="false"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M14 2 4 14h7l-1 8 10-13h-7z"/></svg><span>TikToker energético<small>Frases curtas e ritmo ágil</small></span></button><button type="button" data-mood="Conversa natural" aria-pressed="false"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M3 8h14v6q0 5-7 5t-7-5z M17 9h2a3 3 0 0 1 0 6h-2 M7 5V2m5 3V2"/></svg><span>Conversa natural<small>Tom tranquilo e próximo</small></span></button><button type="button" data-mood="Curiosidades" aria-pressed="false"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M9 17c0-4-4-4-4-9a7 7 0 0 1 14 0c0 5-4 5-4 9z M10 21h4"/></svg><span>Curiosidades<small>Histórias sobre o personagem</small></span></button>
+</div>
+<h3>02　Sobre o desenho <small>Opcional</small></h3>
+<div class="fields">
+<label>Personagem<input id="dcharacter" maxlength="90" placeholder="Mestre Kame"></label>
+<label>Anime ou universo<input id="duniverse" maxlength="90" placeholder="Dragon Ball"></label>
+<label>Dificuldade<select id="ddifficulty"><option value="">Não informar</option><option>Fácil</option><option>Média</option><option>Difícil</option></select></label>
+<label>Tempo de gravação<input id="drecorded" maxlength="40"></label>
+</div>
+<small id="autoTime"></small>
+<label>Como foi desenhar?<textarea id="aiHint" maxlength="350" rows="2" placeholder="O que te surpreendeu? Algum detalhe deu trabalho?"></textarea></label>
+<div class="choices">
+<label><input type="checkbox" id="dhook"> Gancho nos 3 primeiros segundos</label>
+<label><input type="checkbox" id="dfun"> Humor espontâneo</label>
+<label><input type="checkbox" id="dtalk"> Conversar com o público</label>
+<label><input type="checkbox" id="dquestion"> Pergunta para comentários</label>
+<label><input type="checkbox" id="dfollow"> Pedir para seguir o perfil</label>
+</div>
+<h3>03　Voz e ritmo</h3>
+<div class="fields">
+<label>Voz em português brasileiro<select id="aiVoice"><option>Puck</option><option value="Achird">Achird · amigável</option><option value="Zubenelgenubi">Zubenelgenubi · casual</option><option value="Sadachbia">Sadachbia · animada</option><option value="Sulafat">Sulafat · acolhedora</option><option>Kore</option><option>Charon</option><option>Aoede</option></select></label>
+<label>Expressividade<select id="dfeel"><option>Sutil</option><option>Equilibrada</option><option>Marcante</option></select></label>
+<label>Velocidade preferida　<output id="rateText"></output><input id="dspeed" type="range" min="90" max="130" step="5" value="100"></label>
+<label>Pausas<select id="dgaps"><option>Naturais</option><option>Reduzidas</option><option>Mínimas</option></select></label>
+</div>
+<button onclick="doAI('aiSample')">Ouvir amostra da voz</button> <button onclick="doAI('aiFavorite')">Usar como favorita</button>
 <audio id="voiceSample" controls hidden></audio>
-<p>O editor ajusta a duração da fala à montagem. A nova voz substitui o áudio ativo após a geração. O roteiro e a faixa ficam neste PC.</p>
+<small>A amostra usa uma frase padrão. Estilo e expressão se aplicam ao gerar a narração.</small>
+<h3>04　Roteiro e sincronização</h3>
 <label>Silêncio desejado no final (s)<select id="tail" onchange="countAI()"><option>0</option><option>1</option><option selected>2</option><option>3</option><option>4</option><option>5</option></select></label>
+<button id="writeAI" onclick="doAI('aiScript')">Criar roteiro com a prévia</button>
+<label>Roteiro editável<textarea id="scriptAI" rows="6" maxlength="2000" placeholder="Escreva ou gere um roteiro. Revise fatos e pronúncias antes de gerar a voz."></textarea></label>
+<div class="top"><small id="aiWords"></small><button onclick="doAI('aiSave')">Salvar no projeto</button></div>
+<small>O editor pode acelerar até 1,30× para a fala caber. Se sobrar tempo, complete o roteiro. Velocidade, pausas e silêncio final podem ser reajustados no PC. Mudar estilo, expressão, voz ou texto exige nova geração.</small>
+</div>
 <div class="row"><button hidden id="refit" onclick="doAI('aiRefit')">Reajustar voz salva neste PC</button><button class="primary" id="speakAI" onclick="doAI('aiVoice')">Gerar voz e sincronizar</button><button id="aiWatch" onclick="send('aiWatch')">Assistir à prévia narrada</button></div>
 <p id="aiWarning" hidden>A montagem, o roteiro ou os ajustes de voz mudaram. Reajuste a voz salva, gere outra narração ou retire o áudio anterior.</p>
 <div id="aiInfo" role="status"></div><button id="stopAI" hidden onclick="send('cancel')">Cancelar</button>
@@ -664,23 +705,36 @@ function setupAI(){
  el('keyFeedback').textContent='Configurando no PC…'
  send('aiKey',{key,keep:el('aiKeep').checked})
 }
-el('aiTone').onchange=countAI
+const directorKeys=['character','universe','difficulty','recorded','feel','speed','gaps','hook','fun','talk','question','follow']
+function readDirector(){
+ return Object.fromEntries(directorKeys.map(k=>{const n=el('d'+k);return [k,n.type==='checkbox'?n.checked:n.value]}))
+}
+function selectMood(title){
+ el('aiTone').value=title
+ for(const b of el('moods').children)b.setAttribute('aria-pressed',String(title===b.dataset.mood))
+ countAI()
+}
+for(const b of el('moods').children)b.onclick=()=>selectMood(b.dataset.mood)
+el('dspeed').oninput=countAI
 function aiDraft(){
- return {tail:+el("tail").value,projectId:activeId,voice:el('aiVoice').value,tone:el('aiTone').value,hint:el('aiHint').value,script:el('scriptAI').value}
+ return {director:readDirector(),tail:+el("tail").value,projectId:activeId,voice:el('aiVoice').value,tone:el('aiTone').value,hint:el('aiHint').value,script:el('scriptAI').value}
 }
 function doAI(op){
  const q=aiDraft()
  if(op==='aiSample')sampleName=''
  if(['aiVoice','aiSample','aiScript'].includes(op)){
   if(!aiState.key){el('aiConfig').open=true;el('aiSecret').focus();if(!el('keyFeedback').textContent)el('keyFeedback').textContent='Configure a chave para usar a voz. A amostra funciona sem vídeo.';return}
-  let question=op==='aiScript'?'Enviar ao Google até 12 imagens da prévia, o estilo e o contexto? O novo roteiro substituirá o texto atual.':op==='aiVoice'?'Sincronizar e substituir o áudio ativo? Se não houver voz pendente para este texto, o roteiro será enviado ao Google.':'Gerar uma amostra com uma frase de teste se ela ainda não estiver salva?'
+  let question=op==='aiScript'?'Enviar ao Google até 12 imagens da prévia, o estilo, o contexto e o tempo gravado? O novo roteiro substituirá o texto atual.':op==='aiVoice'?'Sincronizar e substituir o áudio ativo? Se não houver voz pendente para este texto, o roteiro será enviado ao Google.':'Gerar uma amostra com uma frase de teste se ela ainda não estiver salva?'
   if(!confirm(question+' Use um projeto sem faturamento para evitar cobranças.'))return
  }
  send(op,q)
 }
 function countAI(){
+ const rate=+el('dspeed').value/100
+ el('rateText').textContent=rate.toFixed(2).replace('.',',')+'×'
+ const wps={'Amigo descontraído':2.45,'TikToker energético':2.75,'Conversa natural':2.3,'Curiosidades':2.4}[el('aiTone').value]
  const words=el('scriptAI').value.match(/\S+/g)||[]
- el('aiWords').textContent=words.length+' palavras'+(aiState.length?' · alvo aproximado de '+Math.max(4,Math.round((aiState.length-Number(el('tail').value))*2.35)):'')
+ el('aiWords').textContent=words.length+' palavras'+(aiState.length?' · alvo aproximado de '+Math.max(5,Math.round((aiState.length-Number(el('tail').value)-.12)*rate*wps)):'')
 }
 el('scriptAI').oninput=countAI
 el('aiVoice').onchange=()=>{el('voiceSample').pause();el('voiceSample').hidden=true}
@@ -690,10 +744,16 @@ function renderAI(d,op){
  aiState=a
  el("refit").hidden=!a.reuse||!a.length
  if(d.current!==aiProject){
-  el("tail").value=a.tail;aiProject=d.current;el('aiHint').value=a.hint;el('aiTone').value=a.tone;el('aiVoice').value=a.voice
+  el("tail").value=a.tail;aiProject=d.current;el('aiHint').value=a.hint;for(const k of directorKeys){
+   const n=el('d'+k);if(n.type==='checkbox')n.checked=a.director[k];else n.value=a.director[k]
+  }
+  selectMood(a.tone);el('aiVoice').value=a.voice
   el('aiConfig').open=!a.key;el('aiKeep').checked=a.saved
   el('scriptAI').value=a.script
  }else if(a.script!==aiLast)el('scriptAI').value=a.script
+ el('drecorded').placeholder=a.recorded||'Ex. 2 h e 15 min'
+ el('autoTime').textContent=a.recorded?'Deixe em branco para usar o total gravado de '+a.recorded+'.':'Total automático disponível quando as durações forem conhecidas.'
+ el('aiHint').disabled=d.busy
  aiLast=a.script
  if(op==='aiKey'){
   el('keyFeedback').textContent=d.msg
