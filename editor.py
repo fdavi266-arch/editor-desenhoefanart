@@ -244,6 +244,76 @@ def reuse_preview(prev,track):
  state.update(progress=100,msg='Prévia reutilizada · '+result.name)
  return True
 
+def drive_ready(f):
+ r=archive_record(f)
+ return bool(r.get('checked') and r.get('id') and r.get('sha') and accounts)
+
+class MediaResolver:
+ # Only files inside the private render directory are disposable.
+ def __init__(self,local,root):
+  self.local=local;self.root=root;self.pool=None
+  self.downloads=0;self.paths={}
+  self.remote=any(not v for v in local.values())
+  self.faster=up.cfg.get('fastTemp514',False)
+ def __call__(self,f):
+  engine.check()
+  if self.local[f]:return self.local[f]
+  if f in self.paths:return self.paths[f]
+  if not drive_ready(f):raise ValueError('Reconecte a conta ou localize '+f.name)
+  r=archive_record(f);size=stamps[f][0]
+  while self.paths and (not self.faster or shutil.disk_usage(self.root).free<size+6*1024**3):
+   self.paths.pop(next(iter(self.paths))).unlink(missing_ok=True)
+  if shutil.disk_usage(self.root).free<size+2*1024**3:raise ValueError('Espaço insuficiente para uma gravação temporária mais 2 GB de reserva.')
+  state.update(msg='Preparando download temporário · '+f.name)
+  if self.pool is None:self.pool=refresh_drives()
+  aid,drive=drive_for(r,size,self.pool)
+  if not drive_matches(drive.meta(r['id']),size,r['sha']):raise ValueError('Original indisponível ou alterado no Drive · '+f.name)
+  path=self.root/(secrets.token_hex(10)+f.suffix)
+  drive.download(r['id'],path,size,f.name,True)
+  state.update(msg='Verificando temporário · '+f.name)
+  pos=state['progress']
+  if hash_copy(path,size,pos,pos)!=r['sha']:raise ValueError('Conteúdo divergente no download · '+f.name)
+  self.paths[f]=path;self.downloads+=1
+  return path
+
+idleLabel=''
+def idle_ok():
+ if os.name!='nt' or not up.cfg.get('idle514') or state['busy'] or activeJob or state.get('closing') or up.working:return False
+ try:
+  last=(ctypes.c_uint32*2)(8,0)
+  return bool(ctypes.windll.user32.GetLastInputInfo(ctypes.byref(last)) and
+    ((ctypes.windll.kernel32.GetTickCount()-last[1])&0xffffffff)>45000 and not engine.economical())
+ except Exception:return False
+def idle_loop():
+ global idleLabel
+ # No downloads in background. Stop decoding on input or low memory.
+ engine.worker.idle=True;prepared=set()
+ while True:
+  time.sleep(8)
+  if not idle_ok():continue
+  with lock:
+   pid=current;prefs=up.cfg.get('prefs') or defaults
+   batch=[(source(f),f,stamps.get(f),cuts.get(f,prefs['fit'])) for f in files]
+  for path,f,before,fit in batch:
+   if not path or not before:continue
+   key=repr((pid,f,before,fit,prefs,up.cfg.get('gpu514')))
+   if key in prepared:continue
+   def allowed():
+    return idle_ok() and pid==current and up.cfg.get('prefs')==prefs
+   if not allowed():break
+   engine.worker.allowed=allowed
+   try:
+    def progress(t):
+     global idleLabel
+     idleLabel='Preparando análise · '+f.name
+    if stamp(path) is None:continue
+    engine.scan_cached(path,progress,fit,prefs['mode'],prefs.get('strength','off'),(str(f),before),None,gpu=up.cfg.get('gpu514',False))
+    if len(prepared)>512:prepared.clear()
+    prepared.add(key)
+   except engine.Cancelled:break
+   except Exception:prepared.add(key)
+   finally:idleLabel=''
+
 def work(options):
  global result
  try:
@@ -256,17 +326,21 @@ def work(options):
   prev=preview_info()
   track=None if ai_panel()['stale'] else audio
   if options['quality']=='preview' and reuse_preview(prev,track):return
-  if any(not source(f) for f in files):
+  if any(not source(f) and not drive_ready(f) for f in files):
    if not cloud or not policy()['recover']:raise ValueError('Recupere os vídeos ausentes.')
    recover()
-   if any(not source(f) for f in files):raise ValueError('Localize as gravações que faltam.')
-   options.update(cuts={source(f):v for f,v in cuts.items()},durations=[meta[f].get('duration',0) for f in files])
   stats={}
-  inputs=render_sources()
-  options['cuts']={src:cuts[f] for f,src in zip(files,inputs) if f in cuts}
+  inputs={f:fast_source(source(f)) if source(f) else None for f in files}
+  options['cuts']=dict(cuts)
   options['identities']=[(str(f),stamps.get(f)) for f in files]
-  if options['quality']=='full' and prev and prev.get('ids'):options['frame_plan']=prev['ids']
-  result,count=engine.export(inputs,target(),audio=track,notify=notify,stats=stats,**options)
+  options['gpu']=up.cfg.get('gpu514',False)
+  saved=projects[current].get('preview') or {}
+  if saved.get('timeline')==timeline() and saved.get('ids') and not (projects[current].get('manual') and options['quality']=='preview'):
+   options['frame_plan']=saved['ids']
+  with tempfile.TemporaryDirectory(dir=scratch.name) as tmp:
+   resolver=MediaResolver(inputs,Path(tmp))
+   result,count=engine.export(files,target(),audio=track,notify=notify,stats=stats,resolve=resolver,**options)
+  if resolver.downloads:stats['downloads']=resolver.downloads
   if options['quality']=='preview':
    with lock:
     projects[current].update(basePreview=None,manual=[])
@@ -276,6 +350,9 @@ def work(options):
    thumb=final_thumb(result)
    with lock:record_export(result,thumb)
   detail=(" · Pausas cortadas: %d (%.1f s das gravações)"%(stats["cuts"],stats["removed"])) if "cuts" in stats else ""
+  if stats.get('downloads'):detail+=' · Temporários do Drive liberados'
+  if stats.get('qsv'):detail+=' · Quick Sync na análise'
+  if stats.get('fallback'):detail+=' · Análise pela CPU'
   if stats.get('hits'):detail+=f" · Análises reutilizadas: {stats['hits']}"
   if options.get('frame_plan'):detail+=' · Quadros da prévia reutilizados'
   state.update(progress=100,msg=f'Pronto · {count/30:.1f} segundos · {result.name}{detail}')
@@ -760,13 +837,36 @@ def stamp(f):
  except OSError:return None
 # Personal desktop OAuth client. No account secrets go to the page or project.
 def drive_file():return up.STORE/'drive.dpapi'
+class DriveTransient(CloudError):pass
 def google_http(host,method,path,body=None,headers=None):
- conn=http.client.HTTPSConnection(host,timeout=75)
+ # One connection per worker. Never carry credentials between hosts.
+ keep=host=='www.googleapis.com'
+ conn=getattr(transfer,'https',None) if keep else None
+ if conn is None:conn=http.client.HTTPSConnection(host,timeout=75)
+ if keep:transfer.https=None
  try:
   conn.request(method,path,body,headers or {})
   res=conn.getresponse()
-  return res.status,dict((k.lower(),v) for k,v in res.getheaders()),res.read(4*1024**2+1)
- finally:conn.close()
+  raw=res.read(16*1024**2+1)
+  result=res.status,{k.lower():v for k,v in res.getheaders()},raw
+  if keep and not res.will_close and res.isclosed() and res.status<500:
+   transfer.https=conn;conn=None
+  return result
+ finally:
+  if conn:conn.close()
+def drive_block():
+ if engine.economical():return 4*1024**2
+ if os.name=='nt':
+  st=(ctypes.c_ulonglong*8)();st[0]=64
+  if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(st)) and st[2]>3*1024**3:return 16*1024**2
+ return 8*1024**2
+def retry_delay(attempt):
+ for _ in range(5*2**attempt):drive_check();time.sleep(.1)
+def rate_text(start,sent,remaining):
+ elapsed=time.monotonic()-start
+ if sent<=0 or elapsed<.3:return ' · estimando…'
+ rate=sent/elapsed;eta=round(remaining/rate)
+ return f' · {rate/1e6:.2f} MB/s · ~{eta//60} min {eta%60} s'
 def oauth_token(client,**params):
  params.update(client_id=client['client_id'],client_secret=client['client_secret'])
  status,_,raw=google_http('oauth2.googleapis.com','POST','/token',urllib.parse.urlencode(params),{'Content-Type':'application/x-www-form-urlencoded'})
@@ -821,13 +921,17 @@ class Drive:
    self.authz='Bearer '+data['access_token'];self.until=time.monotonic()+int(data['expires_in'])-90
   return self.authz
  def call(self,method,path,data=None,**headers):
-  drive_check()
-  for attempt in range(2):
-   s,h,b=google_http('www.googleapis.com',method,path,data,dict(headers,Authorization=self.auth()))
-   if s!=401:break
-   self.until=0
-  if s in (200,201,206,308,404,410):return s,h,b
-  raise CloudError(f'Drive HTTP {s}. Confira a permissão e o espaço disponível. Tente retomar.')
+  for attempt in range(4):
+   drive_check()
+   try:
+    s,h,b=google_http('www.googleapis.com',method,path,data,dict(headers,Authorization=self.auth()))
+    if s==401 and attempt==0:self.until=0;continue
+    if s in (200,201,206,308,404,410):return s,h,b
+    if s not in (408,429,500,502,503,504):raise CloudError(f'Drive HTTP {s}. Confira a permissão e o espaço disponível.')
+   except (OSError,http.client.HTTPException):pass
+   if attempt==3 or (method!='GET' and not (method=='PUT' and not data)):
+    raise DriveTransient('Conexão interrompida. Tente retomar a transferência.')
+   retry_delay(attempt)
  def api(self,path,body=None):
   s,_,b=self.call('POST' if body else 'GET','/drive/v3/'+path,up.encode(body) if body else None,**{'Content-Type':'application/json'})
   if s==404:return {}
@@ -863,13 +967,23 @@ class Drive:
    u=urllib.parse.urlsplit(h['location'])
    if u.scheme!='https' or u.netloc!='www.googleapis.com' or not u.path.startswith('/upload/'):raise CloudError('Endereço de envio inesperado.')
    path=u.path+'?'+u.query;up.atomic(session,protect(path.encode()))
+  began=time.monotonic();initial=offset;failures=0
   with f.open('rb') as fp:
    while offset<size:
-    drive_check();fp.seek(offset);block=fp.read(min(4*1024**2,size-offset))
+    drive_check();fp.seek(offset);block=fp.read(min(drive_block(),size-offset))
     if not block:raise CloudError('Original incompleto.')
     end=offset+len(block)
-    report(progress=10+int(88*offset/size),msg=f"{accounts[record['account']]['label']} · {f.name} · {offset/size:.0%}")
-    s,h,b=self.call('PUT',path,block,**{'Content-Range':f'bytes {offset}-{end-1}/{size}','Content-Type':'application/octet-stream'})
+    report(progress=10+int(88*offset/size),msg=f"Drive · {f.name} · {offset/size:.0%}"+rate_text(began,offset-initial,size-offset))
+    try:
+     s,h,b=self.call('PUT',path,block,**{'Content-Range':f'bytes {offset}-{end-1}/{size}','Content-Type':'application/octet-stream'})
+    except DriveTransient:
+     if failures>=3:raise
+     retry_delay(failures);failures+=1
+     # A dropped response may hide a successful write. Query before retrying.
+     s,h,b=self.call('PUT',path,b'',**{'Content-Range':f'bytes */{size}'})
+     if s==308 and drive_offset(h)==offset:continue
+    finally:del block
+    failures=0
     if s in (200,201):break
     if s!=308:
      session.unlink(missing_ok=True);raise CloudError('Sessão vencida. Clique em enviar novamente.')
@@ -877,13 +991,17 @@ class Drive:
     if not offset<new<=end:raise CloudError('Drive não confirmou o bloco. Tente retomar.')
     offset=new
   if drive_matches(self.meta(record['id']),size,digest):session.unlink(missing_ok=True)
- def download(self,id,tmp,size):
+ def download(self,id,tmp,size,label='Drive',temporary=False):
   with tmp.open('ab') as out:
+   began=time.monotonic();initial=out.tell()
    while out.tell()<size:
-    start=out.tell();end=min(size,start+4*1024**2)-1
+    start=out.tell();end=min(size,start+drive_block())-1
     s,h,b=self.call('GET','/drive/v3/files/'+urllib.parse.quote(id,safe='')+'?alt=media',Range=f'bytes={start}-{end}')
     if s!=206 or h.get('content-range')!=f'bytes {start}-{end}/{size}' or len(b)!=end-start+1:raise CloudError('Download incompleto. Tente recuperar novamente.')
-    out.write(b);state.update(progress=int(80*out.tell()/size))
+    out.write(b);del b
+    done=out.tell()
+    state.update(msg=f'Baixando · {label} · {done/size:.0%}'+rate_text(began,done-initial,size-done))
+    if not temporary:state.update(progress=int(80*done/size))
 def drive_offset(h):
  return int(h['range'].split('-')[-1])+1 if h.get('range') else 0
 def drive_matches(info,size,digest):
@@ -1042,7 +1160,7 @@ def local_archive(f,src,r,size,drive=None):
  if shutil.disk_usage(base).free<size-(stamp(tmp) or [0])[0]+2*1024**3:raise CloudError('Espaço insuficiente em Vídeos. Reserve mais 2 GB livres.')
  if drive:
   if not drive_matches(drive.meta(r['id']),size,r['sha']):raise CloudError('Cópia no Drive indisponível ou alterada.')
-  drive.download(r['id'],tmp,size);digest=r['sha']
+  drive.download(r['id'],tmp,size,f.name);digest=r['sha']
  else:
   with tmp.open('ab') as out:
    digest=hash_copy(src,size,0,70,out);out.flush();os.fsync(out.fileno())
@@ -1804,6 +1922,9 @@ def act(op,d):
  if activeJob.get('drive') and op in ('open','new','duplicate','deleteproject','locate','exit'):
   raise ValueError('Pause o Drive em Gerenciar arquivos antes de trocar de projeto ou sair.')
  if op in ('driveAuth','driveForget','pcCopy','pcOpen','driveSend','driveRestore','driveRefresh','driveAuto','drivePause'):archive_start(op,d);return
+ if op=='performance':
+  up.save(fastTemp514=bool(d.get('fastTemp')),idle514=bool(d.get('idle')),gpu514=bool(d.get('gpu')))
+  state.update(msg='Preferências de desempenho salvas.');return
  if op in ('trim','untrim'):start_trim(op,d);return
  if op.startswith('ai'):ai_act(op,d);return
  if op in ('undo','channel','check','zip','prepare'):manage(op,d);return
@@ -1891,7 +2012,7 @@ def act(op,d):
   activate(d['id']);saveproject()
   if activeJob or not any(not source(f) for f in files):return
   if any(not source(f) and archive_record(f).get('checked') for f in files):
-   state.update(msg='Abra Gerenciar arquivos e use Recuperar ausentes no PC pelo Google Drive.');return
+   state.update(msg='Gere a prévia para usar temporários do Drive. Recuperar ausentes salva cópias permanentes.');return
   if not cloud:state.update(msg='Conecte o Blomp e use Recuperar ausentes ou localize os vídeos.');return
   if not policy()['recover']:return
   op='restore'
@@ -1952,8 +2073,8 @@ def act(op,d):
   elif 0<=j<len(files):files[i],files[j]=files[j],files[i]
  elif op=='run':
   if not files:raise ValueError('Selecione seus vídeos.')
-  if any(not source(f) for f in files) and not (cloud and policy()['recover']) and not (d['quality']=='preview' and preview_info() and not projects[current].get('manual')):raise ValueError('Recupere ou localize os vídeos ausentes.')
-  if projects[current].get('manual') and (d.get('quality')!='full' or not preview_info()) and not d.get('resetCuts'):raise ValueError('Restaure a montagem anterior ou gere nova prévia para substituir os cortes.')
+  if any(not source(f) and not drive_ready(f) for f in files) and not (cloud and policy()['recover']) and not (d['quality']=='preview' and preview_info() and not projects[current].get('manual')):raise ValueError('Recupere ou localize os vídeos ausentes.')
+  if projects[current].get('manual') and (d.get('quality')!='full' or (projects[current].get('preview') or {}).get('timeline')!=timeline()) and not d.get('resetCuts'):raise ValueError('Restaure a montagem anterior ou gere nova prévia para substituir os cortes.')
   if d.get('quality')=='full' and ai_panel()['stale']:raise ValueError('A narração anterior não corresponde à edição atual. Gere outra ou retire o áudio.')
   if audio and not audio.is_file():raise ValueError('Selecione novamente a narração ou retire o áudio.')
   opts=preferences(d);up.save(prefs=opts);opts=dict(opts,quality=d['quality'],cuts={source(f):v for f,v in cuts.items()},durations=[meta[f].get('duration',0) for f in files])
@@ -2008,7 +2129,7 @@ class Handler(BaseHTTPRequestHandler):
      if op in ('new','rename','deleteproject','finish','duplicate','locate','frame','prefs','add','remove','up','down','mute','audio','folder','run'):saveproject()
    except Exception as e:state.update(msg=str(e))
    pump()
-   res=dict(state,archive=archive_panel(),connection=dict(connection),sync=panel(),aiSeconds=int(time.monotonic()-state['aiStarted']) if state.get('aiStarted') else None,keyAccepted=keyAccepted,ai=ai_panel(),current=current,rev=revision,outputID=hashlib.sha256(str(result).encode()).hexdigest()[:20] if result else '',projects=[dict(**summary(p),id=i,cover=cover(p),name=p['name'],finished=p['finished'],count=len(p.get('clips',[]))) for i,p in projects.items()],remembered=vault.exists(),savedIcon=icon.is_file(),icon=icon.stat().st_mtime_ns if custom_icon() else 0,connected=cloud is not None,library=cloud_gallery(),dark=up.cfg.get("dark",False),window=up.cfg.get("window",False),meta=[dict(meta.get(f,{}),rect=cuts.get(f),bytes=(stamps.get(f) or [0])[0],sync=clip_status(f),driveStatus=drive_status(f),copies='Cópia no PC' if durable(f) else '',badge=badge(f),missing=not source(f)) for f in files],updates=up.status(),files=[f.name for f in files],audio=audio.name if audio else '',folder=str(target() if files else folder or 'Pasta do primeiro vídeo'),ready=bool(result))
+   res=dict(state,perf=dict(fastTemp=up.cfg.get('fastTemp514',False),idle=up.cfg.get('idle514',False),gpu=up.cfg.get('gpu514',False),preparing=idleLabel),archive=archive_panel(),connection=dict(connection),sync=panel(),aiSeconds=int(time.monotonic()-state['aiStarted']) if state.get('aiStarted') else None,keyAccepted=keyAccepted,ai=ai_panel(),current=current,rev=revision,outputID=hashlib.sha256(str(result).encode()).hexdigest()[:20] if result else '',projects=[dict(**summary(p),id=i,cover=cover(p),name=p['name'],finished=p['finished'],count=len(p.get('clips',[]))) for i,p in projects.items()],remembered=vault.exists(),savedIcon=icon.is_file(),icon=icon.stat().st_mtime_ns if custom_icon() else 0,connected=cloud is not None,library=cloud_gallery(),dark=up.cfg.get("dark",False),window=up.cfg.get("window",False),meta=[dict(meta.get(f,{}),rect=cuts.get(f),bytes=(stamps.get(f) or [0])[0],sync=clip_status(f),driveStatus=drive_status(f),temporary=drive_ready(f) and not source(f),copies='Cópia no PC' if durable(f) else '',badge=badge(f),missing=not source(f)) for f in files],updates=up.status(),files=[f.name for f in files],audio=audio.name if audio else '',folder=str(target() if files else folder or 'Pasta do primeiro vídeo'),ready=bool(result))
    try:self.reply(json.dumps(res).encode(),'application/json')
    finally:
     if res.get('closing'):server.shutdown()
@@ -2016,6 +2137,7 @@ if __name__=='__main__':
  boot()
  ai_load()
  if vault.is_file():start_connection()
+ threading.Thread(target=idle_loop,daemon=True).start()
  server=ThreadingHTTPServer(('127.0.0.1',0),Handler)
  host='127.0.0.1:'+str(server.server_port);url='http://'+host+'/'+token
  print('Mantenha esta janela aberta. Se o navegador nao abrir, copie este endereco:',url,flush=True)
