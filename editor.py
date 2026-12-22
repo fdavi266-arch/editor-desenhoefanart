@@ -201,6 +201,11 @@ class MediaResolver:
   self.remote=any(not v for v in local.values())
   self.faster=up.cfg.get('fastTemp514',False)
  def __call__(self,f):
+  start=time.monotonic()
+  try:return self.obtain(f)
+  finally:
+   if hasattr(self,'clock'):self.clock.skip+=time.monotonic()-start
+ def obtain(self,f):
   engine.check()
   if self.local[f]:return self.local[f]
   if f in self.paths:return self.paths[f]
@@ -259,15 +264,31 @@ def idle_loop():
    except Exception:prepared.add(key)
    finally:idleLabel=''
 
+class StageClock:
+ # Source seconds during analysis, normalized source frames during assembly.
+ def __init__(self):
+  self.phase=None;self.rate=None;self.skip=0
+ def estimate(self,phase,pos,total):
+  now=time.monotonic()-self.skip
+  if self.phase!=phase or pos<self.pos:
+   self.phase=phase;self.pos=pos;self.at=now;self.rate=None
+  dt=now-self.at
+  if dt>=2 and pos>self.pos:
+   sample=(pos-self.pos)/dt
+   self.rate=sample if self.rate is None else .7*self.rate+.3*sample
+   self.pos=pos;self.at=now
+  if total<=0:return ''
+  if pos>=total:return ' · Concluindo '+phase+'…'
+  if not self.rate:return ' · Estimando '+phase+'…'
+  left=max(1,round((total-pos)/self.rate))
+  return f' · ~{left//60} min {left%60} s de {phase} (sem downloads)'
+
 def work(options):
  global result
  try:
-  begin=time.monotonic()
-  def notify(a,b):
-   elapsed=time.monotonic()-begin
-   left=round(elapsed*(100-a)/max(a,1))
-   eta=f' · Restam ~{left//60} min {left%60} s' if a>=2 and elapsed>2 else ' · Estimando tempo…'
-   state.update(progress=a,msg=b+eta)
+  clock=StageClock()
+  def notify(a,b):state.update(progress=int(a),msg=b)
+  notify.estimate=clock.estimate
   prev=preview_info()
   track=None if ai_panel()['stale'] else audio
   if options['quality']=='preview' and reuse_preview(prev,track):return
@@ -278,12 +299,13 @@ def work(options):
   inputs={f:source(f) for f in files}
   options['cuts']=dict(cuts)
   options['identities']=[(str(f),stamps.get(f)) for f in files]
+  options['render_gpu']=up.cfg.get('render517',False)
   options['gpu']=up.cfg.get('gpu514',False)
   saved=projects[current].get('preview') or {}
   if saved.get('timeline')==timeline() and saved.get('ids') and not (projects[current].get('manual') and options['quality']=='preview'):
    options['frame_plan']=saved['ids']
   with tempfile.TemporaryDirectory(dir=scratch.name) as tmp:
-   resolver=MediaResolver(inputs,Path(tmp))
+   resolver=MediaResolver(inputs,Path(tmp));resolver.clock=clock
    result,count=engine.export(files,target(),audio=track,notify=notify,stats=stats,resolve=resolver,**options)
   if options.get('captions'):
    with lock:projects[current]['burnedPath']=str(result);saveproject()
@@ -295,6 +317,8 @@ def work(options):
     saveproject()
   detail=(" · Pausas cortadas: %d (%.1f s das gravações)"%(stats["cuts"],stats["removed"])) if "cuts" in stats else ""
   if stats.get('downloads'):detail+=' · Temporários do Drive liberados'
+  if stats.get('renderQSV'):detail+=' · Quick Sync na montagem'
+  if stats.get('renderFallback'):detail+=' · CPU em gravações incompatíveis'
   if stats.get('qsv'):detail+=' · Quick Sync na análise'
   if stats.get('fallback'):detail+=' · Análise pela CPU'
   if stats.get('hits'):detail+=f" · Análises reutilizadas: {stats['hits']}"
@@ -1363,7 +1387,7 @@ def act(op,d):
   engine.stop.clear();state.update(taskKind='voice',taskLabel='Legendas',busy=True,progress=5,msg='Analisando os intervalos de fala…')
   threading.Thread(target=caption_job,args=(p,prev['seconds']),daemon=True).start();return
  if op=='performance':
-  up.save(fastTemp514=bool(d.get('fastTemp')),idle514=bool(d.get('idle')),gpu514=bool(d.get('gpu')))
+  up.save(render517=bool(d.get('renderGPU')),fastTemp514=bool(d.get('fastTemp')),idle514=bool(d.get('idle')),gpu514=bool(d.get('gpu')))
   state.update(msg='Preferências de desempenho salvas.');return
  if op in ('trim','untrim'):start_trim(op,d);return
  if op.startswith('ai'):ai_act(op,d);return
@@ -1517,7 +1541,7 @@ class Handler(BaseHTTPRequestHandler):
      if op in ('new','rename','deleteproject','finish','duplicate','locate','frame','prefs','add','remove','up','down','mute','audio','folder','run'):saveproject()
    except Exception as e:state.update(msg=str(e))
    pump()
-   res=dict(state,studio=studio_state(),perf=dict(fastTemp=up.cfg.get('fastTemp514',False),idle=up.cfg.get('idle514',False),gpu=up.cfg.get('gpu514',False),preparing=idleLabel),archive=archive_panel(),sync=dict(active=dict(activeJob),eco=engine.economical()),aiSeconds=int(time.monotonic()-state['aiStarted']) if state.get('aiStarted') else None,keyAccepted=keyAccepted,ai=ai_panel(),current=current,rev=revision,outputID=hashlib.sha256(str(result).encode()).hexdigest()[:20] if result else '',projects=[dict(**summary(p),id=i,cover=cover(p),name=p['name'],finished=p['finished'],count=len(p.get('clips',[]))) for i,p in projects.items()],savedIcon=icon.is_file(),icon=icon.stat().st_mtime_ns if custom_icon() else 0,dark=up.cfg.get("dark",False),window=up.cfg.get("window",False),meta=[dict(meta.get(f,{}),rect=cuts.get(f),bytes=(stamps.get(f) or [0])[0],driveStatus=drive_status(f),temporary=drive_ready(f) and not source(f),copies='Cópia no PC' if durable(f) else '',missing=not source(f)) for f in files],updates=up.status(),files=[f.name for f in files],audio=audio.name if audio else '',folder=str(target() if files else folder or 'Pasta do primeiro vídeo'),ready=bool(result))
+   res=dict(state,studio=studio_state(),perf=dict(renderGPU=up.cfg.get('render517',False),fastTemp=up.cfg.get('fastTemp514',False),idle=up.cfg.get('idle514',False),gpu=up.cfg.get('gpu514',False),preparing=idleLabel),archive=archive_panel(),sync=dict(active=dict(activeJob),eco=engine.economical()),aiSeconds=int(time.monotonic()-state['aiStarted']) if state.get('aiStarted') else None,keyAccepted=keyAccepted,ai=ai_panel(),current=current,rev=revision,outputID=hashlib.sha256(str(result).encode()).hexdigest()[:20] if result else '',projects=[dict(**summary(p),id=i,cover=cover(p),name=p['name'],finished=p['finished'],count=len(p.get('clips',[]))) for i,p in projects.items()],savedIcon=icon.is_file(),icon=icon.stat().st_mtime_ns if custom_icon() else 0,dark=up.cfg.get("dark",False),window=up.cfg.get("window",False),meta=[dict(meta.get(f,{}),rect=cuts.get(f),bytes=(stamps.get(f) or [0])[0],driveStatus=drive_status(f),temporary=drive_ready(f) and not source(f),copies='Cópia no PC' if durable(f) else '',missing=not source(f)) for f in files],updates=up.status(),files=[f.name for f in files],audio=audio.name if audio else '',folder=str(target() if files else folder or 'Pasta do primeiro vídeo'),ready=bool(result))
    try:self.reply(json.dumps(res).encode(),'application/json')
    finally:
     if res.get('closing'):server.shutdown()
