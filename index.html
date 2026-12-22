@@ -197,6 +197,26 @@ footer{margin:14px 0}
 #profiles progress{display:block;width:100%;height:7px;margin-top:8px;accent-color:var(--ink)}
 #spaceTitle{display:block;font-size:18px;margin-top:12px}
 #drives small,#driveInfo{line-height:1.5}#driveInfo:empty{display:none}
+#finishTools{margin:14px 0;padding:0 18px}
+#finishTools details{padding:16px 0}
+#finishTools details+details{border-top:1px solid var(--line)}
+#finishTools summary{font-weight:700;cursor:pointer}
+#finishTools button,#finishTools small{margin:8px 0}
+#finishTools small{display:block}
+#finishTools textarea{min-height:60px}
+#finishTools label{margin-top:10px}
+#cueRows{max-height:275px;overflow:auto}
+.cueLine{display:grid;grid-template-columns:34px 80px 80px 1fr;gap:6px;align-items:center}
+.cueLine button,.cueLine input{min-width:0;padding:7px}
+#capSample{margin:12px 0;border-radius:8px;background:#303030;text-align:center;padding:15px}
+#capSample,#liveCap{font-weight:700;line-height:1.12;font-family:Arial,sans-serif;text-shadow:0 1px 3px black;-webkit-text-stroke:.04em black;paint-order:stroke fill}
+#liveCap{position:absolute;z-index:2;pointer-events:none;left:9%;width:82%;text-align:center;overflow-wrap:anywhere}
+#frames516{position:relative;cursor:crosshair;touch-action:none;overflow:hidden;border-radius:8px;background:#111;margin-top:10px}
+#frames516 img{display:block;width:100%;pointer-events:none}
+#selection516,#cursor516{position:absolute;inset:0 auto 0 0;pointer-events:none}
+#selection516{background:#ef634733;border:2px solid #fa8369}
+#cursor516{width:2px;background:white;box-shadow:0 0 4px black}
+@media(max-width:560px){.cueLine{grid-template-columns:34px 1fr 1fr}.cueLine input:last-child{grid-column:1/-1}}
 </style>
 <main id="home"><header><div id="brand">@desenhoefanart</div><nav id="rail"><button id="collapse" aria-expanded="true" title="Menu" aria-label="Menu" onclick="toggleRail()"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H21M3 12H17M3 18H21"/></svg><span>Menu</span></button><button class="selected" title="Edição" aria-label="Edição" onclick="jump('home')"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M3 4H21V20H3ZM7 4V20M17 4V20M3 9H7M17 9H21M3 15H7M17 15H21M7 12H17"/></svg><span>Edição</span></button><button  title="Projetos" aria-label="Projetos" onclick="el('library').showModal()"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M2 6Q2 4 4 4H9L12 7H20Q22 7 22 9V18Q22 20 20 20H4Q2 20 2 18Z M2 10H22"/></svg><span>Projetos</span></button><button  title="Armazenamento" aria-label="Armazenamento" onclick="el('archiveDialog').showModal()"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M6 19A5 5 0 0 1 5 9A7 7 0 0 1 18.5 10A4.5 4.5 0 0 1 18 19Z"/></svg><span>Armazenamento</span></button><button  title="Narração" aria-label="Narração" onclick="jump('studio')"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M9 5A3 3 0 0 1 15 5V12A3 3 0 0 1 9 12ZM5 11V12A7 7 0 0 0 19 12V11M12 19V22M9 22H15"/></svg><span>Narração</span></button><div id="tasks" hidden aria-label="Processos em andamento"></div><button id="gear" title="Ajustes" aria-label="Ajustes" onclick="el('settings').showModal()"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M9.7 2H14.3L15 5L17 6L20 5.5L22 9L20 11V13L22 15L20 18.5L17 18L15 19L14.3 22H9.7L9 19L7 18L4 18.5L2 15L4 13V11L2 9L4 5.5L7 6L9 5Z M15.5 12A3.5 3.5 0 1 1 8.5 12A3.5 3.5 0 1 1 15.5 12"/></svg><span>Ajustes</span></button></nav><small class="tag">EDITOR DE TIMELAPSE　 /　 9:16</small></header>
 <dialog id="settings" aria-label="Configurações"><div class="top"><h2><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M9.7 2H14.3L15 5L17 6L20 5.5L22 9L20 11V13L22 15L20 18.5L17 18L15 19L14.3 22H9.7L9 19L7 18L4 18.5L2 15L4 13V11L2 9L4 5.5L7 6L9 5Z M15.5 12A3.5 3.5 0 1 1 8.5 12A3.5 3.5 0 1 1 15.5 12"/></svg>Configurações</h2><button onclick="el('settings').close()">Fechar</button></div>
@@ -281,18 +301,18 @@ footer{margin:14px 0}
 <p>Mantenha os originais até testar a recuperação e ter uma segunda cópia. A conferência registra o último envio. Para usar temporários, gere a prévia ou exporte diretamente. Recuperar ausentes grava cópias permanentes no PC.</p>
 </dialog>
 <article id="desk"><section id="player"><div class="top"><h2>Monitor</h2><button hidden id="bigScreen" title="Ampliar vídeo">Ampliar</button></div>
-<div id="monitor"><img alt="" id="still" hidden><video id="inlineFilm" controls playsinline preload="metadata" hidden></video><div id="noPreview"><span>Confira a montagem</span><button onclick="run('preview')" class="primary">Gerar prévia</button></div></div>
+<div id="monitor"><div id="liveCap"></div><img alt="" id="still" hidden><video id="inlineFilm" controls playsinline preload="metadata" hidden></video><div id="noPreview"><span>Confira a montagem</span><button onclick="run('preview')" class="primary">Gerar prévia</button></div></div>
 <small id="elapsed" hidden></small></section><section><div class="top"><h2><span class="step">1</span>Gravações</h2><button class="primary" onclick="send('add')">+ Adicionar vídeos</button></div>
 <div id="list"></div><small id="estimate"></small><p>Use as setas para ordenar as gravações. Deixe o desenho pronto por último.</p>
 <div class="row"><button onclick="send('audio')">Importar áudio</button><button id="mute" onclick="send('mute')">Retirar áudio</button></div><small id="sound"></small>
 </section><section><h2><span class="step">2</span>Montagem</h2>
 <div class="fields"><label>Limite (s)<input id="seconds" type="number" min="10" max="60" value="59"></label><label>Final em 1× (s)<input id="ending" type="number" min="0" max="8" value="4"></label></div>
 <label>Ritmo<select id="mode"><option value="pauses" selected>Uniforme sem pausas</option><option value="motion">Priorizar movimento</option><option value="uniform">Velocidade uniforme</option></select></label>
-<label id="paperControl" hidden>Priorizar traços que ficam na folha<select id="strength"><option value="off">Desligado · movimento original</option><option value="soft">Leve</option><option value="balanced" selected>Equilibrado</option><option value="strong">Forte · menos movimentos passageiros</option></select></label>
+<label id="paperControl" hidden>Priorizar traços que ficam na folha<select id="strength"><option value="off">Desligado · movimento original</option><option value="soft">Leve</option><option value="balanced" selected>Equilibrado</option><option value="strong">Forte · menos movimentos passageiros</option><option value="focus">Foco no desenho · reduzir gestos passageiros</option></select></label>
 <label>Enquadramento<select id="fit"><option value="center">Centro da folha · recorta as laterais</option><option value="whole">Imagem inteira · sem recorte</option></select></label>
 <label>Salvar em</label><small id="dir"></small><button onclick="send('folder')">Escolher pasta</button></section></article><section id="trackBox" hidden><div class="top"><h2>Linha do tempo</h2><small id="trackNote"></small></div><div id="strip"></div>
 <small id="cutHint"></small>
-<div id="cutTools" hidden>
+<div id="cutTools" hidden><button onclick="viewFrames()">Ver 12 miniaturas</button> <small id="frameHint"></small><div id="frames516" hidden><img id="sprite516" alt="Linha do tempo da prévia"><i id="selection516" hidden></i><i id="cursor516"></i></div>
 <p>Pause no monitor e marque o início e o fim do trecho a retirar. Você também pode digitar os segundos.</p>
 <div class="row">
 <label>Início (s)<input type="number" min="0" step="0.001" id="cutA" value="0"></label><button onclick="markCut('cutA')">Marcar início</button>
@@ -322,6 +342,29 @@ footer{margin:14px 0}
 <p id="aiWarning" hidden>A montagem, o roteiro ou os ajustes de voz mudaram. Reajuste a voz salva, gere outra narração ou retire o áudio anterior.</p>
 <div id="aiInfo" role="status"></div><button id="stopAI" hidden onclick="send('cancel')">Cancelar</button>
 </details></section>
+<section id="finishTools">
+<details id="subPanel"><summary><span class="step">4</span> Legendas da narração</summary>
+<p>Use o roteiro correspondente à voz. Revise os tempos estimados pela fala antes de exportar.</p>
+<div class="row"><button onclick="send('captions')">Sincronizar legendas</button><label><input type="checkbox" id="capOn"> Incluir no MP4 final</label></div>
+<div class="fields"><label>Cor<select id="capColor"><option value="white">Branco</option><option value="yellow">Amarelo</option></select></label><label>Posição<select id="capPos"><option value="bottom">Abaixo</option><option value="top">Acima</option></select></label></div>
+<label>Tamanho<input id="capSize" type="range" min="42" max="76" value="58"></label>
+<div id="capSample">Do esboço ao desenho final</div>
+<small id="capNote"></small><div id="cueRows"></div>
+<button onclick="send('studioSave')">Salvar legendas</button>
+</details>
+<details id="posts"><summary><span class="step">5</span> Preparar para o TikTok</summary>
+<p>Sugestões locais com base no tema e no roteiro. Revise e copie para publicar no TikTok.</p>
+<label>Personagem ou tema<input id="subject" maxlength="90" placeholder="Ex. Mestre Kame"></label>
+<button onclick="generatePost()">Sugerir textos</button>
+<label>Descrição<textarea id="description" rows="3" maxlength="1600"></textarea></label>
+<label>Hashtags<input id="tags" maxlength="500"></label>
+<button onclick="copyPost(false)">Copiar descrição e hashtags</button>
+<label>Comentário para fixar<textarea id="comment" rows="2" maxlength="500"></textarea></label>
+<div class="row"><button onclick="copyPost(true)">Copiar comentário</button><button onclick="send('studioSave')">Salvar textos</button></div>
+<small role="status" id="postStatus"></small>
+</details>
+<small id="studioStatus" role="status"></small>
+</section>
 <footer><small>9:16 · MP4 · 30 fps · Full HD</small><div><button onclick="run('preview')"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M6 3L20 12L6 21Z"/></svg>Prévia 720p</button> <button class="primary" onclick="run('full')"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M12 16V3M6 9L12 3L18 9M3 16V21H21V16"/></svg>Exportar 1080p</button></div></footer>
 
 <dialog id="cropper">
@@ -421,7 +464,7 @@ function gallery(d){
 let stripSig='',movieURL='',dragClip=null,marks=[]
 const screenPlayer=el('inlineFilm')
 function paintTime(){
- const t=screenPlayer.currentTime
+ const t=screenPlayer.currentTime;showCaption();el('cursor516').style.left=(100*t/(screenPlayer.duration||1))+'%'
  el('elapsed').textContent=clock(t)+' / '+clock(screenPlayer.duration||0)
  let i=marks.findIndex(m=>t<m.end)
  if(i<0&&marks.length)i=marks.length-1
@@ -434,7 +477,7 @@ screenPlayer.ontimeupdate=paintTime
 screenPlayer.onloadedmetadata=paintTime
 screenPlayer.onplay=()=>el('voiceSample').pause()
 el('voiceSample').onplay=()=>screenPlayer.pause()
-function markCut(id){screenPlayer.pause();el(id).value=screenPlayer.currentTime.toFixed(3)}
+function markCut(id){screenPlayer.pause();el(id).value=screenPlayer.currentTime.toFixed(3);selection516()}
 function cutAction(op){
  screenPlayer.pause()
  send(op,{a:el('cutA').value,b:el('cutB').value,id:aiState.previewID})
@@ -444,7 +487,7 @@ function editDesk(d){
  el('cutHint').textContent=d.ai.canTrim?d.ai.manual+' corte(s) manual(is)':d.ai.manual?'A montagem mudou. Restaure os ajustes anteriores para recuperar os cortes.':'Gere uma nova prévia para remover trechos.'
  el('undoCut').hidden=!d.ai.manual
  if(el('cutTools').dataset.id!==d.ai.previewID){
-  el('cutTools').dataset.id=d.ai.previewID
+  el('cutTools').dataset.id=d.ai.previewID;reel516.hidden=true;el('frameHint').textContent='';el('sprite516').removeAttribute('src')
   el('cutA').value=el('cutB').value='0'
  }
  const url=d.ready?'/video?v='+d.outputID:d.ai.previewID?'/preview/'+d.ai.previewID:''
@@ -702,6 +745,108 @@ function run(quality){let o={quality};
   o.resetCuts=true
  }
  for(let k of ['seconds','ending','mode','fit','strength']){if(!el(k).reportValidity()||!el(k).value)return;o[k]=el(k).value}send('run',o)}
+const postKeys=['subject','description','tags','comment']
+let finishId='',lastCues='',capValid=false,burned=false,saveTimer,changedStudio=false
+function studioData(){
+ const cues=Array.from(el('cueRows').children,row=>[+row.children[1].value,+row.children[2].value,row.children[3].value])
+ return {pid:finishId,cues,show:el('capOn').checked,size:+el('capSize').value,color:el('capColor').value,position:el('capPos').value,post:Object.fromEntries(postKeys.map(k=>[k,el(k).value]))}
+}
+function saveSoon(){
+ changedStudio=true;clearTimeout(saveTimer)
+ saveTimer=setTimeout(()=>{if(changedStudio&&!pending&&el('cancel').hidden)send('studioSave')},900)
+}
+function studioPanel(d,op){
+ const a=d.studio,first=finishId!==d.current,sig=JSON.stringify(a.cues)
+ if(first){
+  clearTimeout(saveTimer);changedStudio=false;finishId=d.current
+  for(let k of postKeys)el(k).value=a.post[k]||''
+  el('capSize').value=a.size;el('capColor').value=a.color;el('capPos').value=a.position
+  el('postStatus').textContent=''
+ }
+ if(first||lastCues!==sig&&!changedStudio){
+  lastCues=sig;el('capOn').checked=a.show
+  const list=el('cueRows');list.replaceChildren()
+  a.cues.forEach(([start,end,text],i)=>{
+   const row=document.createElement('div'),jump=document.createElement('button')
+   row.className='cueLine';jump.textContent='▶';jump.title='Ir à legenda '+(i+1)
+   jump.onclick=()=>{screenPlayer.pause();screenPlayer.currentTime=+row.children[1].value;el('monitor').scrollIntoView({block:'center'})}
+   row.append(jump)
+   for(const [name,v] of [['Início',start],['Fim',end],['Texto',text]]){
+    const input=document.createElement('input');input.setAttribute('aria-label',name+' da legenda '+(i+1))
+    if(name!=='Texto'){input.type='number';input.step='.01';input.min='0';input.max='60'}else input.maxLength=200
+    input.value=v;row.append(input)
+   }
+   list.append(row)
+  })
+ }
+ capValid=a.valid;burned=a.burned
+ el('studioStatus').textContent=['studioSave','captions'].includes(op)||d.taskLabel==='Legendas'?d.msg:''
+ el('capNote').textContent=a.cues.length?(a.valid?'Início e fim em segundos · ▶ para conferir no monitor.':'A montagem, o roteiro ou o áudio mudou. Sincronize novamente.'):'Gere a prévia e prepare a voz antes de sincronizar.'
+ el('capOn').disabled=!a.cues.length||d.busy
+ showCaption()
+}
+function showCaption(){
+ const t=screenPlayer.currentTime,box=el('liveCap'),sample=el('capSample')
+ const color=el('capColor').value==='yellow'?'#ffe800':'white',scale=+el('capSize').value/1080
+ sample.style.color=box.style.color=color;sample.style.fontSize=scale*410+'px'
+ const w=Math.min(screenPlayer.clientWidth,screenPlayer.clientHeight*9/16)
+ box.style.fontSize=w*scale+'px'
+ const edge=(screenPlayer.clientHeight-w*16/9)/2,top=el('capPos').value==='top'
+ box.style.top=top?edge+w*180/1080+'px':'auto';box.style.bottom=top?'auto':edge+w*350/1080+'px'
+ const row=capValid&&!burned&&el('capOn').checked&&Array.from(el('cueRows').children).find(r=>t>=+r.children[1].value&&t<+r.children[2].value)
+ box.textContent=row?row.children[3].value:''
+}
+el('finishTools').addEventListener('input',()=>{showCaption();saveSoon()})
+window.addEventListener('resize',showCaption)
+function generatePost(){
+ const topic=el('subject').value.trim()||activeName
+ if(postKeys.slice(1).some(k=>el(k).value.trim())&&!confirm('Substituir os textos atuais por novas sugestões?'))return
+ const opening=el('scriptAI').value.trim().split(/(?<=[.!?])\s/)[0]
+ const hook=opening&&opening.length<120?opening:'Em que momento você reconheceu '+topic+'?'
+ el('description').value=hook+'\n'+(hook.toLowerCase().includes(topic.toLowerCase())?'Acompanhe os traços ganhando forma.':'Desenhando '+topic+' em timelapse ✏️')
+ const tag=topic.normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-zA-Z0-9]/g,'')
+ el('tags').value=(tag?'#'+tag+' ':'')+'#desenho #fanart #timelapse #desenhoefanart'
+ el('comment').value='Depois de '+topic+', quem você quer ver no próximo desenho? 👇'
+ el('postStatus').textContent='Sugestões prontas para revisar.';saveSoon()
+}
+async function copyPost(comment){
+ const text=comment?el('comment').value:[el('description').value,el('tags').value].join('\n\n')
+ if(!text.trim())return
+ try{await navigator.clipboard.writeText(text.trim());el('postStatus').textContent='Copiado.'}
+ catch{el('postStatus').textContent='Selecione o texto e use Ctrl+C.'}
+}
+function selection516(){
+ const n=aiState.length||1,a=+el('cutA').value,b=+el('cutB').value
+ const range=el('selection516');range.hidden=b<=a
+ range.style.left=100*a/n+'%';range.style.width=100*(b-a)/n+'%'
+}
+for(const k of ['cutA','cutB'])el(k).oninput=selection516
+const reel516=el('frames516')
+function viewFrames(){
+ const pic=el('sprite516')
+ el('frameHint').textContent='Preparando miniaturas…'
+ pic.onload=()=>{reel516.hidden=false;selection516();el('frameHint').textContent='Clique para buscar ou arraste para marcar a área a remover.'}
+ pic.onerror=()=>{el('frameHint').textContent='Miniaturas indisponíveis. Use o monitor para marcar o trecho.'}
+ pic.src=location.pathname+'/strip/'+aiState.previewID
+}
+let dragFrom=null
+function seek516(e){
+ const r=reel516.getBoundingClientRect()
+ return Math.min(1,Math.max(0,(e.clientX-r.left)/r.width))*aiState.length
+}
+reel516.onpointerdown=e=>{screenPlayer.pause();reel516.setPointerCapture(e.pointerId);dragFrom=seek516(e)}
+reel516.onpointermove=e=>{
+ if(dragFrom===null)return
+ const t=seek516(e)
+ if(Math.abs(t-dragFrom)<.05)return
+ el('cutA').value=Math.min(t,dragFrom).toFixed(3);el('cutB').value=Math.max(t,dragFrom).toFixed(3);selection516()
+}
+reel516.onpointerup=e=>{
+ if(dragFrom===null)return
+ reel516.onpointermove(e)
+ const t=seek516(e);screenPlayer.currentTime=Math.min(dragFrom,t);dragFrom=null
+}
+reel516.onpointercancel=()=>{dragFrom=null}
 let poll=false;
 setInterval(()=>{
  if(pending)return;
@@ -714,7 +859,10 @@ async function send(op,more={}){
  if(pending){if(op!=='state'&&op!=='prefs'&&op!=='deleteproject')setTimeout(()=>send(op,more),150);return}
  pending=true;
  if(op!=='state'&&op!=='cancel'&&!initial){
-  if(['exit','save','run','open','new','duplicate','finish','rename'].includes(op))more.draft=aiDraft()
+  if(['exit','save','run','open','new','duplicate','finish','rename','captions','studioSave'].includes(op))more.draft=aiDraft()
+  if(finishId===activeId&&(changedStudio||['studioSave','captions','run'].includes(op))){
+   more.studio=studioData();clearTimeout(saveTimer);changedStudio=false
+  }
   const settings={};for(const k of ['seconds','ending','mode','fit','strength'])settings[k]=el(k).value
   if(+settings.seconds>=10&&+settings.seconds<=60&&+settings.ending>=0&&+settings.ending<=8&&Number.isInteger(+settings.seconds)&&Number.isInteger(+settings.ending)&&settings.ending!=='')more.settings=settings
  }
@@ -747,7 +895,7 @@ async function send(op,more={}){
 
  el('sound').textContent=d.audio||'Sem narração. O som das gravações será removido.';el('mute').hidden=!d.audio;el('dir').textContent=d.folder;
  el('status').hidden=!d.msg;el('msg').textContent=d.msg;el('progress').value=d.progress;el('cancel').hidden=!d.busy;el('show').hidden=el('play').hidden=!d.ready;
- taskProgress(d);syncPanel(d);document.querySelectorAll('button,input,select').forEach(b=>b.disabled=d.busy&&!['cancel','stopCloud','stopAI'].includes(b.id)&&b.textContent!=='Fechar');drawUpdate(d.updates,d.busy);renderAI(d,op);el('paperControl').hidden=el('mode').value!=='motion';speed();if(d.sync.active.drive)document.querySelectorAll('#drives button:not(#drivePause),#driveAuto').forEach(b=>b.disabled=true);poll=d.busy||!!d.sync.active.id||d.updates.working;
+ taskProgress(d);syncPanel(d);document.querySelectorAll('button,input,select').forEach(b=>b.disabled=d.busy&&!['cancel','stopCloud','stopAI'].includes(b.id)&&b.textContent!=='Fechar');drawUpdate(d.updates,d.busy);renderAI(d,op);studioPanel(d,op);el('paperControl').hidden=el('mode').value!=='motion';speed();if(d.sync.active.drive)document.querySelectorAll('#drives button:not(#drivePause),#driveAuto').forEach(b=>b.disabled=true);poll=d.busy||!!d.sync.active.id||d.updates.working;
  }catch(e){if(op==='aiKey')el('keyFeedback').textContent='Falha de comunicação com o editor. Tente novamente.';poll=false;el('status').hidden=false;el('msg').textContent='Conexão local interrompida. Abra o editor novamente.'}finally{pending=false}}
 send('state')
 </script></html>
