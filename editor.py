@@ -1021,7 +1021,7 @@ def start_trim(op,d):
   history.append([a,b])
  elif history:history.pop()
  else:return
- engine.stop.clear();state.update(busy=True,progress=10,msg='Aplicando cortes na prévia…')
+ engine.stop.clear();state.update(taskKind='video',taskLabel='Cortes',busy=True,progress=10,msg='Aplicando cortes na prévia…')
  threading.Thread(target=trim_preview,args=(p,p.get('basePreview') or prev,history),daemon=True).start()
 
 def ai_panel():
@@ -1356,7 +1356,7 @@ def ai_act(op,d):
  prev=preview_info()
  if op!='aiSample' and (not prev or not 4<=prev['seconds']<=60):raise ValueError('Gere uma prévia 720p de 4 a 60 segundos com a montagem atual.')
  if op=='aiVoice' and not p['script']:raise ValueError('Revise o roteiro primeiro.')
- engine.stop.clear();state.update(aiStarted=time.monotonic(),busy=True,progress=5,msg='Preparando imagens da prévia…' if op=='aiScript' else 'Reajustando neste PC…' if op=='aiRefit' else 'Gerando voz no Gemini…')
+ engine.stop.clear();state.update(taskKind="voice",taskLabel={"aiSample":"Amostra","aiScript":"Roteiro","aiRefit":"Ajuste"}.get(op,"Narração"),aiStarted=time.monotonic(),busy=True,progress=5,msg='Preparando imagens da prévia…' if op=='aiScript' else 'Reajustando neste PC…' if op=='aiRefit' else 'Gerando voz no Gemini…')
  threading.Thread(target=ai_job,args=(op,prev,p),daemon=True).start()
 
 def act(op,d):
@@ -1454,7 +1454,7 @@ def act(op,d):
   # Transfers use a dedicated worker.
   dest=pick('folder') if op=='retrieve' else [None]
   if not dest:return
-  engine.stop.clear();state.update(busy=True,progress=0,msg='Acessando Blomp…');result=None
+  engine.stop.clear();state.update(taskKind='cloud',taskLabel='Blomp',busy=True,progress=0,msg='Acessando Blomp…');result=None
   threading.Thread(target=cloudwork,args=(op,d,dest[0])).start();return
  if op=='style':up.save(dark=bool(d['dark']),window=bool(d['window']));return
  if op=='frame':
@@ -1507,7 +1507,7 @@ def act(op,d):
   if d.get('quality')=='full' and ai_panel()['stale']:raise ValueError('A narração anterior não corresponde à edição atual. Gere outra ou retire o áudio.')
   if audio and not audio.is_file():raise ValueError('Selecione novamente a narração ou retire o áudio.')
   opts=preferences(d);up.save(prefs=opts);opts=dict(opts,quality=d['quality'],cuts={source(f):v for f,v in cuts.items()},durations=[meta[f].get('duration',0) for f in files])
-  engine.stop.clear();state.update(busy=True,progress=0,msg='Preparando os arquivos…');result=None
+  engine.stop.clear();state.update(taskKind='video',taskLabel='Prévia' if d['quality']=='preview' else 'Exportação',busy=True,progress=0,msg='Preparando os arquivos…');result=None
   threading.Thread(target=work,args=(opts,)).start();return
  result=None;state.update(msg='',progress=0)
 class Handler(BaseHTTPRequestHandler):

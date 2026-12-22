@@ -182,8 +182,41 @@ footer{margin:14px 0}
 #direction #fxHelp{display:block;margin-top:10px}
 #direction input[type=range]{accent-color:var(--ink);padding:10px 0}
 #direction button{margin-top:12px}
+#rail #tasks{margin-top:auto;padding:10px 0;display:grid;gap:12px;border-top:1px solid var(--line)}
+#rail #tasks[hidden],.taskStrip[hidden]{display:none}
+#rail #gear{margin-top:0}
+#rail #tasks[hidden]+#gear{margin-top:auto}
+.taskMeter{display:grid;grid-template-columns:18px 1fr auto;gap:6px;align-items:center;color:var(--ink);font-size:12px;font-variant-numeric:tabular-nums}
+#rail .taskMeter svg,.taskMeter svg{width:18px;height:18px;color:var(--accent);margin:auto}
+.taskMeter b{font-weight:600}
+.taskMeter i{grid-column:1/-1;background:var(--line);height:4px;border-radius:5px;overflow:hidden;display:block}
+.taskMeter em{display:block;width:var(--pct);height:100%;background:var(--accent);border-radius:5px}
+.taskMeter.pending em{width:100%;background:repeating-linear-gradient(120deg,var(--accent) 0 3px, transparent 3px 6px)}
+.taskMeter:focus-visible{outline:1px solid var(--ink);outline-offset:3px}
+.taskStrip{display:flex;gap:18px;position:sticky;top:-22px;z-index:3;background:var(--panel);padding:12px 0;border-bottom:1px solid var(--line);margin-bottom:12px;flex-wrap:wrap}
+.taskStrip .taskMeter{flex:1;min-width:106px}
+@media(min-width:731px){
+ #rail #tasks{order:5}
+ #rail #gear{order:6}
+ .compact #rail .taskMeter{grid-template-columns:1fr;text-align:center;gap:3px}
+}
+@media(min-width:731px) and (max-width:1190px){
+ #rail:not(.expanded) .taskMeter{grid-template-columns:1fr;text-align:center;gap:3px}
+}
+@media(min-width:731px) and (max-height:620px){
+ #rail{padding-top:5px;padding-bottom:5px}
+ #rail #collapse{margin-bottom:2px;padding:7px 12px}
+ #rail button{padding:7px 12px}
+ #rail #tasks{gap:5px}
+}
+@media(max-width:730px){
+ #rail #tasks{position:fixed;top:0;left:0;right:0;display:flex;justify-content:center;gap:14px;padding:7px 12px;background:var(--panel);border-bottom:1px solid var(--line)}
+ #rail #tasks .taskMeter{flex:1;max-width:190px;font-size:11px;gap:3px}
+ body:has(#tasks:not([hidden])) main{padding-top:46px}
+}
+@media(max-width:460px){#rail #tasks .taskMeter span,.taskStrip .taskMeter span{display:none}#rail #tasks .taskMeter,.taskStrip .taskMeter{grid-template-columns:18px 1fr;text-align:center;min-width:56px}}
 </style>
-<main id="home"><header><div id="brand">@desenhoefanart</div><nav id="rail"><button id="collapse" aria-expanded="true" title="Menu" aria-label="Menu" onclick="toggleRail()"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H21M3 12H17M3 18H21"/></svg><span>Menu</span></button><button class="selected" title="Edição" aria-label="Edição" onclick="jump('home')"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M3 4H21V20H3ZM7 4V20M17 4V20M3 9H7M17 9H21M3 15H7M17 15H21M7 12H17"/></svg><span>Edição</span></button><button  title="Projetos" aria-label="Projetos" onclick="el('library').showModal()"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M2 6Q2 4 4 4H9L12 7H20Q22 7 22 9V18Q22 20 20 20H4Q2 20 2 18Z M2 10H22"/></svg><span>Projetos</span></button><button  title="Blomp" aria-label="Blomp" onclick="el('blomp').showModal()"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M6 19A5 5 0 0 1 5 9A7 7 0 0 1 18.5 10A4.5 4.5 0 0 1 18 19Z"/></svg><span>Blomp</span></button><button  title="Narração" aria-label="Narração" onclick="jump('studio')"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M9 5A3 3 0 0 1 15 5V12A3 3 0 0 1 9 12ZM5 11V12A7 7 0 0 0 19 12V11M12 19V22M9 22H15"/></svg><span>Narração</span></button><button id="gear" title="Ajustes" aria-label="Ajustes" onclick="el('settings').showModal()"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M9.7 2H14.3L15 5L17 6L20 5.5L22 9L20 11V13L22 15L20 18.5L17 18L15 19L14.3 22H9.7L9 19L7 18L4 18.5L2 15L4 13V11L2 9L4 5.5L7 6L9 5Z M15.5 12A3.5 3.5 0 1 1 8.5 12A3.5 3.5 0 1 1 15.5 12"/></svg><span>Ajustes</span></button></nav><small class="tag">EDITOR DE TIMELAPSE　 /　 9:16</small></header>
+<main id="home"><header><div id="brand">@desenhoefanart</div><nav id="rail"><button id="collapse" aria-expanded="true" title="Menu" aria-label="Menu" onclick="toggleRail()"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H21M3 12H17M3 18H21"/></svg><span>Menu</span></button><button class="selected" title="Edição" aria-label="Edição" onclick="jump('home')"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M3 4H21V20H3ZM7 4V20M17 4V20M3 9H7M17 9H21M3 15H7M17 15H21M7 12H17"/></svg><span>Edição</span></button><button  title="Projetos" aria-label="Projetos" onclick="el('library').showModal()"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M2 6Q2 4 4 4H9L12 7H20Q22 7 22 9V18Q22 20 20 20H4Q2 20 2 18Z M2 10H22"/></svg><span>Projetos</span></button><button  title="Blomp" aria-label="Blomp" onclick="el('blomp').showModal()"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M6 19A5 5 0 0 1 5 9A7 7 0 0 1 18.5 10A4.5 4.5 0 0 1 18 19Z"/></svg><span>Blomp</span></button><button  title="Narração" aria-label="Narração" onclick="jump('studio')"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M9 5A3 3 0 0 1 15 5V12A3 3 0 0 1 9 12ZM5 11V12A7 7 0 0 0 19 12V11M12 19V22M9 22H15"/></svg><span>Narração</span></button><div id="tasks" hidden aria-label="Processos em andamento"></div><button id="gear" title="Ajustes" aria-label="Ajustes" onclick="el('settings').showModal()"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M9.7 2H14.3L15 5L17 6L20 5.5L22 9L20 11V13L22 15L20 18.5L17 18L15 19L14.3 22H9.7L9 19L7 18L4 18.5L2 15L4 13V11L2 9L4 5.5L7 6L9 5Z M15.5 12A3.5 3.5 0 1 1 8.5 12A3.5 3.5 0 1 1 15.5 12"/></svg><span>Ajustes</span></button></nav><small class="tag">EDITOR DE TIMELAPSE　 /　 9:16</small></header>
 <dialog id="settings" aria-label="Configurações"><div class="top"><h2><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M9.7 2H14.3L15 5L17 6L20 5.5L22 9L20 11V13L22 15L20 18.5L17 18L15 19L14.3 22H9.7L9 19L7 18L4 18.5L2 15L4 13V11L2 9L4 5.5L7 6L9 5Z M15.5 12A3.5 3.5 0 1 1 8.5 12A3.5 3.5 0 1 1 15.5 12"/></svg>Configurações</h2><button onclick="el('settings').close()">Fechar</button></div>
 <small>Editor local · Windows · v<span id="version"></span></small><details id="cloudOptions"><summary>Blomp · armazenamento automático</summary>
 <label>Enviar novas gravações<input type="checkbox" id="auto_send"></label>
@@ -338,6 +371,44 @@ function nameProject(op){
 function openProject(){
  const id=el('prList').value
  if(confirm('Abrir este projeto? Se o Blomp estiver conectado, os vídeos vinculados que faltam serão baixados temporariamente.')){el('library').close();send('open',{id})}
+}
+const meters=[el('tasks')]
+for(const dialog of document.querySelectorAll('dialog')){
+ const strip=document.createElement('div');strip.className='taskStrip';strip.hidden=true
+ dialog.prepend(strip);meters.push(strip)
+}
+const symbols={cloud:'Blomp',video:'Edição',voice:'Narração'}
+function taskProgress(d){
+ const jobs=[],s=d.sync.active
+ if(s.id)jobs.push(['cloud','Blomp',s.progress,s.msg])
+ else if(d.connection.running)jobs.push(['cloud','Conexão',null,d.connection.message])
+ if(d.busy)jobs.push([d.taskKind||'video',d.taskLabel||'Edição',d.progress,d.msg])
+ for(const box of meters){
+  box.hidden=!jobs.length
+  if(!jobs.length){if(box.firstChild)box.replaceChildren();continue}
+  if(box!==el('tasks')&&!box.parentElement.open&&box.childElementCount===jobs.length&&box.dataset.updated===JSON.stringify(jobs))continue
+  box.dataset.updated=JSON.stringify(jobs)
+  while(box.childElementCount>jobs.length)box.lastElementChild.remove()
+  jobs.forEach(([kind,label,value,detail],i)=>{
+   let m=box.children[i]
+   if(!m||m.dataset.kind!==kind){
+    const next=document.createElement('div')
+    next.dataset.kind=kind;next.tabIndex=0;next.setAttribute('role','progressbar')
+    next.append(document.querySelector('#rail button[title="'+symbols[kind]+'"] svg').cloneNode(true))
+    next.insertAdjacentHTML('beforeend','<span></span><b></b><i><em></em></i>')
+    if(m)m.replaceWith(next);else box.append(next)
+    m=next
+   }
+   const pct=value==null?null:Math.max(0,Math.min(100,Math.round(value)))
+   m.className='taskMeter '+(kind==='cloud'?'live':kind==='voice'?'wait':'ok')+(pct===null?' pending':'')
+   m.querySelector('span').textContent=label
+   m.querySelector('b').textContent=pct===null?'…':pct+'%'
+   m.style.setProperty('--pct',(pct||0)+'%')
+   m.title=label+' · '+(detail||'Em andamento')
+   m.setAttribute('aria-label',m.title)
+   if(pct===null)m.removeAttribute('aria-valuenow');else m.setAttribute('aria-valuenow',pct)
+  })
+ }
 }
 function toggleRail(){
  const main=document.querySelector('main'),rail=el('rail')
@@ -760,7 +831,7 @@ async function send(op,more={}){
 
  el('sound').textContent=d.audio||'Sem narração. O som das gravações será removido.';el('mute').hidden=!d.audio;el('dir').textContent=d.folder;
  el('status').hidden=!d.msg;el('msg').textContent=d.msg;el('progress').value=d.progress;el('cancel').hidden=!d.busy;el('show').hidden=el('play').hidden=!d.ready;
- cloudPanel(d);document.querySelectorAll('button,input,select').forEach(b=>b.disabled=d.busy&&!['cancel','stopCloud','stopAI'].includes(b.id)&&b.textContent!=='Fechar');drawUpdate(d.updates,d.busy);renderAI(d,op);el('paperControl').hidden=el('mode').value!=='motion';speed();if(d.connection.running)document.querySelectorAll('#logincloud input,#logincloud button').forEach(b=>b.disabled=true);poll=d.connection.running||d.busy||!!d.sync.active.id||d.updates.working;
+ taskProgress(d);cloudPanel(d);document.querySelectorAll('button,input,select').forEach(b=>b.disabled=d.busy&&!['cancel','stopCloud','stopAI'].includes(b.id)&&b.textContent!=='Fechar');drawUpdate(d.updates,d.busy);renderAI(d,op);el('paperControl').hidden=el('mode').value!=='motion';speed();if(d.connection.running)document.querySelectorAll('#logincloud input,#logincloud button').forEach(b=>b.disabled=true);poll=d.connection.running||d.busy||!!d.sync.active.id||d.updates.working;
  }catch(e){if(op==='aiKey')el('keyFeedback').textContent='Falha de comunicação com o editor. Tente novamente.';poll=false;el('status').hidden=false;el('msg').textContent='Conexão local interrompida. Abra o editor novamente.'}finally{pending=false}}
 send('state')
 </script></html>
