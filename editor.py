@@ -336,9 +336,10 @@ def queue(f,final=False,manual=False):
  if any(j['path']==str(f) and j['stamp']==s and j['final']==final for j in jobs):return
  jobs.append(dict(path=str(f),stamp=s,final=final,manual=manual,bucket=cloud.bucket if cloud else '',id=secrets.token_hex(8)))
 def eligible(j):
- return (j.get('manual') or policy()['final' if j['final'] else 'send']) and not j.get('error') and j['bucket'] in ('',cloud.bucket)
+ return (j.get('manual') or not drive_selected() and policy()['final' if j['final'] else 'send']) and not j.get('error') and j['bucket'] in ('',cloud.bucket)
 def pump():
- if state['busy'] or not cloud or activeJob:return
+ if state['busy'] or activeJob or state.get('closing'):return
+ if pump_drive() or not cloud:return
  for pid,p in projects.items():
   for j in p.get('jobs',[]):
    if eligible(j):
@@ -386,7 +387,7 @@ def final_thumb(f):
 def record_export(f,thumb):
  p=projects[current]
  p.update(finalThumb=thumb,finalRef=None,offer=False,export=dict(path=str(f),stamp=stamp(f),clips=[[str(x),stamps[x]] for x in files],timeline=edit_signature()))
- if policy()['final']:enqueue_final()
+ if policy()['final'] and not drive_selected():enqueue_final()
  saveproject()
 def enqueue_final():
  p=projects[current];x=p['export'];f=Path(x['path'])
@@ -442,7 +443,7 @@ def clip_status(f):
  if repairable(f):return dict(label='Cópia incompleta · use Enviar pendentes',tone='bad')
  return dict(label='Verificado no Blomp' if verified(f) else badge(f),tone='ok' if verified(f) else 'wait')
 def summary(p):
- return dict(total=sum((c.get('stamp') or [0])[0] for c in p['clips']),safe=sum(exists(c.get('remote')) for c in p['clips']))
+ return dict(total=sum((c.get('stamp') or [0])[0] for c in p['clips']),driveCount=sum(bool(p.get('copies',{}).get(c['path'],{}).get('checked') and p['copies'][c['path']]['original']==c['stamp']) for c in p['clips']),safe=sum(exists(c.get('remote')) for c in p['clips']))
 rates={}
 def meter(label,total,start=0,low=10,high=75):
  began=time.monotonic()
@@ -790,7 +791,7 @@ def authorize_drive(path):
  with ThreadingHTTPServer(('127.0.0.1',0),Callback) as listener:
   listener.timeout=.4;redirect='http://127.0.0.1:'+str(listener.server_port)+'/'
   challenge=base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip('=')
-  params=dict(client_id=client['client_id'],redirect_uri=redirect,response_type='code',access_type='offline',prompt='consent',scope='https://www.googleapis.com/auth/drive.file',state=nonce,code_challenge=challenge,code_challenge_method='S256')
+  params=dict(client_id=client['client_id'],redirect_uri=redirect,response_type='code',access_type='offline',prompt='select_account consent',scope='https://www.googleapis.com/auth/drive.file',state=nonce,code_challenge=challenge,code_challenge_method='S256')
   state.update(msg='Autorize o Google Drive no navegador.')
   webbrowser.open('https://accounts.google.com/o/oauth2/v2/auth?'+urllib.parse.urlencode(params))
   until=time.monotonic()+240
@@ -798,12 +799,21 @@ def authorize_drive(path):
   if not answer.get('code'):raise CloudError('Conexão cancelada ou tempo esgotado.')
   result=oauth_token(client,code=answer['code'][0],redirect_uri=redirect,code_verifier=verifier,grant_type='authorization_code')
   client.update(refresh_token=result['refresh_token'])
-  engine.check();up.atomic(drive_file(),protect(up.encode(client)))
+  engine.check()
+  aid,row,_=identify_drive(client)
+  with lock:
+   if aid in accounts and accounts[aid]['client']['client_id']!=client['client_id']:raise CloudError('Use o mesmo JSON da conexão original desta conta.')
+   previous=accounts.get(aid)
+   accounts[aid]=row
+   try:commit_accounts()
+   except Exception:
+    if previous:accounts[aid]=previous
+    else:accounts.pop(aid,None)
+    raise
 class Drive:
  fields='id,size,sha256Checksum,trashed'
- def __init__(self):
-  if not drive_file().exists():raise CloudError('Conecte o Google Drive primeiro.')
-  self.client=json.loads(protect(drive_file().read_bytes(),True))
+ def __init__(self,client):
+  self.client=client
   self.until=0
  def auth(self):
   if time.monotonic()>=self.until:
@@ -811,7 +821,7 @@ class Drive:
    self.authz='Bearer '+data['access_token'];self.until=time.monotonic()+int(data['expires_in'])-90
   return self.authz
  def call(self,method,path,data=None,**headers):
-  engine.check()
+  drive_check()
   for attempt in range(2):
    s,h,b=google_http('www.googleapis.com',method,path,data,dict(headers,Authorization=self.auth()))
    if s!=401:break
@@ -837,7 +847,8 @@ class Drive:
     if drive_matches(info,size,digest):return
     raise CloudError('Cópia alterada ou na lixeira do Drive. Confira o arquivo antes de continuar.')
   else:
-   record.update(id=self.api('files/generateIds?count=1&space=drive')['ids'][0]);saveproject()
+   new_id=self.api('files/generateIds?count=1&space=drive')['ids'][0]
+   with lock:record.update(id=new_id);saveproject()
   session=up.STORE/('sessao-'+hashlib.sha256(record['id'].encode()).hexdigest()+'.dpapi')
   offset=0;path=None
   if session.exists():
@@ -854,10 +865,10 @@ class Drive:
    path=u.path+'?'+u.query;up.atomic(session,protect(path.encode()))
   with f.open('rb') as fp:
    while offset<size:
-    engine.check();fp.seek(offset);block=fp.read(min(4*1024**2,size-offset))
+    drive_check();fp.seek(offset);block=fp.read(min(4*1024**2,size-offset))
     if not block:raise CloudError('Original incompleto.')
     end=offset+len(block)
-    state.update(progress=10+int(88*offset/size),msg=f'Drive · {f.name} · {offset/size:.0%}')
+    report(progress=10+int(88*offset/size),msg=f"{accounts[record['account']]['label']} · {f.name} · {offset/size:.0%}")
     s,h,b=self.call('PUT',path,block,**{'Content-Range':f'bytes {offset}-{end-1}/{size}','Content-Type':'application/octet-stream'})
     if s in (200,201):break
     if s!=308:
@@ -877,6 +888,128 @@ def drive_offset(h):
  return int(h['range'].split('-')[-1])+1 if h.get('range') else 0
 def drive_matches(info,size,digest):
  return bool(info and not info.get('trashed') and info.get('sha256Checksum')==digest and int(info.get('size',0))==size)
+# Keep credentials under Windows user protection, never in project metadata.
+accounts={}
+drivePause=threading.Event()
+def load_accounts():
+ if accounts or not drive_file().exists():return
+ saved=json.loads(protect(drive_file().read_bytes(),True))
+ if 'profiles' in saved:accounts.update(saved['profiles'])
+ else:accounts['legacy']=dict(client=saved,label='Drive da v0.5.12')
+ for row in accounts.values():row['status']='Atualize o espaço'
+def commit_accounts():
+ if accounts:up.atomic(drive_file(),protect(up.encode(dict(profiles=accounts))))
+ else:drive_file().unlink(missing_ok=True)
+def drive_check():
+ if getattr(transfer,'job',None):
+  if drivePause.is_set():raise engine.Cancelled()
+  netcheck()
+ else:engine.check()
+def identify_drive(client):
+ d=Drive(client)
+ info=d.api('about?fields=user(permissionId,emailAddress,displayName),storageQuota')
+ user=info['user'];quota=info['storageQuota']
+ aid=hashlib.sha256(user['permissionId'].encode()).hexdigest()
+ limit=int(quota.get('limit',0));used=int(quota.get('usage',0))
+ row=dict(client=client,label=user.get('emailAddress') or user.get('displayName') or 'Drive '+aid[:6],limit=limit,used=used,status='' if limit else 'Cota indisponível')
+ return aid,row,d
+def refresh_drives():
+ pool={}
+ for old,item in list(accounts.items()):
+  try:
+   aid,row,client=identify_drive(item['client'])
+   if old not in ('legacy',aid):raise CloudError('Conta diferente.')
+   with lock:
+    if old=='legacy':
+     accounts.pop(old,None)
+     if aid in accounts:continue
+    accounts[aid]=row;pool[aid]=client
+  except engine.Cancelled:raise
+  except Exception:
+   with lock:item['status']='Indisponível · reconecte'
+ with lock:commit_accounts()
+ return pool
+def drive_for(r,size,pool):
+ aid=r.get('account')
+ if aid:
+  if aid not in pool:raise CloudError('Reconecte o Drive original deste vídeo.')
+  return aid,pool[aid]
+ if r.get('id'):
+  for key,d in pool.items():
+   if drive_matches(d.meta(r['id']),size,r.get('sha')):return key,d
+  if r.get('checked'):raise CloudError('Cópia antiga não localizada. Confira a conta original.')
+  # An unfinished legacy session cannot be attributed safely.
+  r.pop('id',None)
+ candidates=[(accounts[k]['limit']-accounts[k]['used'],k) for k in pool if accounts[k]['limit']-accounts[k]['used']>=size]
+ if not candidates:raise CloudError('Nenhuma conta disponível com espaço para este vídeo inteiro. Atualize o espaço ou conecte outra conta.')
+ aid=max(candidates)[1]
+ return aid,pool[aid]
+def drive_selected():return bool(accounts or up.cfg.get('driveSelected') or drive_file().is_file())
+def drive_auto():return bool(accounts and up.cfg.get('driveAuto',True))
+def queue_drive(f,manual=False):
+ if not stamps.get(f):return
+ r=archive_record(f) or dict(original=stamps[f])
+ projects[current].setdefault('copies',{})[str(f)]=r
+ r.update(pending=True,manualDrive=manual,driveError='')
+def drive_status(f):
+ r=archive_record(f)
+ if activeJob.get('drive') and activeJob.get('path')==str(f):
+  v=activeJob['progress'];return dict(label=f'Drive · {v}%',tone='live',pct=v)
+ if r.get('driveError'):return dict(label='Drive · '+r['driveError'],tone='bad')
+ if r.get('pending'):return dict(label='Drive · na fila' if accounts and (drive_auto() or r.get('manualDrive')) else 'Drive · pausado',tone='wait')
+ if r.get('checked'):
+  item=accounts.get(r.get('account'))
+  return dict(label='Drive conferido no envio · '+(item['label'] if item else 'reconecte a conta'),tone='ok' if item else 'wait')
+def pump_drive():
+ if not accounts:return False
+ for f in sorted(files,key=lambda x:(stamps.get(x) or [0])[0],reverse=True):
+  r=archive_record(f)
+  if not r.get('pending') or r.get('driveError') or not (drive_auto() or r.get('manualDrive')):continue
+  drivePause.clear()
+  activeJob.update(id=secrets.token_hex(8),drive=True,path=str(f),pid=current,progress=0,msg='Consultando contas do Drive…')
+  threading.Thread(target=drive_worker,args=(f,source(f),projects[current],r),daemon=True).start()
+  return True
+ return False
+def drive_worker(f,src,p,r):
+ transfer.job=activeJob
+ error=''
+ try:
+  size=r['original'][0];pool=refresh_drives()
+  if not pool:raise CloudError('Nenhum Drive acessível. Verifique a conexão e as autorizações.')
+  aid,d=drive_for(r,size,pool)
+  with lock:
+   r['account']=aid;saveproject()
+  if r.get('checked'):
+   if drive_matches(d.meta(r['id']),size,r['sha']):return
+   with lock:r['checked']=False
+   raise CloudError('Cópia ausente ou alterada no Drive. Confira a lixeira e mantenha o original.')
+  if not src or not stamp(src):raise CloudError('Reconecte o original.')
+  before=stamp(src)
+  if src==f and before!=r['original']:raise CloudError('Original alterado.')
+  report(msg='Conferindo · '+f.name)
+  digest=hash_copy(src,size,0,10)
+  if digest!=r.get('sha',digest) or stamp(src)!=before:raise CloudError('O original mudou. Confira o arquivo.')
+  with lock:r['sha']=digest;saveproject()
+  d.upload(src,size,digest,p,r)
+  report(msg='Verificando no Drive · '+f.name,progress=99)
+  if not drive_matches(d.meta(r['id']),size,digest) or stamp(src)!=before:raise CloudError('Drive sem confirmação de integridade. Mantenha o original.')
+  with lock:
+   r['checked']=True
+   accounts[aid]['used']+=size
+  try:
+   quota=d.api('about?fields=storageQuota')['storageQuota']
+   with lock:accounts[aid]['used']=int(quota.get('usage',0))
+  except Exception:pass
+ except engine.Cancelled:error='Pausado · use Enviar ou retomar'
+ except CloudError as exc:error=str(exc)
+ except Exception:error='Falha no Drive. Confira sua conexão e use Enviar ou retomar.'
+ finally:
+  with lock:
+   r.update(pending=False,driveError=error)
+   try:saveproject()
+   except OSError:state.update(msg='Falha ao salvar o projeto. Mantenha os originais.')
+   activeJob.clear();pump()
+
 def archive_dir():return Path.home()/'Videos'/'DesenhoFanart'/current
 def archive_record(f):
  r=projects.get(current,{}).get('copies',{}).get(str(f),{})
@@ -885,17 +1018,18 @@ def durable(f):
  r=archive_record(f)
  if r.get('pc') and stamp(Path(r['pc']))==r.get('stored') and r.get('stored'):return Path(r['pc'])
 def archive_panel():
- return dict(auth=drive_file().is_file(),rows=[dict(pc=bool(durable(f)),drive=bool(archive_record(f).get('checked'))) for f in files])
+ profiles=[dict(id=k,label=v['label'],used=v.get('used',0),limit=v.get('limit',0),status=v.get('status','')) for k,v in accounts.items()]
+ return dict(auth=bool(accounts),profiles=profiles,selected=drive_selected(),automatic=drive_auto(),rows=[dict(pc=bool(durable(f)),drive=bool(archive_record(f).get('checked')),status=drive_status(f)) for f in files])
 def hash_copy(f,size,start,end,out=None):
  h=hashlib.sha256()
  with f.open('rb') as fp:
   while b:=fp.read(1024**2):
-   engine.check();h.update(b)
+   drive_check();h.update(b)
    if out:
     # Hash the entire source, appending only bytes beyond the saved prefix.
     skip=out.tell()-(fp.tell()-len(b))
     if skip<len(b):out.write(b[max(0,skip):])
-   state.update(progress=start+int((end-start)*fp.tell()/size))
+   report(progress=start+int((end-start)*fp.tell()/size))
   if fp.tell()!=size:raise CloudError('Tamanho incorreto. Mantenha o original.')
  return h.hexdigest()
 def local_archive(f,src,r,size,drive=None):
@@ -924,12 +1058,9 @@ def archive_work(op,path):
  try:
   if op=='driveAuth':
    authorize_drive(path);state.update(msg='Drive conectado neste usuário do Windows.',progress=100);return
-  drive=Drive() if op!='pcCopy' else None
-  if op=='driveSend':
-   quota=drive.api('about?fields=storageQuota')['storageQuota']
-   needed=sum((stamps.get(f) or [0])[0] for f in files if not archive_record(f).get('id'))
-   if 'limit' in quota and needed>int(quota['limit'])-int(quota.get('usage',0)):
-    raise CloudError('Espaço insuficiente no Drive. Use Copiar para o PC ou libere espaço na conta.')
+  pool=refresh_drives() if op!='pcCopy' else {}
+  if op=='driveRefresh':
+   state.update(msg=f'{len(pool)} de {len(accounts)} contas disponíveis.',progress=100);return
   p=projects[current];done=0
   for i,f in enumerate(files):
    engine.check()
@@ -941,21 +1072,13 @@ def archive_work(op,path):
    size=stamps[f][0]
    if op=='driveRestore':
     if src or not r.get('checked'):continue
+    aid,drive=drive_for(r,size,pool)
+    r['account']=aid
     local_archive(f,None,r,size,drive)
    elif op=='pcCopy':
     if durable(f):continue
     if not src:raise CloudError('Reconecte o pendrive ou recupere pelo Drive.')
     local_archive(f,src,r,size)
-   else:
-    if r.get('checked') and drive_matches(drive.meta(r['id']),size,r['sha']):continue
-    if not src:raise CloudError('Recupere o vídeo antes de enviar.')
-    before=stamp(src)
-    digest=hash_copy(src,size,0,10)
-    if digest!=r.get('sha',digest) or stamp(src)!=before:raise CloudError('O original mudou. Confira o arquivo.')
-    r.update(sha=digest,checked=False)
-    drive.upload(src,size,digest,p,r)
-    if not drive_matches(drive.meta(r['id']),size,digest) or stamp(src)!=before:raise CloudError('Drive sem confirmação de integridade. Mantenha o original.')
-    r['checked']=True
    saveproject();done+=1
   state.update(progress=100,msg=(f'{done} cópia(s) conferida(s). Guarde outro backup.' if done else 'Nenhuma gravação pendente para esta ação.'))
  except engine.Cancelled:state.update(msg='Pausado. Use o mesmo botão para retomar.')
@@ -963,18 +1086,33 @@ def archive_work(op,path):
  except Exception:state.update(msg='Falha na cópia. Confira espaço, conexão e autorização. Repita para retomar.')
  finally:
   with lock:state.update(busy=False)
-def archive_start(op):
- if activeJob:raise ValueError('Aguarde o envio do Blomp terminar.')
+def archive_start(op,d):
+ if op=='drivePause':
+  if activeJob.get('drive'):drivePause.set()
+  for f in files:
+   r=archive_record(f)
+   if r.get('pending'):r.update(pending=False,driveError='Pausado · use Enviar ou retomar')
+  saveproject();return
+ if activeJob:raise ValueError('Aguarde a transferência atual ou pause o Drive.')
+ if op=='driveAuto':
+  up.save(driveAuto=bool(d.get('enabled')));return
+ if op=='driveSend':
+  if not accounts or not files:raise ValueError('Conecte uma conta e adicione vídeos.')
+  for f in files:queue_drive(f,True)
+  saveproject();state.update(msg='Fila do Drive atualizada. Guarde os originais.');return
  if op=='driveForget':
-  drive_file().unlink(missing_ok=True);state.update(msg='Conexão removida deste PC.');return
+  if d.get('id') in accounts:
+   up.save(driveSelected=True);accounts.pop(d['id']);commit_accounts()
+  state.update(msg='Autorização removida deste PC. Os arquivos permanecem no Drive.');return
  if op=='pcOpen':
   archive_dir().mkdir(parents=True,exist_ok=True);os.startfile(str(archive_dir()));return
  path=None
  if op=='driveAuth':
+  if not accounts and drive_file().exists():raise ValueError('Não foi possível ler as autorizações. Confira o usuário do Windows.')
   chosen=pick('google')
   if not chosen:return
   path=chosen[0]
- elif not files:raise ValueError('Adicione vídeos ao projeto primeiro.')
+ elif op!='driveRefresh' and not files:raise ValueError('Adicione vídeos ao projeto primeiro.')
  engine.stop.clear();state.update(taskKind='cloud',taskLabel='Cópia no PC' if op=='pcCopy' else 'Google Drive',busy=True,progress=0,msg='Preparando…')
  threading.Thread(target=archive_work,args=(op,path)).start()
 
@@ -1045,6 +1183,8 @@ def newproject(name,prefs=None):
  projects[ident]=dict(name=name,classic512=True,finished=False,prefs=prefs or defaults,clips=[])
  activate(ident)
 def boot():
+ try:load_accounts()
+ except Exception:state.update(msg='Não foi possível abrir as contas protegidas do Drive.')
  if catalog.exists():
   try:doc=json.loads(catalog.read_bytes())
   except (ValueError,OSError):
@@ -1661,7 +1801,9 @@ def act(op,d):
  global audio,folder,result,cloud,library,current,revision
  if op=='cancel':engine.stop.set();return
  if state['busy']:return
- if op in ('driveAuth','driveForget','pcCopy','pcOpen','driveSend','driveRestore'):archive_start(op);return
+ if activeJob.get('drive') and op in ('open','new','duplicate','deleteproject','locate','exit'):
+  raise ValueError('Pause o Drive em Gerenciar arquivos antes de trocar de projeto ou sair.')
+ if op in ('driveAuth','driveForget','pcCopy','pcOpen','driveSend','driveRestore','driveRefresh','driveAuto','drivePause'):archive_start(op,d);return
  if op in ('trim','untrim'):start_trim(op,d);return
  if op.startswith('ai'):ai_act(op,d);return
  if op in ('undo','channel','check','zip','prepare'):manage(op,d);return
@@ -1687,6 +1829,7 @@ def act(op,d):
    if tmp.parent==Path(scratch.name):tmp.unlink(missing_ok=True)
   cache.clear();state.update(msg='Downloads temporários removidos.');return
  if op=='syncPrefs':
+  if not accounts:up.save(driveSelected=False)
   up.save(sync={k:bool(d.get(k)) for k in switches},capacity=max(0,min(100000,float(d.get('capacity') or 0))))
   state.update(msg='Preferências salvas. Envios já iniciados continuam até terminar.');return
  if op=='keepAll':p['offer']=False;saveproject();return
@@ -1725,7 +1868,9 @@ def act(op,d):
   if op=='new':newproject(name)
   elif op=='rename':projects[current]['name']=name;revision+=1
   else:
-   ident=secrets.token_hex(8);projects[ident]=json.loads(up.encode(projects[current]));projects[ident].update(name=name,finished=False,jobs=[],offer=False,finalRef=None);projects[ident].pop('prefix',None);projects[ident].pop('export',None);activate(ident)
+   ident=secrets.token_hex(8);projects[ident]=json.loads(up.encode(projects[current]));projects[ident].update(name=name,finished=False,jobs=[],offer=False,finalRef=None);
+   for rec in projects[ident].get('copies',{}).values():rec['pending']=False
+   projects[ident].pop('prefix',None);projects[ident].pop('export',None);activate(ident)
   return
  if op=='finish':projects[current]['finished']=not projects[current]['finished'];return
  if op=='deleteproject':
@@ -1740,7 +1885,7 @@ def act(op,d):
   if chosen:
    replaceclip(int(d['index']),chosen[0]);result=None
    p['jobs']=[j for j in p.get('jobs',[]) if j['path']!=str(old) or j['final']]
-   if policy()['send']:queue(chosen[0])
+   if not drive_selected() and policy()['send']:queue(chosen[0])
   return
  if op=='open':
   activate(d['id']);saveproject()
@@ -1786,7 +1931,9 @@ def act(op,d):
    for f in chosen:
     if f not in files:
      inspect(f);files.append(f);stamps[f]=stamp(f);links.pop(f,None);cache.pop(f,None)
-     if policy()['send'] and not meta[f].get('error'):queue(f)
+     if not meta[f].get('error'):
+      if drive_auto():queue_drive(f)
+      elif not drive_selected() and policy()['send']:queue(f)
   elif op=='audio':audio=chosen[0]
   else:folder=chosen[0]
  elif op=='mute':audio=None
@@ -1797,8 +1944,10 @@ def act(op,d):
  elif op in ['up','down','remove']: 
   i=int(d['index']);j=i+(1 if op=='down' else -1)
   if op=='remove':
+   if activeJob.get('path')==str(files[i]):raise ValueError('Pause o Drive antes de remover a gravação.')
    if any(j['path']==str(files[i]) and j['id']==activeJob.get('id') for j in p.get('jobs',[])):raise ValueError('Aguarde a verificação deste vídeo.')
    p['jobs']=[j for j in p.get('jobs',[]) if j['path']!=str(files[i]) or j['final']]
+   archive_record(files[i]).pop('pending',None)
    f=files.pop(i);links.pop(f,None);cache.pop(f,None);images.pop(meta.pop(f,{}).get('key'),None);cuts.pop(f,None)
   elif 0<=j<len(files):files[i],files[j]=files[j],files[i]
  elif op=='run':
@@ -1859,7 +2008,7 @@ class Handler(BaseHTTPRequestHandler):
      if op in ('new','rename','deleteproject','finish','duplicate','locate','frame','prefs','add','remove','up','down','mute','audio','folder','run'):saveproject()
    except Exception as e:state.update(msg=str(e))
    pump()
-   res=dict(state,archive=archive_panel(),connection=dict(connection),sync=panel(),aiSeconds=int(time.monotonic()-state['aiStarted']) if state.get('aiStarted') else None,keyAccepted=keyAccepted,ai=ai_panel(),current=current,rev=revision,outputID=hashlib.sha256(str(result).encode()).hexdigest()[:20] if result else '',projects=[dict(**summary(p),id=i,cover=cover(p),name=p['name'],finished=p['finished'],count=len(p.get('clips',[]))) for i,p in projects.items()],remembered=vault.exists(),savedIcon=icon.is_file(),icon=icon.stat().st_mtime_ns if custom_icon() else 0,connected=cloud is not None,library=cloud_gallery(),dark=up.cfg.get("dark",False),window=up.cfg.get("window",False),meta=[dict(meta.get(f,{}),rect=cuts.get(f),bytes=(stamps.get(f) or [0])[0],sync=clip_status(f),copies=' · '.join(x for x in ('Cópia no PC' if durable(f) else '', 'Drive conferido no envio' if archive_record(f).get('checked') else '') if x),badge=badge(f),missing=not source(f)) for f in files],updates=up.status(),files=[f.name for f in files],audio=audio.name if audio else '',folder=str(target() if files else folder or 'Pasta do primeiro vídeo'),ready=bool(result))
+   res=dict(state,archive=archive_panel(),connection=dict(connection),sync=panel(),aiSeconds=int(time.monotonic()-state['aiStarted']) if state.get('aiStarted') else None,keyAccepted=keyAccepted,ai=ai_panel(),current=current,rev=revision,outputID=hashlib.sha256(str(result).encode()).hexdigest()[:20] if result else '',projects=[dict(**summary(p),id=i,cover=cover(p),name=p['name'],finished=p['finished'],count=len(p.get('clips',[]))) for i,p in projects.items()],remembered=vault.exists(),savedIcon=icon.is_file(),icon=icon.stat().st_mtime_ns if custom_icon() else 0,connected=cloud is not None,library=cloud_gallery(),dark=up.cfg.get("dark",False),window=up.cfg.get("window",False),meta=[dict(meta.get(f,{}),rect=cuts.get(f),bytes=(stamps.get(f) or [0])[0],sync=clip_status(f),driveStatus=drive_status(f),copies='Cópia no PC' if durable(f) else '',badge=badge(f),missing=not source(f)) for f in files],updates=up.status(),files=[f.name for f in files],audio=audio.name if audio else '',folder=str(target() if files else folder or 'Pasta do primeiro vídeo'),ready=bool(result))
    try:self.reply(json.dumps(res).encode(),'application/json')
    finally:
     if res.get('closing'):server.shutdown()
