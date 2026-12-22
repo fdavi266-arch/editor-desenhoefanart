@@ -35,10 +35,17 @@ def paper_score(frames):
  # A broad obstruction should not outweigh a few new pencil lines.
  return min(1.,float(np.minimum(change,32).sum())/950) if (delta>18).mean()<.14 else 0.
 
+def transient_weight(ring):
+ # Discount temporary objects when the same pixels return to their previous state.
+ npast,center,future=ring[1],ring[4],ring[7]
+ change=np.minimum(np.abs(center-npast),np.abs(center-future))
+ fleeting=((change>14)&(np.abs(npast-future)<9)).mean()
+ return max(.025,1.-min(1.,fleeting/.045)**.7)
+
 def analyze(file,progress,fit,strength='off'):
  with tempfile.TemporaryFile() as err:
   p=launch(['-v','error','-threads',1 if getattr(worker,'idle',False) else 3,*getattr(worker,'hardware',[]),'-i',file,'-map','0:v:0','-an','-vf','setpts=PTS-STARTPTS,fps=2,'+framing(fit)+'scale=128:80:flags=fast_bilinear,format=gray','-f','rawvideo','-'],stdout=sp.PIPE,stderr=err)
-  scores=[];prev=None;ring=[];paper=[]
+  scores=[];prev=None;ring=[];paper=[];transients=[]
   try:
    while True:
     check();b=p.stdout.read(128*80)
@@ -49,7 +56,9 @@ def analyze(file,progress,fit,strength='off'):
      normalized=a-a.mean()
      if not ring:ring=[normalized]*4
      ring.append(normalized)
-     if len(ring)==9:paper.append(paper_score(ring));ring.pop(0)
+     if len(ring)==9:
+      if strength=='focus':transients.append(transient_weight(ring))
+      paper.append(paper_score(ring));ring.pop(0)
     prev=a
     # Keep some time for faint, slow pencil work. Limit large page movements.
     scores.append((.14+min(1.2,max(0,(d-1)/8)))*(.24 if d>36 or (a<75).mean()>.45 else 1))
@@ -60,10 +69,14 @@ def analyze(file,progress,fit,strength='off'):
   if ring:
    while len(paper)<len(scores):
     ring.append(ring[-1])
-    if len(ring)==9:paper.append(paper_score(ring));ring.pop(0)
-   blend={'soft':.50,'balanced':.84,'strong':.97}[strength]
+    if len(ring)==9:
+      if strength=='focus':transients.append(transient_weight(ring))
+      paper.append(paper_score(ring));ring.pop(0)
+   blend={'soft':.50,'balanced':.84,'strong':.97,'focus':.96}[strength]
    scores=(1-blend)*np.asarray(scores)+blend*(.055+np.asarray(paper))
-  return np.convolve(np.pad(scores,3,mode='edge'),[.04,.1,.2,.32,.2,.1,.04],'valid')
+  smooth=np.convolve(np.pad(scores,3,mode='edge'),[.04,.1,.2,.32,.2,.1,.04],'valid')
+  if strength=='focus':smooth*=np.asarray(transients)
+  return smooth
 def scan_pauses(file,progress,fit):
  crop=framing(fit)
  vf='setpts=PTS-STARTPTS,fps=6,'+crop+'scale=144:144,format=gray'
@@ -192,7 +205,7 @@ def scan_cached(f,note,fit,mode,strength,identity,stats,resolve=None,gpu=False):
  except OSError:pass
  return arr
 
-def export(files,folder,seconds=59,ending=4,mode='motion',fit='center',audio=None,quality='full',notify=lambda a,b:None,stats=None,cuts=None,durations=None,strength="off",frame_plan=None,identities=None,resolve=None,gpu=False):
+def export(files,folder,seconds=59,ending=4,mode='motion',fit='center',audio=None,quality='full',notify=lambda a,b:None,stats=None,cuts=None,durations=None,strength="off",frame_plan=None,identities=None,resolve=None,gpu=False,captions=None):
  if not files:raise ValueError('Adicione pelo menos um vídeo.')
  if not folder.is_dir():raise ValueError('Escolha uma pasta para o resultado.')
  cuts=cuts or {};durations=durations or [0]*len(files)
@@ -224,7 +237,12 @@ def export(files,folder,seconds=59,ending=4,mode='motion',fit='center',audio=Non
    if audio:args+=['-i',audio,'-map','0:v','-map','1:a:0','-af','apad','-shortest','-c:a','aac','-b:a','192k']
    else:args+=['-an']
    args+=['-c:v','libx264','-threads',4,'-preset','veryfast','-crf',14 if W==1080 else 21,'-pix_fmt','yuv420p','-movflags','+faststart',tmp]
-   enc=launch(args,stdin=sp.PIPE,stderr=err)
+   if captions:
+    (Path(d)/'texto.ass').write_text(captions,encoding='utf-8-sig')
+    args[-1]=tmp.resolve()
+    if audio:args[args.index(audio)]=Path(audio).resolve()
+    args[-1:-1]=['-vf','ass=texto.ass']
+   enc=launch(args,stdin=sp.PIPE,stderr=err,cwd=d if captions else None)
    data=bytearray(W*H*3//2)
    try:
     for j,(f,ids) in enumerate(zip(files,seq)):
