@@ -178,6 +178,10 @@ footer{margin:14px 0}
 #meterCircle{width:71px;height:71px;border-radius:50%;display:grid;place-items:center;background:conic-gradient(var(--accent) var(--portion),var(--line) 0)}
 #meterCircle b{display:grid;place-items:center;width:57px;height:57px;border-radius:50%;background:var(--page);font-size:13px}
 #meterCircle[hidden]{display:none}
+#direction{background:var(--page);padding:14px 16px;border:1px solid var(--line);border-radius:12px;margin:14px 0}
+#direction #fxHelp{display:block;margin-top:10px}
+#direction input[type=range]{accent-color:var(--ink);padding:10px 0}
+#direction button{margin-top:12px}
 </style>
 <main id="home"><header><div id="brand">@desenhoefanart</div><nav id="rail"><button id="collapse" aria-expanded="true" title="Menu" aria-label="Menu" onclick="toggleRail()"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H21M3 12H17M3 18H21"/></svg><span>Menu</span></button><button class="selected" title="Edição" aria-label="Edição" onclick="jump('home')"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M3 4H21V20H3ZM7 4V20M17 4V20M3 9H7M17 9H21M3 15H7M17 15H21M7 12H17"/></svg><span>Edição</span></button><button  title="Projetos" aria-label="Projetos" onclick="el('library').showModal()"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M2 6Q2 4 4 4H9L12 7H20Q22 7 22 9V18Q22 20 20 20H4Q2 20 2 18Z M2 10H22"/></svg><span>Projetos</span></button><button  title="Blomp" aria-label="Blomp" onclick="el('blomp').showModal()"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M6 19A5 5 0 0 1 5 9A7 7 0 0 1 18.5 10A4.5 4.5 0 0 1 18 19Z"/></svg><span>Blomp</span></button><button  title="Narração" aria-label="Narração" onclick="jump('studio')"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M9 5A3 3 0 0 1 15 5V12A3 3 0 0 1 9 12ZM5 11V12A7 7 0 0 0 19 12V11M12 19V22M9 22H15"/></svg><span>Narração</span></button><button id="gear" title="Ajustes" aria-label="Ajustes" onclick="el('settings').showModal()"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M9.7 2H14.3L15 5L17 6L20 5.5L22 9L20 11V13L22 15L20 18.5L17 18L15 19L14.3 22H9.7L9 19L7 18L4 18.5L2 15L4 13V11L2 9L4 5.5L7 6L9 5Z M15.5 12A3.5 3.5 0 1 1 8.5 12A3.5 3.5 0 1 1 15.5 12"/></svg><span>Ajustes</span></button></nav><small class="tag">EDITOR DE TIMELAPSE　 /　 9:16</small></header>
 <dialog id="settings" aria-label="Configurações"><div class="top"><h2><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M9.7 2H14.3L15 5L17 6L20 5.5L22 9L20 11V13L22 15L20 18.5L17 18L15 19L14.3 22H9.7L9 19L7 18L4 18.5L2 15L4 13V11L2 9L4 5.5L7 6L9 5Z M15.5 12A3.5 3.5 0 1 1 8.5 12A3.5 3.5 0 1 1 15.5 12"/></svg>Configurações</h2><button onclick="el('settings').close()">Fechar</button></div>
@@ -285,18 +289,28 @@ footer{margin:14px 0}
 <label>Chave de API<input id="aiSecret" type="password" autocomplete="off" spellcheck="false"></label>
 <label><input type="checkbox" id="aiKeep"> Guardar com a proteção deste usuário do Windows</label>
 <button onclick="setupAI()">Configurar chave</button> <button id="aiReload" hidden onclick="send('aiReload')">Recuperar chave salva</button> <button id="aiRemove"  onclick="send('aiForget')">Esquecer chave</button><p id="keyFeedback" role="status" aria-live="polite"></p></details>
-<div class="fields"><label>Estilo do roteiro<select id="aiTone"><option>Desafio</option><option>Processo do desenho</option><option>Humor</option><option>Suspense</option><option>História</option><option>Curiosidades</option><option>Personalizado</option></select></label>
+<div class="fields"><label>Estilo do roteiro<select id="aiTone"><option>Interativo</option><option>Desafio</option><option>Processo do desenho</option><option>Humor</option><option>Suspense</option><option>História</option><option>Curiosidades</option><option>Personalizado</option></select></label>
 <label>Contexto opcional<input id="aiHint" maxlength="350" placeholder="Personagem, técnica ou pedido para o final"></label></div>
+<section id="direction" hidden>
+<div class="top"><strong>Direção da voz</strong><small>Interativo</small></div>
+<p>Uma conversa com quem está assistindo. A voz muda de tom logo na abertura, com espaço para uma reação.</p>
+<div class="fields"><label>Entonação<select id="delivery"><option value="soft">Discreta</option><option value="normal" selected>Equilibrada</option><option value="bold">Marcante</option></select></label>
+<label>Pausas<select id="pauseStyle"><option value="natural">Naturais</option><option value="short">Curtas</option><option value="dramatic" selected>Dramáticas</option></select></label></div>
+<div class="fields"><label>Efeito sonoro<select id="fxKind"><option value="auto">Automático · até 2 intervenções</option><option value="pop">Estalo suave</option><option value="chime">Sino curto</option><option value="beat">Batida grave</option><option value="off">Sem efeitos</option></select></label>
+<label id="fxLevel">Volume do efeito · <output id="levelText">35%</output><input type="range" min="0" max="100" step="1" value="35" id="fxVolume"></label></div>
+<button id="hearFx" onclick="playFx()">Ouvir efeito de abertura</button>
+<small id="fxHelp">Os efeitos são criados neste PC. As pausas dependem dos intervalos da fala. Para mudar só o efeito ou as pausas, use Reajustar voz salva. Uma nova entonação exige gerar a voz novamente.</small>
+</section>
 <button id="writeAI" onclick="doAI('aiScript')">Analisar prévia e criar roteiro</button>
 <label>Roteiro editável<textarea id="scriptAI" rows="6" maxlength="2000" placeholder="Gere um roteiro ou escreva sua própria narração."></textarea></label>
 <div class="top"><small id="aiWords"></small><button onclick="doAI('aiSave')">Salvar roteiro</button></div>
 <div class="row"><label>Voz em português brasileiro<select id="aiVoice"><option>Puck</option><option>Kore</option><option>Charon</option><option>Aoede</option></select></label>
-<button onclick="doAI('aiSample')">Ouvir amostra</button><button onclick="doAI('aiFavorite')">Definir como favorita</button></div>
+<button onclick="doAI('aiSample')">Ouvir voz básica</button><button onclick="doAI('aiFavorite')">Definir como favorita</button></div>
 <audio id="voiceSample" controls hidden></audio>
 <p>O editor ajusta a duração da fala à montagem. A nova voz substitui o áudio ativo após a geração. O roteiro e a faixa ficam neste PC.</p>
 <label>Silêncio desejado no final (s)<select id="tail" onchange="countAI()"><option>0</option><option>1</option><option selected>2</option><option>3</option><option>4</option><option>5</option></select></label>
 <div class="row"><button hidden id="refit" onclick="doAI('aiRefit')">Reajustar voz salva neste PC</button><button class="primary" id="speakAI" onclick="doAI('aiVoice')">Gerar voz e sincronizar</button><button id="aiWatch" onclick="send('aiWatch')">Assistir à prévia narrada</button></div>
-<p id="aiWarning" hidden>A montagem, o roteiro ou a voz mudou. Reajuste a voz salva, gere outra narração ou retire o áudio anterior.</p>
+<p id="aiWarning" hidden>A montagem, o roteiro ou os ajustes de voz mudaram. Reajuste a voz salva, gere outra narração ou retire o áudio anterior.</p>
 <div id="aiInfo" role="status"></div><button id="stopAI" hidden onclick="send('cancel')">Cancelar</button>
 </details></section>
 <footer><small>9:16 · MP4 · 30 fps · Full HD</small><div><button onclick="run('preview')"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M6 3L20 12L6 21Z"/></svg>Prévia 720p</button> <button class="primary" onclick="run('full')"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M12 16V3M6 9L12 3L18 9M3 16V21H21V16"/></svg>Exportar 1080p</button></div></footer>
@@ -606,8 +620,23 @@ function setupAI(){
  el('keyFeedback').textContent='Configurando no PC…'
  send('aiKey',{key,keep:el('aiKeep').checked})
 }
+const effectPreview=new Audio()
+function refreshDirection(){
+ const enabled=el('aiTone').value==='Interativo',off=el('fxKind').value==='off'
+ el('direction').hidden=!enabled
+ el('fxLevel').hidden=el('hearFx').hidden=off
+ el('levelText').textContent=el('fxVolume').value+'%'
+}
+function playFx(){
+ screenPlayer.pause();el('voiceSample').pause()
+ effectPreview.src=location.pathname+'/effect/'+el('fxKind').value+'/'+el('fxVolume').value
+ effectPreview.play().catch(()=>{el('aiInfo').textContent='Não foi possível ouvir o efeito.'})
+}
+el('aiTone').onchange=()=>{refreshDirection();countAI()}
+el('fxKind').onchange=refreshDirection
+el('fxVolume').oninput=refreshDirection
 function aiDraft(){
- return {tail:+el("tail").value,projectId:activeId,voice:el('aiVoice').value,tone:el('aiTone').value,hint:el('aiHint').value,script:el('scriptAI').value}
+ return {delivery:el('delivery').value,pause:el('pauseStyle').value,effect:el('fxKind').value,level:+el('fxVolume').value,tail:+el("tail").value,projectId:activeId,voice:el('aiVoice').value,tone:el('aiTone').value,hint:el('aiHint').value,script:el('scriptAI').value}
 }
 function doAI(op){
  const q=aiDraft()
@@ -621,7 +650,7 @@ function doAI(op){
 }
 function countAI(){
  const words=el('scriptAI').value.match(/\S+/g)||[]
- el('aiWords').textContent=words.length+' palavras'+(aiState.length?' · alvo aproximado de '+Math.max(6,Math.round((aiState.length-Number(el("tail").value))*2.35)):'')
+ el('aiWords').textContent=words.length+' palavras'+(aiState.length?' · alvo aproximado de '+Math.max(4,Math.round((aiState.length-Number(el('tail').value)-(el('aiTone').value==='Interativo'?.5:0))*(el('aiTone').value==='Interativo'?2.2:2.35))):'')
 }
 el('scriptAI').oninput=countAI
 el('aiVoice').onchange=()=>{el('voiceSample').pause();el('voiceSample').hidden=true}
@@ -631,8 +660,9 @@ function renderAI(d,op){
  aiState=a
  el("refit").hidden=!a.reuse||!a.length
  if(d.current!==aiProject){
+  el('delivery').value=a.delivery;el('pauseStyle').value=a.pause;el('fxKind').value=a.effect;el('fxVolume').value=a.level
   el("tail").value=a.tail;aiProject=d.current;el('aiHint').value=a.hint;el('aiTone').value=a.tone;el('aiVoice').value=a.voice
-  el('aiConfig').open=!a.key;el('aiKeep').checked=a.saved
+  refreshDirection();el('aiConfig').open=!a.key;el('aiKeep').checked=a.saved
   el('scriptAI').value=a.script
  }else if(a.script!==aiLast)el('scriptAI').value=a.script
  aiLast=a.script
