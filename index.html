@@ -253,7 +253,7 @@ footer{margin:14px 0}
 <div class="top projectbar"><div><small class="tag">PROJETO ATUAL</small><h1 id="activeProject"></h1></div><div class="row"><button onclick="send('save')"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M4 3H16L21 8V21H3V3Z M8 3V9H15V3 M8 21V14H16V21"/></svg>Salvar</button><button onclick="nameProject('new')">+ Novo projeto</button></div></div>
 <div id="backupBar">
 <svg class="syncIcon" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M5 31V11q0-3 3-3h11l5 5h16q3 0 3 3v4M4 33l4-13h24M7 38q-4 0-3-5m3 5h7"/><path d="M23 40a6 6 0 0 1-1-12 9 9 0 0 1 17 2 5 5 0 0 1 0 10Z"/><path d="M27 32l3-3 3 3m-3-3v7"/></svg>
-<div><b id="syncTitle"></b><div class="steps" id="steps"></div><small id="syncNote"></small><small id="ecoNote" hidden>Modo econômico · uma parte por vez para poupar memória</small></div>
+<div><b id="syncTitle"></b><div class="steps" id="steps"></div><small id="syncNote"></small><small id="ecoNote" hidden>Modo econômico · leitura em blocos pequenos</small></div>
 <button id="manageSync" onclick="el('blomp').showModal()">Gerenciar arquivos</button>
 <button class="primary" id="reviewBtn" hidden onclick="review()">Revisar limpeza</button>
 </div>
@@ -606,10 +606,10 @@ function syncPanel(d){
  el('publishFinal').hidden=!s.exported||!!s.final||s.jobs.some(j=>j.final)
  el('sendNow').hidden=!n||count===n
  el('folderTitle').textContent=activeName+'  /  Gravações'
- el('safeTip').textContent='Mantenha os originais até ver o selo verde. A verificação relê o vídeo inteiro pela internet.'
- const total=d.library.reduce((n,o)=>n+o.size,0),finals=d.library.filter(o=>o.isFinal).reduce((n,o)=>n+o.size,0)
+ el('safeTip').textContent='Acima de 100 MB, o editor salva partes independentes. Use o editor para recuperar o MP4 e mantenha todas as partes e o índice no Blomp. Guarde os originais até testar a recuperação.'
+ const total=(s.partial||0)+d.library.reduce((n,o)=>n+o.size,0),finals=d.library.filter(o=>o.isFinal).reduce((n,o)=>n+o.size,0)
  el('usedBytes').textContent=units(total)+(s.capacity?' de '+s.capacity+' GB':'')
- el('breakdown').textContent=units(total-finals)+' em gravações  ·  '+units(finals)+' em finais'
+ el('breakdown').textContent=units(total-finals-(s.partial||0))+' em gravações  ·  '+units(finals)+' em finais'+(s.partial?' · '+units(s.partial)+' parciais':'')
  const pct=Math.round(total/1e7/(s.capacity||1))
  el('meterCircle').hidden=!s.capacity;el('meterCircle').style.setProperty('--portion',Math.min(100,pct)+'%')
  el('percent').textContent=pct+'%'
@@ -638,10 +638,10 @@ function cloudPanel(d){
  lastCloud=signature
  const bytes=d.library.reduce((s,x)=>s+x.size,0);el('usage').hidden=true;el('usage').textContent=(bytes<1e8?(bytes/1e6).toFixed(1)+' MB':(bytes/1e9).toFixed(2)+' GB')+' no editor'
  let list=el('objects');list.replaceChildren()
- for(let {key,size,thumb,project,isFinal} of d.library){
+ for(let {key,size,thumb,project,isFinal,pieces} of d.library){
   let row=document.createElement('div'),label=document.createElement('span'),get=document.createElement('button'),del=document.createElement('button')
-  row.className='item';label.textContent=(project||key.split('/')[1])+' / '+key.split('/').at(-1)+' · '+(size/1e6).toFixed(1)+' MB'
-  get.textContent='Baixar e editar';get.onclick=()=>send('retrieve',{key})
+  row.className='item';label.textContent=(project||key.split('/')[1])+' / '+key.split('/').at(-1)+' · '+(size/1e6).toFixed(1)+' MB'+(pieces?' · '+pieces+' partes':'')
+  get.textContent=pieces?'Reconstruir e editar':'Baixar e editar';get.onclick=()=>send('retrieve',{key})
   del.hidden=isFinal;del.textContent='Excluir';del.onclick=()=>{if(prompt('Excluir permanentemente do Blomp? '+label.textContent+' · Digite EXCLUIR')==='EXCLUIR')send('erase',{key,confirm:'EXCLUIR'})}
   row.append(tile(thumb),label,get,del);list.append(row)
  }
