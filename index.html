@@ -228,7 +228,9 @@ footer{margin:14px 0}
 <small>Após 45 segundos sem uso do Windows e com memória disponível. Interrompe ao detectar atividade.</small>
 <label><input type="checkbox" id="gpuScan"> Intel Quick Sync na análise · experimental</label>
 <small>Testa uma amostra antes de usar a GPU. Em caso de incompatibilidade usa a CPU. A exportação mantém o codificador original.</small>
-<button onclick="send('performance',{idle:el('idleScan').checked,gpu:el('gpuScan').checked,fastTemp:el('fastTemp').checked})">Salvar desempenho</button></details>
+<label><input type="checkbox" id="renderGPU"> Intel Quick Sync na montagem · experimental</label>
+<small>Testa 12 quadros por gravação. Se a GPU falhar durante a montagem, o editor refaz a montagem pela CPU. O MP4 mantém a mesma codificação.</small>
+<button onclick="send('performance',{renderGPU:el('renderGPU').checked,idle:el('idleScan').checked,gpu:el('gpuScan').checked,fastTemp:el('fastTemp').checked})">Salvar desempenho</button></details>
 <h3>Aparência e abertura</h3>
 <div class="tools"><label><input id="dark" type="checkbox" onchange="stylePrefs()"> Modo escuro</label><label><input type="checkbox" id="window" onchange="stylePrefs()"> Abrir em janela sem abas na próxima vez</label></div><details><summary>Personalizar ícone</summary><button id="restoreIcon" hidden onclick="send('restoreicon')">Usar imagem salva</button> <button id="defaultIcon" hidden onclick="send('dragon')">Usar dragão padrão</button> <button onclick="send('icon')">Escolher imagem</button> <button onclick="send('shortcut')">Criar atalho na Área de Trabalho</button><p>O dragão acompanha o tema. Para substituir, escolha um PNG, JPG ou WebP quadrado. O ícone da barra de tarefas depende do navegador e do Windows.</p></details><details><summary><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M20 10A8 8 0 1 0 19 16M20 4V10H14"/></svg>Atualizações do editor</summary>
 <div id="updateMsg" role="status"></div>
@@ -530,7 +532,7 @@ function editDesk(d){
 }
 
 function projectPanel(d){
- if(initial){el('idleScan').checked=d.perf.idle;el('gpuScan').checked=d.perf.gpu;el('fastTemp').checked=d.perf.fastTemp}
+ if(initial){el('renderGPU').checked=d.perf.renderGPU;el('idleScan').checked=d.perf.idle;el('gpuScan').checked=d.perf.gpu;el('fastTemp').checked=d.perf.fastTemp}
  const pr=d.projects.find(p=>p.id===d.current)
  activeName=pr.name;activeId=d.current
  if(revision!==d.rev){
