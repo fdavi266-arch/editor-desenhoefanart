@@ -224,7 +224,16 @@ footer{margin:14px 0}
 </style>
 <main id="home"><header><div id="brand">@desenhoefanart</div><nav id="rail"><button id="collapse" aria-expanded="true" title="Menu" aria-label="Menu" onclick="toggleRail()"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H21M3 12H17M3 18H21"/></svg><span>Menu</span></button><button class="selected" title="Edição" aria-label="Edição" onclick="jump('home')"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M3 4H21V20H3ZM7 4V20M17 4V20M3 9H7M17 9H21M3 15H7M17 15H21M7 12H17"/></svg><span>Edição</span></button><button  title="Projetos" aria-label="Projetos" onclick="el('library').showModal()"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M2 6Q2 4 4 4H9L12 7H20Q22 7 22 9V18Q22 20 20 20H4Q2 20 2 18Z M2 10H22"/></svg><span>Projetos</span></button><button  title="Armazenamento" aria-label="Armazenamento" onclick="el('blomp').showModal()"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M6 19A5 5 0 0 1 5 9A7 7 0 0 1 18.5 10A4.5 4.5 0 0 1 18 19Z"/></svg><span>Armazenamento</span></button><button  title="Narração" aria-label="Narração" onclick="jump('studio')"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M9 5A3 3 0 0 1 15 5V12A3 3 0 0 1 9 12ZM5 11V12A7 7 0 0 0 19 12V11M12 19V22M9 22H15"/></svg><span>Narração</span></button><div id="tasks" hidden aria-label="Processos em andamento"></div><button id="gear" title="Ajustes" aria-label="Ajustes" onclick="el('settings').showModal()"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M9.7 2H14.3L15 5L17 6L20 5.5L22 9L20 11V13L22 15L20 18.5L17 18L15 19L14.3 22H9.7L9 19L7 18L4 18.5L2 15L4 13V11L2 9L4 5.5L7 6L9 5Z M15.5 12A3.5 3.5 0 1 1 8.5 12A3.5 3.5 0 1 1 15.5 12"/></svg><span>Ajustes</span></button></nav><small class="tag">EDITOR DE TIMELAPSE　 /　 9:16</small></header>
 <dialog id="settings" aria-label="Configurações"><div class="top"><h2><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M9.7 2H14.3L15 5L17 6L20 5.5L22 9L20 11V13L22 15L20 18.5L17 18L15 19L14.3 22H9.7L9 19L7 18L4 18.5L2 15L4 13V11L2 9L4 5.5L7 6L9 5Z M15.5 12A3.5 3.5 0 1 1 8.5 12A3.5 3.5 0 1 1 15.5 12"/></svg>Configurações</h2><button onclick="el('settings').close()">Fechar</button></div>
-<small>Editor local · Windows · v<span id="version"></span></small><details id="cloudOptions"><summary>Blomp · opção secundária</summary>
+<small>Editor local · Windows · v<span id="version"></span></small><details id="perfOptions"><summary>Desempenho e temporários</summary>
+<p>Por padrão, o editor mantém uma gravação temporária do Drive por vez. A primeira análise pode exigir um novo download na montagem.</p>
+<label><input type="checkbox" id="fastTemp"> Evitar downloads repetidos usando mais espaço temporário</label>
+<small>Pode ocupar o tamanho de todas as gravações durante o processamento. O editor libera os temporários ao terminar ou cancelar. Cópias permanentes ficam intactas.</small>
+<label><input type="checkbox" id="idleScan"> Antecipar a análise de vídeos locais</label>
+<small>Após 45 segundos sem uso do Windows e com memória disponível. Interrompe ao detectar atividade.</small>
+<label><input type="checkbox" id="gpuScan"> Intel Quick Sync na análise · experimental</label>
+<small>Testa uma amostra antes de usar a GPU. Em caso de incompatibilidade usa a CPU. A exportação mantém o codificador original.</small>
+<button onclick="send('performance',{idle:el('idleScan').checked,gpu:el('gpuScan').checked,fastTemp:el('fastTemp').checked})">Salvar desempenho</button></details>
+<details id="cloudOptions"><summary>Blomp · opção secundária</summary>
 <label>Enviar novas gravações ao Blomp<input type="checkbox" id="auto_send"></label>
 <label>Recuperar vídeos ausentes ao editar<input type="checkbox" id="auto_recover"></label>
 <label>Salvar exportações 1080p no Blomp<input type="checkbox" id="auto_final"></label>
@@ -309,7 +318,7 @@ footer{margin:14px 0}
 <button class="primary" id="pcCopy" onclick="send('pcCopy')">Copiar para o PC</button> <button onclick="send('pcOpen')">Abrir pasta</button>
 </section>
 <div id="copyRows" style="overflow-wrap:anywhere"></div>
-<p>Mantenha os originais até testar a recuperação e ter uma segunda cópia. A conferência registra o último envio. Recuperar ausentes grava cópias permanentes no PC.</p>
+<p>Mantenha os originais até testar a recuperação e ter uma segunda cópia. A conferência registra o último envio. Para usar temporários, gere a prévia ou exporte diretamente. Recuperar ausentes grava cópias permanentes no PC.</p>
 <h2>Blomp</h2>
 <p id="connectionNote" role="status"></p>
 <button id="reconnect" class="primary" hidden onclick="send('reconnect')">Reconectar com a chave salva</button>
@@ -546,6 +555,7 @@ function editDesk(d){
 }
 
 function projectPanel(d){
+ if(initial){el('idleScan').checked=d.perf.idle;el('gpuScan').checked=d.perf.gpu;el('fastTemp').checked=d.perf.fastTemp}
  const pr=d.projects.find(p=>p.id===d.current)
  activeName=pr.name;activeId=d.current
  if(revision!==d.rev){
@@ -676,6 +686,7 @@ function syncPanel(d){
   el('syncNote').textContent=s.active.msg||a.rows.find(x=>x.status?.tone==='bad')?.status.label||(gd===n&&n?'Teste a recuperação e mantenha outro backup.':a.automatic?'Envio automático de novas gravações · Gerencie os vídeos anteriores.':'Envio manual · use Gerenciar arquivos.')
   Array.from(el('steps').children).forEach((step,i)=>step.className=a.rows[i].status?.tone||'wait')
  }
+ if(!d.busy&&!s.active.id&&d.meta.some(m=>m.temporary))el('syncNote').textContent='Gere a prévia ou exporte para baixar temporariamente do Drive.'
  if(d.busy&&['Cópia no PC','Google Drive'].includes(d.taskLabel))el('syncNote').textContent=d.msg
  el('reviewBtn').hidden=el('manageClean').hidden=!s.signature
  el('clearTemp').hidden=!s.cached
@@ -726,7 +737,7 @@ let info=[],idx,img,box,drag;
 const clock=t=>[Math.floor(t/3600),Math.floor(t/60)%60,Math.floor(t)%60].map(n=>String(n).padStart(2,'0')).join(':')
 function speed(){
  let total=info.reduce((a,b)=>a+(b.duration||0),0),tail=Math.min(+el('ending').value,(info.at(-1)?.duration||0)/2,el('seconds').value/3)
- el('estimate').textContent=!info.length?'':info.some(x=>x.error)?'Alguns dados estão indisponíveis.':clock(total)+' gravados · '+Math.max(1,(total-tail)/Math.max(.01,el('seconds').value-tail)).toFixed(1)+'× em média (estimativa bruta, antes dos cortes)'
+ el('estimate').textContent=!info.length?'':info.some(x=>x.error)?(info.every(x=>!x.error||x.temporary)?'Originais do Drive disponíveis para download temporário.':'Alguns dados estão indisponíveis.'):clock(total)+' gravados · '+Math.max(1,(total-tail)/Math.max(.01,el('seconds').value-tail)).toFixed(1)+'× em média (estimativa bruta, antes dos cortes)'
 }
 function draw(){
  let a=el('source'),b=el('portrait'),c=a.getContext('2d'),d=b.getContext('2d')
@@ -899,6 +910,7 @@ async function send(op,more={}){
  if(m.driveStatus)syncLabel(t,m.driveStatus)
  if(!d.archive.auth||m.sync.tone==="live"||m.sync.tone==="ok")syncLabel(t,m.sync)
  if(m.copies){let line=document.createElement('small');line.textContent=m.copies;t.append(document.createElement('br'),line)}
+ if(m.temporary){const hint=document.createElement('small');hint.textContent='Uso temporário do Drive na montagem';t.append(document.createElement('br'),hint)}
  if(m.missing){let loc=document.createElement('button');loc.textContent='Localizar';loc.onclick=()=>send('locate',{index});row.append(loc)}
  for(let [op,txt,title] of [['up','↑','Subir'],['down','↓','Descer'],['remove','×','Remover da lista']]){let btn=document.createElement('button');btn.textContent=txt;btn.title=title;btn.onclick=()=>send(op,{index});row.append(btn)}l.append(row)});
  }
