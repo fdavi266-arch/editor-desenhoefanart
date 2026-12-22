@@ -19,6 +19,11 @@ def economical():
   return not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)) or status[2]<1536*1024**2
  except Exception:return True
 
+def decode_threads():
+ if getattr(worker,'idle',False):return 1
+ cores=os.cpu_count() or 4
+ return min(3 if economical() else 6,max(1,cores//2))
+
 def launch(args,**kw):
  return sp.Popen([FF,'-hide_banner','-nostdin',*map(str,args)],creationflags=getattr(sp,'CREATE_NO_WINDOW',0)|(getattr(sp,'BELOW_NORMAL_PRIORITY_CLASS',0) if economical() or getattr(worker,"idle",False) else 0),**kw)
 def framing(fit):
@@ -44,7 +49,7 @@ def transient_weight(ring):
 
 def analyze(file,progress,fit,strength='off'):
  with tempfile.TemporaryFile() as err:
-  p=launch(['-v','error','-threads',1 if getattr(worker,'idle',False) else 3,*getattr(worker,'hardware',[]),'-i',file,'-map','0:v:0','-an','-vf','setpts=PTS-STARTPTS,fps=2,'+framing(fit)+'scale=128:80:flags=fast_bilinear,format=gray','-f','rawvideo','-'],stdout=sp.PIPE,stderr=err)
+  p=launch(['-v','error','-threads',decode_threads(),*getattr(worker,'hardware',[]),'-i',file,'-map','0:v:0','-an','-vf','setpts=PTS-STARTPTS,fps=2,'+framing(fit)+'scale=128:80:flags=fast_bilinear,format=gray','-f','rawvideo','-'],stdout=sp.PIPE,stderr=err)
   scores=[];prev=None;ring=[];paper=[];transients=[]
   try:
    while True:
@@ -81,7 +86,7 @@ def scan_pauses(file,progress,fit):
  crop=framing(fit)
  vf='setpts=PTS-STARTPTS,fps=6,'+crop+'scale=144:144,format=gray'
  with tempfile.TemporaryFile() as err:
-  p=launch(['-v','error','-threads',1 if getattr(worker,'idle',False) else 3,*getattr(worker,'hardware',[]),'-i',file,'-map','0:v:0','-an','-vf',vf,'-f','rawvideo','-'],stdout=sp.PIPE,stderr=err)
+  p=launch(['-v','error','-threads',decode_threads(),*getattr(worker,'hardware',[]),'-i',file,'-map','0:v:0','-an','-vf',vf,'-f','rawvideo','-'],stdout=sp.PIPE,stderr=err)
   prev=None; quiet=[]
   try:
    while True:
@@ -150,7 +155,7 @@ def plan(scores,seconds,ending,mode):
 def expr(ids):
  if len(ids)==1:return 'eq(n,%d)'%ids[0]
  if ids[-1]-ids[0]==len(ids)-1:return 'between(n,%d,%d)'%(ids[0],ids[-1])
- if len(ids)<=18:return '('+'+'.join('eq(n,%d)'%n for n in ids)+')'
+ if len(ids)<=3:return '('+'+'.join('eq(n,%d)'%n for n in ids)+')'
  j=len(ids)//2
  return 'if(lt(n,%d),%s,%s)'%(ids[j],expr(ids[:j]),expr(ids[j:]))
 def qsv_matches(path):
@@ -205,7 +210,35 @@ def scan_cached(f,note,fit,mode,strength,identity,stats,resolve=None,gpu=False):
  except OSError:pass
  return arr
 
-def export(files,folder,seconds=59,ending=4,mode='motion',fit='center',audio=None,quality='full',notify=lambda a,b:None,stats=None,cuts=None,durations=None,strength="off",frame_plan=None,identities=None,resolve=None,gpu=False,captions=None):
+QSV=['-hwaccel','qsv','-hwaccel_output_format','qsv']
+DOWNLOAD='hwdownload,format=nv12,format=yuv420p,'
+def render_probe(path,crop):
+ # Require identical cropped pixels from twelve frames before trying QSV.
+ samples=[]
+ for hw in (QSV,[]):
+  check()
+  vf=(DOWNLOAD if hw else '')+crop+'format=yuv420p'
+  try:
+   p=sp.run([FF,'-v','error','-nostdin',*hw,'-threads',str(decode_threads()),'-i',str(path),'-map','0:v:0','-an','-frames:v','12','-vf',vf,'-f','framemd5','-'],capture_output=True,timeout=12,creationflags=getattr(sp,'CREATE_NO_WINDOW',0))
+  except (OSError,sp.TimeoutExpired):return False
+  rows=[line.split(b',')[-1] for line in p.stdout.splitlines() if line.startswith(b'0,')]
+  if p.returncode or p.stderr or len(rows)!=12:return False
+  samples.append(rows)
+ return samples[0]==samples[1]
+
+class RetryCPU(Exception):pass
+
+def export(files,folder,*args,render_gpu=False,**kw):
+ if render_gpu:
+  try:return _export(files,folder,*args,render_gpu=True,**kw)
+  except RetryCPU as exc:
+   check()
+   # Discard the entire partial render, including any frames emitted before failure.
+   if kw.get('stats') is not None:kw['stats'].update(renderFallback=True,renderQSV=False)
+   kw['frame_plan']=exc.args[0]
+ return _export(files,folder,*args,**kw)
+
+def _export(files,folder,seconds=59,ending=4,mode='motion',fit='center',audio=None,quality='full',notify=lambda a,b:None,stats=None,cuts=None,durations=None,strength="off",frame_plan=None,identities=None,resolve=None,gpu=False,captions=None,render_gpu=False):
  if not files:raise ValueError('Adicione pelo menos um vídeo.')
  if not folder.is_dir():raise ValueError('Escolha uma pasta para o resultado.')
  cuts=cuts or {};durations=durations or [0]*len(files)
@@ -214,9 +247,12 @@ def export(files,folder,seconds=59,ending=4,mode='motion',fit='center',audio=Non
  order=list(range(len(files))) if frame_plan is None else []
  if resolve and getattr(resolve,'remote',False):order.reverse()
  elapsed=0
+ def timed(a,b,phase,pos,limit):
+  if hasattr(notify,'estimate'):b+=notify.estimate(phase,pos,limit)
+  notify(a,b)
  for k,j in enumerate(order):
   f=files[j]
-  def note(t):notify(int(40*(elapsed+min(t,durations[j]))/sum(durations)) if min(durations)>0 else int(40*k/len(files)),f'Analisando {k+1}/{len(files)} · {f.name} · {t}s lidos')
+  def note(t):timed(int(40*(elapsed+min(t,durations[j]))/sum(durations)) if min(durations)>0 else int(40*k/len(files)),f'Analisando {k+1}/{len(files)} · {f.name} · {t}s lidos','análise',elapsed+min(t,durations[j]),sum(durations) if min(durations)>0 else 0)
   note(0);scores[j]=scan_cached(f,note,cuts.get(f,fit),mode,strength,identities[j] if identities else None,stats,resolve,gpu)
   elapsed+=durations[j]
  if frame_plan is not None:
@@ -228,6 +264,10 @@ def export(files,folder,seconds=59,ending=4,mode='motion',fit='center',audio=Non
  else:seq=plan(scores,seconds,ending,mode)
  if stats is not None:stats.update(segments=[],ids=[a.tolist() for a in seq])
  total=sum(map(len,seq));done=0
+ # Decode time depends on the distance to the last selected source frame.
+ spans=[int(row[-1])+1 if len(row) else 0 for row in seq]
+ span=sum(spans);offset=0
+ base=0 if frame_plan is not None else 40
  W,H=(720,1280) if quality=='preview' else (1080,1920)
  out=folder/('Desenho_'+('Previa_' if W==720 else '')+time.strftime('%Y%m%d_%H%M%S')+'.mp4')
  with tempfile.TemporaryDirectory(dir=folder) as d:
@@ -252,20 +292,31 @@ def export(files,folder,seconds=59,ending=4,mode='motion',fit='center',audio=Non
       continue
      crop=framing(cuts.get(f,fit))
      if resolve:f=resolve(f)
-     vf="setpts=PTS-STARTPTS,fps=30,select='"+expr(ids)+"',"+crop+f'scale={W}:{H}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={W}:{H}:(ow-iw)/2:(oh-ih)/2:color=0x141414,setsar=1,format=yuv420p'
+     hw=render_gpu and render_probe(f,crop)
+     if stats is not None and render_gpu:stats['renderQSV' if hw else 'renderFallback']=True
+     # Select on the original timeline before transferring frames or scaling.
+     vf="setpts=PTS-STARTPTS,fps=30,select='"+expr(ids)+"',"+(DOWNLOAD if hw else '')+crop+f'scale={W}:{H}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={W}:{H}:(ow-iw)/2:(oh-ih)/2:color=0x141414,setsar=1,format=yuv420p'
      script=Path(d)/'select.txt';script.write_text(vf,encoding='ascii')
-     dec=launch(['-v','error','-threads',3,'-filter_threads',2,'-i',f,'-map','0:v:0','-an','-filter_script:v',script,'-fps_mode','passthrough','-f','rawvideo','-'],stdout=sp.PIPE,stderr=err)
+     threads=decode_threads()
+     def report(pos):
+      timed(base+int((98-base)*pos/span),f'Montando vídeo {j+1}/{len(files)} · {done/30:.1f}s prontos · '+('Quick Sync' if hw else f'CPU ({threads})'),'montagem',pos,span)
+     report(offset)
+     dec=launch(['-v','error',*(['-xerror',*QSV] if hw else []),'-threads',threads,'-filter_threads',2,'-i',f,'-map','0:v:0','-an','-filter_script:v',script,'-frames:v',len(ids),'-fps_mode','passthrough','-f','rawvideo','-'],stdout=sp.PIPE,stderr=err)
      try:
       size=W*H*3//2;count=0
       while True:
        check()
        if dec.stdout.readinto(data)!=size:break
        enc.stdin.write(data);count+=1;done+=1
-       if done%6==1:notify((0 if frame_plan is not None else 40)+int((98 if frame_plan is not None else 58)*done/total),f'Montando vídeo {j+1}/{len(files)} · {done/30:.1f}s prontos')
+       if count%6==1:report(offset+int(ids[count-1])+1)
       if stats is not None:stats["segments"].append(count)
-      if dec.wait() or count<1:raise ValueError('Falha no processamento de '+f.name)
+      rc=dec.wait()
+      if hw and (rc or count!=len(ids)):raise RetryCPU([row.tolist() for row in seq])
+      if rc or count<1:raise ValueError('Falha no processamento de '+f.name)
+      offset+=spans[j];report(offset)
      finally:
       if dec.poll() is None:dec.kill();dec.wait()
+    notify(99,'Finalizando o arquivo MP4…')
     enc.stdin.close()
     if enc.wait() or not tmp.stat().st_size:raise ValueError('Erro na exportação. Verifique o espaço e a faixa de áudio.')
     check()
