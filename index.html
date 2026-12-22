@@ -219,7 +219,7 @@ footer{margin:14px 0}
 <main id="home"><header><div id="brand">@desenhoefanart</div><nav id="rail"><button id="collapse" aria-expanded="true" title="Menu" aria-label="Menu" onclick="toggleRail()"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H21M3 12H17M3 18H21"/></svg><span>Menu</span></button><button class="selected" title="Edição" aria-label="Edição" onclick="jump('home')"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M3 4H21V20H3ZM7 4V20M17 4V20M3 9H7M17 9H21M3 15H7M17 15H21M7 12H17"/></svg><span>Edição</span></button><button  title="Projetos" aria-label="Projetos" onclick="el('library').showModal()"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M2 6Q2 4 4 4H9L12 7H20Q22 7 22 9V18Q22 20 20 20H4Q2 20 2 18Z M2 10H22"/></svg><span>Projetos</span></button><button  title="Blomp" aria-label="Blomp" onclick="el('blomp').showModal()"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M6 19A5 5 0 0 1 5 9A7 7 0 0 1 18.5 10A4.5 4.5 0 0 1 18 19Z"/></svg><span>Blomp</span></button><button  title="Narração" aria-label="Narração" onclick="jump('studio')"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M9 5A3 3 0 0 1 15 5V12A3 3 0 0 1 9 12ZM5 11V12A7 7 0 0 0 19 12V11M12 19V22M9 22H15"/></svg><span>Narração</span></button><div id="tasks" hidden aria-label="Processos em andamento"></div><button id="gear" title="Ajustes" aria-label="Ajustes" onclick="el('settings').showModal()"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M9.7 2H14.3L15 5L17 6L20 5.5L22 9L20 11V13L22 15L20 18.5L17 18L15 19L14.3 22H9.7L9 19L7 18L4 18.5L2 15L4 13V11L2 9L4 5.5L7 6L9 5Z M15.5 12A3.5 3.5 0 1 1 8.5 12A3.5 3.5 0 1 1 15.5 12"/></svg><span>Ajustes</span></button></nav><small class="tag">EDITOR DE TIMELAPSE　 /　 9:16</small></header>
 <dialog id="settings" aria-label="Configurações"><div class="top"><h2><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M9.7 2H14.3L15 5L17 6L20 5.5L22 9L20 11V13L22 15L20 18.5L17 18L15 19L14.3 22H9.7L9 19L7 18L4 18.5L2 15L4 13V11L2 9L4 5.5L7 6L9 5Z M15.5 12A3.5 3.5 0 1 1 8.5 12A3.5 3.5 0 1 1 15.5 12"/></svg>Configurações</h2><button onclick="el('settings').close()">Fechar</button></div>
 <small>Editor local · Windows · v<span id="version"></span></small><details id="cloudOptions"><summary>Blomp · armazenamento automático</summary>
-<label>Enviar novas gravações<input type="checkbox" id="auto_send"></label>
+<label>Enviar novas gravações ao Blomp<input type="checkbox" id="auto_send"></label>
 <label>Recuperar vídeos ausentes ao editar<input type="checkbox" id="auto_recover"></label>
 <label>Salvar exportações 1080p no Blomp<input type="checkbox" id="auto_final"></label>
 <label>Sugerir limpeza após verificar o final<input type="checkbox" id="auto_ask"></label>
@@ -277,7 +277,25 @@ footer{margin:14px 0}
 <small>Salvamento automático neste PC. O projeto guarda os recortes e caminhos locais. Confira o status de cada gravação antes de liberar espaço. A narração permanece local.</small>
 
 </section></dialog>
-<section id="status" hidden><strong id="msg" role="status"></strong><progress id="progress" max="100"></progress><button id="cancel" onclick="send('cancel')">Cancelar</button> <button id="play" class="primary" onclick="watch()">Assistir</button> <button id="show" onclick="send('show')">Abrir pasta</button></section><dialog id="blomp" aria-label="Blomp"><div class="top"><h2><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M6 19A5 5 0 0 1 5 9A7 7 0 0 1 18.5 10A4.5 4.5 0 0 1 18 19Z"/></svg>Minha nuvem · Blomp</h2><button onclick="el('blomp').close()">Fechar</button></div><p id="cloudMsg" role="status"></p><button id="stopCloud" hidden onclick="send('cancel')">Cancelar</button>
+<section id="status" hidden><strong id="msg" role="status"></strong><progress id="progress" max="100"></progress><button id="cancel" onclick="send('cancel')">Cancelar</button> <button id="play" class="primary" onclick="watch()">Assistir</button> <button id="show" onclick="send('show')">Abrir pasta</button></section><dialog id="blomp" aria-label="Blomp"><div class="top"><h2><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M6 19A5 5 0 0 1 5 9A7 7 0 0 1 18.5 10A4.5 4.5 0 0 1 18 19Z"/></svg>Arquivos do projeto</h2><button onclick="el('blomp').close()">Fechar</button></div><p id="cloudMsg" role="status"></p><button id="stopCloud" hidden onclick="send('cancel')">Cancelar</button>
+<section class="vaultBox">
+<div class="top"><b>Este PC</b><small id="pcTotal"></small></div>
+<p>Cópia permanente em Vídeos / DesenhoFanart. O editor confere o conteúdo e usa a cópia mesmo sem o pendrive.</p>
+<button class="primary" id="pcCopy" onclick="send('pcCopy')">Copiar para o PC</button> <button onclick="send('pcOpen')">Abrir pasta</button>
+</section>
+<section class="vaultBox">
+<div class="top"><b>Google Drive</b><small id="driveTotal"></small></div>
+<p>Envio manual dos originais para uma pasta do projeto. Para retomar uma cópia, use o mesmo botão. A verificação registra o último envio, sem monitorar exclusões posteriores.</p>
+<details id="driveSetup"><summary>Como conectar gratuitamente</summary>
+<p>1. No <a target="_blank" rel="noreferrer" href="https://console.cloud.google.com/">Google Cloud</a>, crie um projeto sem faturamento e ative a Google Drive API no nível padrão.</p>
+<p>2. Em Google Auth Platform configure a marca e o público externo. Adicione seu e-mail aos usuários de teste. Crie um cliente OAuth para computador e baixe o JSON.</p>
+<p>3. Selecione o JSON abaixo e autorize no navegador. Use sempre a mesma conta e cliente. O Windows protege a autorização neste PC. O modo de teste pode exigir reconexão.</p></details>
+<button id="driveAuth" onclick="send('driveAuth')">Conectar com JSON</button>
+<span id="driveControls" hidden><button class="primary" onclick="send('driveSend')">Enviar ou retomar</button> <button onclick="send('driveRestore')">Recuperar ausentes no PC</button> <button onclick="send('driveForget')">Esquecer conexão local</button></span>
+</section>
+<div id="copyRows" style="overflow-wrap:anywhere"></div>
+<p>Mantenha os originais até testar a recuperação e ter uma segunda cópia. As opções automáticas nas configurações valem para o Blomp.</p>
+<h2>Blomp</h2>
 <p id="connectionNote" role="status"></p>
 <button id="reconnect" class="primary" hidden onclick="send('reconnect')">Reconectar com a chave salva</button>
 <div id="logincloud"><p>Use uma chave S3 restrita à pasta DesenhoFanart/. <a href="https://dashboard.blomp.com/dashboard/s3-keys" target="_blank" rel="noreferrer">Abrir chaves S3</a></p>
@@ -322,8 +340,9 @@ footer{margin:14px 0}
 <label>Chave de API<input id="aiSecret" type="password" autocomplete="off" spellcheck="false"></label>
 <label><input type="checkbox" id="aiKeep"> Guardar com a proteção deste usuário do Windows</label>
 <button onclick="setupAI()">Configurar chave</button> <button id="aiReload" hidden onclick="send('aiReload')">Recuperar chave salva</button> <button id="aiRemove"  onclick="send('aiForget')">Esquecer chave</button><p id="keyFeedback" role="status" aria-live="polite"></p></details>
-<div class="fields"><label>Estilo do roteiro<select id="aiTone"><option>Interativo</option><option>Desafio</option><option>Processo do desenho</option><option>Humor</option><option>Suspense</option><option>História</option><option>Curiosidades</option><option>Personalizado</option></select></label>
+<div class="fields"><label>Estilo do roteiro<select id="aiTone"><option>Clássico</option><option>Interativo</option><option>Desafio</option><option>Processo do desenho</option><option>Humor</option><option>Suspense</option><option>História</option><option>Curiosidades</option><option>Personalizado</option></select></label>
 <label>Contexto opcional<input id="aiHint" maxlength="350" placeholder="Personagem, técnica ou pedido para o final"></label></div>
+<small id="oldVoice">Clássico · estilo da v0.5.8, com voz natural e pausas breves. Gere uma nova voz para trocar a faixa atual.</small>
 <section id="direction" hidden>
 <div class="top"><strong>Direção da voz</strong><small>Interativo</small></div>
 <p>Uma conversa com quem está assistindo. A voz muda de tom logo na abertura, com espaço para uma reação.</p>
@@ -600,7 +619,17 @@ function syncPanel(d){
  const note=!d.connected?(d.connection.message||'Conecte para salvar na nuvem. Mantenha os originais.'):s.active.msg||(!n?(s.options.send?'Novas gravações entram na fila automaticamente.':'Envio automático desativado.'):count===n?'Cópias conferidas. Mantenha outro backup antes de apagar os originais.':'Guarde os originais até a verificação de cada vídeo.')
  el('syncNote').textContent=note
  el('ecoNote').hidden=!s.eco
- el('manageSync').textContent=d.connected?'Gerenciar arquivos':'Conectar Blomp'
+ el('manageSync').textContent='Gerenciar arquivos'
+ const a=d.archive,pc=a.rows.filter(x=>x.pc).length,gd=a.rows.filter(x=>x.drive).length
+ el('driveControls').hidden=!a.auth
+ el('driveAuth').textContent=a.auth?'Reconectar com JSON':'Conectar com JSON'
+ el('pcTotal').textContent=pc+' de '+n+' no PC'
+ el('driveTotal').textContent=(a.auth?'Autorização salva · ':'')+gd+' de '+n+' conferidos no envio'
+ const rows=a.rows.map((x,i)=>d.files[i]+'  ·  '+(x.pc?'PC ✓':'PC —')+'  ·  '+(x.drive?'Drive ✓':'Drive —')).join('\n')
+ el('copyRows').style.whiteSpace='pre-line'
+ if(el('copyRows').textContent!==rows)el('copyRows').textContent=rows
+ if(pc||gd)el('syncTitle').textContent='PC '+pc+'/'+n+'  ·  Drive '+gd+'/'+n+'  ·  Blomp '+count+'/'+n
+ if(d.busy&&['Cópia no PC','Google Drive'].includes(d.taskLabel))el('syncNote').textContent=d.msg
  el('reviewBtn').hidden=el('manageClean').hidden=!s.signature
  el('clearTemp').hidden=!s.cached
  el('publishFinal').hidden=!s.exported||!!s.final||s.jobs.some(j=>j.final)
@@ -694,6 +723,7 @@ function setupAI(){
 const effectPreview=new Audio()
 function refreshDirection(){
  const enabled=el('aiTone').value==='Interativo',off=el('fxKind').value==='off'
+ el('oldVoice').hidden=el('aiTone').value!=='Clássico'
  el('direction').hidden=!enabled
  el('fxLevel').hidden=el('hearFx').hidden=off
  el('levelText').textContent=el('fxVolume').value+'%'
@@ -820,6 +850,7 @@ async function send(op,more={}){
  let crop=document.createElement('button');crop.textContent=m.rect?'Recorte ✓':'Enquadrar';crop.onclick=()=>frame(index,name);row.append(t,crop)
  }else{t.append(' · sem miniatura');row.append(t)}
  syncLabel(t,m.sync)
+ if(m.copies){let line=document.createElement('small');line.textContent=m.copies;t.append(document.createElement('br'),line)}
  if(m.missing){let loc=document.createElement('button');loc.textContent='Localizar';loc.onclick=()=>send('locate',{index});row.append(loc)}
  for(let [op,txt,title] of [['up','↑','Subir'],['down','↓','Descer'],['remove','×','Remover da lista']]){let btn=document.createElement('button');btn.textContent=txt;btn.title=title;btn.onclick=()=>send(op,{index});row.append(btn)}l.append(row)});
  }
