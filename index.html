@@ -260,7 +260,7 @@ footer{margin:14px 0}
 <p>Suas preferências ficam neste computador. Apenas o editor é atualizado.</p>
 <div class="row"><button class="primary" id="check" onclick="send('check')">Verificar agora</button>
 <button id="undo" onclick="if(confirm('Restaurar a versão anterior e pausar a busca automática?'))send('undo')">Voltar à versão anterior</button></div>
-<details><summary>Histórico de versões</summary><p>0.5.23 · Legendas por frases e visualização em tela cheia.</p><p>0.5.22 · Diagnóstico de desempenho, ajuste pela memória livre e teste de Quick Sync e D3D11VA.</p><p>0.5.21 · Cortes automáticos de gestos passageiros.</p><p>0.5.20 · Narração simplificada com estimativa de duração, reprodução de voz e ajustes na engrenagem.</p><p>0.5.15 · Central com Drive e PC e narração clássica simplificada.</p><p>0.5.14 · Temporários e desempenho.</p><p>0.5.13 · Várias contas do Google Drive.</p><p>0.5.3 · Mais tempo para a voz, indicação da etapa e retomada da sincronização.</p><p>0.5.2 · Nova área de edição e reprodução independente de cada amostra de voz.</p><p>0.5.1 · Compatibilidade com chaves do Gemini e confirmação de salvamento.</p><p>0.5.0 · Narração opcional com Gemini a partir da prévia editada.</p><p>0.4.8 · Temas em preto, branco e cinza e guia de enquadramento com contorno duplo.</p><p>0.4.7 · Dragão transparente com ícones ajustados ao tamanho e cabeçalho de 48 px.</p><p>0.4.6 · Atalho na Área de Trabalho sem terminal e novo enquadramento do dragão.</p><p>0.4.4 · Dragão transparente como ícone padrão.</p><p>0.4.3 · Projetos locais e ícone personalizado.</p><p><b>0.3.1</b> · Enquadramento manual, miniaturas, informações, estimativas, player, tema escuro, janela e cópias verificadas.</p><p>0.3.0 · Atualizações assinadas e restauração.<br>0.2 · Ritmo uniforme sem pausas.<br>0.1 · Primeira montagem vertical.</p></details><details><summary>Instalar pacote local</summary>
+<details><summary>Histórico de versões</summary><p>0.5.24 · Alinhamento acústico local e legendas dentro do vídeo vertical.</p><p>0.5.23 · Legendas por frases e visualização em tela cheia.</p><p>0.5.22 · Diagnóstico de desempenho, ajuste pela memória livre e teste de Quick Sync e D3D11VA.</p><p>0.5.21 · Cortes automáticos de gestos passageiros.</p><p>0.5.20 · Narração simplificada com estimativa de duração, reprodução de voz e ajustes na engrenagem.</p><p>0.5.15 · Central com Drive e PC e narração clássica simplificada.</p><p>0.5.14 · Temporários e desempenho.</p><p>0.5.13 · Várias contas do Google Drive.</p><p>0.5.3 · Mais tempo para a voz, indicação da etapa e retomada da sincronização.</p><p>0.5.2 · Nova área de edição e reprodução independente de cada amostra de voz.</p><p>0.5.1 · Compatibilidade com chaves do Gemini e confirmação de salvamento.</p><p>0.5.0 · Narração opcional com Gemini a partir da prévia editada.</p><p>0.4.8 · Temas em preto, branco e cinza e guia de enquadramento com contorno duplo.</p><p>0.4.7 · Dragão transparente com ícones ajustados ao tamanho e cabeçalho de 48 px.</p><p>0.4.6 · Atalho na Área de Trabalho sem terminal e novo enquadramento do dragão.</p><p>0.4.4 · Dragão transparente como ícone padrão.</p><p>0.4.3 · Projetos locais e ícone personalizado.</p><p><b>0.3.1</b> · Enquadramento manual, miniaturas, informações, estimativas, player, tema escuro, janela e cópias verificadas.</p><p>0.3.0 · Atualizações assinadas e restauração.<br>0.2 · Ritmo uniforme sem pausas.<br>0.1 · Primeira montagem vertical.</p></details><details><summary>Instalar pacote local</summary>
 <small>Use apenas atualizações de uma fonte confiável. Cole o código enviado com o pacote e selecione o ZIP pequeno, sem extrair.</small>
 <label>SHA-256 da atualização<input autocomplete="off" id="sha" maxlength="64" placeholder="64 caracteres"></label>
 <button id="zip" onclick="send('zip',{sha:el('sha').value.trim()})">Selecionar ZIP e instalar</button></details>
@@ -372,7 +372,7 @@ footer{margin:14px 0}
 </section>
 <section id="finishTools">
 <details id="subPanel"><summary><span class="step">4</span> Legendas da narração</summary>
-<p>A sincronização usa as frases do roteiro e as pausas da voz. Confira no monitor ou em tela cheia.</p>
+<p>O editor compara a narração com uma leitura temporária do roteiro pela voz pt-BR do Windows. Sem voz compatível, estima os tempos pelas pausas.</p>
 <div class="row"><button onclick="send('captions')">Sincronizar legendas</button><label><input type="checkbox" id="capOn"> Incluir no MP4 final</label></div>
 <div class="fields"><label>Cor<select id="capColor"><option value="white">Branco</option><option value="yellow">Amarelo</option></select></label><label>Posição<select id="capPos"><option value="bottom">Abaixo</option><option value="top">Acima</option></select></label></div>
 <label>Tamanho<input id="capSize" type="range" min="42" max="76" value="58"></label>
@@ -843,11 +843,13 @@ function studioPanel(d,op){
   })
  }
  capValid=a.valid;burned=a.burned
+ lines524=a.formatted||[]
  el('studioStatus').textContent=['studioSave','captions'].includes(op)||d.taskLabel==='Legendas'?d.msg:''
- el('capNote').textContent=a.cues.length?(a.valid?'Início e fim em segundos · ▶ para conferir no monitor.':'A montagem, o roteiro ou o áudio mudou. Sincronize novamente.'):'Gere a prévia e prepare a voz antes de sincronizar.'
+ el('capNote').textContent=a.cues.length?(a.valid?(a.captionNote||'▶ para conferir no monitor.'):'A montagem, o roteiro ou o áudio mudou. Sincronize novamente.'):'Gere a prévia e prepare a voz antes de sincronizar.'
  el('capOn').disabled=!a.cues.length||d.busy
  showCaption()
 }
+let lines524=[]
 const tracks523=new WeakMap()
 function captions523(video,rows,top,scale,color){
  const enabled=capValid&&!burned&&el('capOn').checked&&rows.length>0
@@ -862,15 +864,16 @@ function captions523(video,rows,top,scale,color){
  video.style.setProperty('--size523',Math.max(1,width*scale)+'px')
  video.style.setProperty('--color523',color)
  if(!enabled){track.mode='disabled';item.key='';return}
- const key=JSON.stringify([rows,top])
+ const key=JSON.stringify([rows,top,width,video.clientWidth,video.clientHeight])
  if(item.key===key&&track.cues?.length)return
  track.mode='hidden'
  for(const old of Array.from(track.cues||[]))track.removeCue(old)
  for(const [a,b,text] of rows){
   if(!Number.isFinite(a)||!Number.isFinite(b)||a<0||b<=a||!text.trim())continue
   const cue=new VTTCue(a,b,text.replaceAll('&','&amp;').replaceAll('<','&lt;'))
-  cue.size=82;cue.align='center';cue.snapToLines=false
-  cue.line=top?10:81;cue.lineAlign=top?'start':'end'
+  cue.size=Math.min(94,76*width/Math.max(1,video.clientWidth));cue.position=50;cue.positionAlign='center';cue.align='center';cue.snapToLines=false
+  const pad=(video.clientHeight-width*16/9)/2
+  cue.line=Math.min(99,Math.max(1,100*(pad+width*(top?205:1535)/1080)/Math.max(1,video.clientHeight)));cue.lineAlign=top?'start':'end'
   track.addCue(cue)
  }
  track.mode='showing';item.key=key
@@ -880,7 +883,14 @@ function showCaption(){
  const scale=+el('capSize').value/1080,top=el('capPos').value==='top'
  sample.style.color=color;sample.style.fontSize=scale*410+'px'
  const rows=studioData().cues
- for(const video of [screenPlayer,el('film')])captions523(video,rows,top,scale,color)
+ let fitted=scale
+ rows.forEach((row,i)=>{
+  const spec=lines524[i]
+  if(spec&&spec[1].split(/\s+/).join(' ')===row[2].trim().split(/\s+/).join(' ')){
+   row[2]=spec[1];fitted=Math.min(fitted,spec[0]/1080)
+  }
+ })
+ for(const video of [screenPlayer,el('film')])captions523(video,rows,top,fitted,color)
 }
 for(const video of [screenPlayer,el('film')]){
  video.addEventListener('loadedmetadata',showCaption)

@@ -1,4 +1,4 @@
-import json,os,secrets,threading,webbrowser,subprocess as sp,base64
+import functools,json,os,secrets,threading,webbrowser,subprocess as sp,base64
 from http.server import ThreadingHTTPServer,BaseHTTPRequestHandler
 from pathlib import Path
 import engine,updates as up
@@ -1128,21 +1128,154 @@ def make_cues(raw,text,size=58):
  if len(cues)>160:raise ValueError('Roteiro longo demais.')
  return [[a/100,b/100,t] for a,b,t in reversed(cues)]
 
+# Offline forced alignment. Each guide is read locally, never mixed into the project.
+GUIDE524=r"""
+$ErrorActionPreference='Stop'
+Add-Type -AssemblyName System.Speech
+$s=New-Object System.Speech.Synthesis.SpeechSynthesizer
+try {
+ $voice=$s.GetInstalledVoices() | Where-Object { $_.Enabled -and $_.VoiceInfo.Culture.Name -eq 'pt-BR' } | Select-Object -First 1
+ if (!$voice) { exit 4 }
+ $s.SelectVoice($voice.VoiceInfo.Name)
+ $s.Rate=2
+ $fmt=[System.Speech.AudioFormat.SpeechAudioFormatInfo]::new(8000,[System.Speech.AudioFormat.AudioBitsPerSample]::Sixteen,[System.Speech.AudioFormat.AudioChannel]::Mono)
+ $rows=ConvertFrom-Json -InputObject ([IO.File]::ReadAllText((Join-Path $pwd 'phrases.json')))
+ $i=0
+ foreach($line in $rows){
+  $buf=New-Object IO.MemoryStream
+  try {
+   $s.SetOutputToAudioStream($buf,$fmt)
+   $s.Speak([string]$line)
+   $s.SetOutputToNull()
+   [IO.File]::WriteAllBytes((Join-Path $pwd ([string]$i+'.pcm')),$buf.ToArray())
+  } finally { $buf.Dispose() }
+  $i++
+ }
+} finally { $s.Dispose() }
+"""
+
+def guides524(rows):
+ if os.name!='nt':raise ValueError('Referência do Windows indisponível')
+ ps=Path(os.environ['SystemRoot'])/'System32/WindowsPowerShell/v1.0/powershell.exe'
+ with tempfile.TemporaryDirectory() as d:
+  folder=Path(d)
+  (folder/'phrases.json').write_text(json.dumps([t for _,_,t in rows]),encoding='utf-8')
+  with sp.Popen([str(ps),'-NoProfile','-NonInteractive','-Command',GUIDE524],cwd=d,stdin=sp.DEVNULL,stdout=sp.DEVNULL,stderr=sp.DEVNULL,creationflags=sp.CREATE_NO_WINDOW) as proc:
+   deadline=time.monotonic()+35
+   try:
+    while proc.poll() is None:
+     engine.check()
+     if time.monotonic()>deadline:raise ValueError('Tempo de referência excedido')
+     time.sleep(.08)
+   finally:
+    if proc.poll() is None:proc.kill();proc.wait()
+   if proc.returncode==4:raise ValueError('Voz local pt-BR não encontrada')
+   if proc.returncode:raise ValueError('Síntese local indisponível')
+  if sum(f.stat().st_size for f in folder.glob('*.pcm'))>4000000:raise ValueError('Referência longa demais')
+  return [(folder/f'{i}.pcm').read_bytes() for i in range(len(rows))]
+
+def acoustic524(raw):
+ # 32 ms windows every 20 ms. Exclude long silences, retaining the time map.
+ np=engine.np
+ x=np.frombuffer(raw,dtype='<i2')
+ if len(x)<640:raise ValueError('Fala curta demais')
+ frames=np.lib.stride_tricks.sliding_window_view(x,256)[::160]
+ level=np.sqrt(np.mean(frames.astype('f')**2,axis=1))
+ mask=level>max(20,np.percentile(level,94)*.045)
+ idx=np.flatnonzero(np.convolve(mask.astype(int),[1,1,1],'same')>0)
+ if len(idx)<3:raise ValueError('Trecho sem fala')
+ bands=[]
+ window=np.hanning(256)
+ for start in range(0,len(idx),128):
+  spec=np.abs(np.fft.rfft(frames[idx[start:start+128]]*window))
+  bands.append(np.log1p(np.add.reduceat(spec,[2,6,10,14,19,25,32,40,50,62,77,95,112],axis=1)))
+ return np.vstack(bands).astype('f'),idx
+
+def standard524(x):
+ np=engine.np
+ x=x-x.mean(1,keepdims=True)
+ x=(x-x.mean(0))/np.maximum(.25,x.std(0))
+ return x/np.maximum(.01,np.linalg.norm(x,axis=1,keepdims=True))
+
+def align524(raw,rows,guides):
+ # Banded dynamic time warping. Match speech features rather than wall-clock
+ # duration, allowing adjacent regions to run at different speaking rates.
+ np=engine.np
+ target,times=acoustic524(raw)
+ parts=[acoustic524(g)[0] for g in guides]
+ a,b=standard524(np.vstack(parts)),standard524(target)
+ m,n=len(a),len(b)
+ if not .52<n/m<1.92:raise ValueError('Duração da referência incompatível')
+ radius=min(230,max(36,round(n*.16)))
+ path=np.zeros((m,2*radius+1),dtype=np.uint8)
+ centers=np.rint(np.linspace(0,n-1,m)).astype(int)
+ prev=np.full(n+3,np.inf);older=prev.copy();prev[1]=0
+ for i,c in enumerate(centers):
+  if not i%64:engine.check()
+  lo=max(0,c-radius);hi=min(n,c+radius+1)
+  dist=1-(a[i]*b[lo:hi]).sum(1)
+  # Steps (1,1), (1,2), (2,1); charge skipped frames too.
+  choices=np.stack([prev[lo+1:hi+1],prev[lo:hi]+.15+.5*dist,older[lo+1:hi+1]+.15+.5*dist])
+  path[i,lo-c+radius:hi-c+radius]=choices.argmin(0)
+  older.fill(np.inf);older[lo+2:hi+2]=choices.min(0)+dist
+  older,prev=prev,older
+ if not np.isfinite(prev[n+1]):raise ValueError('Alinhamento inconclusivo')
+ i,j=m-1,n-1;trace=[];similarity=[]
+ while i>=0 and j>=0:
+  trace.append((i,j));similarity.append(float(a[i]@b[j]))
+  step=path[i,j-centers[i]+radius]
+  i-=2 if step==2 else 1
+  j-=2 if step==1 else 1
+ if np.mean(similarity)<.32:raise ValueError('Correspondência acústica fraca')
+ xx,yy=zip(*reversed(trace))
+ boundaries=np.rint(np.interp(np.cumsum(list(map(len,parts)))[:-1],xx,yy)).astype(int)
+ marks=[int(times[0])]
+ for k in boundaries:
+  # Snap only to nearby breaths; never carry a global offset forward.
+  nearby=range(max(1,k-4),min(n,k+5))
+  breakpoints=[v for v in nearby if times[v]-times[v-1]>=4]
+  if breakpoints:k=min(breakpoints,key=lambda v:abs(v-k))
+  marks.append(int(times[k]))
+ marks.append(int(times[-1])+1)
+ result=[]
+ for i,(_,_,text) in enumerate(rows):
+  start,end=marks[i:i+2]
+  if end-start<8:raise ValueError('Frases muito próximas')
+  last=int(times[np.searchsorted(times,end)-1])
+  if end-last>13:end=last+6
+  result.append([start/50,min(end/50,len(raw)/16000),text])
+ return result
+
 def caption_job(p,seconds):
  global result
  try:
   raw=ai_ff(['-i',audio,'-vn','-t',f'{min(seconds,60):.3f}','-ac','1','-ar','8000','-f','s16le','pipe:1'],'leitura da voz')
   cues=make_cues(raw,p['script'],p.get('fontSize',58))
+  state.update(progress=35,msg='Alinhando frases à voz definitiva…')
+  try:
+   if len(cues)>1:cues=align524(raw,cues,guides524(cues))
+   note='Frases alinhadas ao áudio local. Confira no monitor.'
+  except (OSError,ValueError,KeyError,sp.SubprocessError) as exc:
+   note=(str(exc) if isinstance(exc,ValueError) else 'Referência local indisponível')+' · tempos estimados pelas pausas.'
   engine.check()
   with lock:
-   p.update(cueKey=cap_key(p),cues=cues,showCaps=True)
+   p.update(captionNote=note,cueKey=cap_key(p),cues=cues,showCaps=True)
    mix=ai_panel()['mix']
    result=Path(mix) if mix and Path(mix).is_file() else None
    saveproject()
-   state.update(msg='Legendas por frases prontas. Confira os tempos estimados no monitor ou em tela cheia.',progress=100)
+   state.update(msg=note,progress=100)
  except engine.Cancelled:state.update(msg='Legendas canceladas.')
  except Exception as exc:state.update(msg=str(exc))
  finally:state.update(busy=False)
+
+@functools.lru_cache(maxsize=256)
+def fit524(text,size):
+ words=text.split();widths=list(map(textwidth,words))
+ for font in range(int(size),0,-1):
+  split=layout(words,widths,760/font)
+  if split is not None:
+   return font,(' '.join(words[:split])+'\n'+' '.join(words[split:]) if split else ' '.join(words))
+ return 1,text
 
 def caption_sheet(p):
  if not p.get('showCaps'):return None
@@ -1150,7 +1283,7 @@ def caption_sheet(p):
  def fmt(sec):
   n=round(float(sec)*100)
   return f'0:{n//6000:02}:{n//100%60:02}.{n%100:02}'
- size=int(p.get('fontSize',58));margin=180 if p.get('capPos')=='top' else 350
+ size=int(p.get('fontSize',58));margin=205 if p.get('capPos')=='top' else 385
  color='&H0000E8FF' if p.get('capColor')=='yellow' else '&H00FFFFFF'
  align=8 if p.get('capPos')=='top' else 2
  body=f"""[Script Info]
@@ -1158,24 +1291,25 @@ ScriptType: v4.00+
 PlayResX: 1080
 PlayResY: 1920
 ScaledBorderAndShadow: yes
-WrapStyle: 0
+WrapStyle: 2
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Voz,Arial,{size},{color},&H00FFFFFF,&H00101010,&H70000000,-1,0,0,0,100,100,0,0,1,4,1,{align},88,88,{margin},1
+Style: Voz,Arial,{size},{color},&H00FFFFFF,&H00101010,&H70000000,-1,0,0,0,100,100,0,0,1,4,1,{align},145,145,{margin},1
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
- for a,b,t in p['cues']:
-  clean=' '.join(t.split()).translate(str.maketrans({'{':'(', '}':')',chr(92):'／'}))
-  words=clean.split()
-  split=layout(words,list(map(textwidth,words)),850/size)
-  if split:clean=' '.join(words[:split])+r'\N'+' '.join(words[split:])
+ fitted=[fit524(row[2],size) for row in p['cues']]
+ common=min((font for font,_ in fitted),default=size)
+ for (a,b,t),(_,lines) in zip(p['cues'],fitted):
+  clean=lines.translate(str.maketrans({'{':'(', '}':')',chr(92):'／'}))
+  clean=r'{\fs'+str(common)+'}'+clean.replace('\n',r'\N')
   body+=f'Dialogue: 0,{fmt(a)},{fmt(b)},Voz,,0,0,0,,{clean}\n'
  return body
 
 def studio_state():
  p=projects[current]
- return dict(post=p.get('post',{}),show=p.get('showCaps',False),size=p.get('fontSize',58),color=p.get('capColor','white'),position=p.get('capPos','bottom'),cues=p.get('cues',[]),valid=bool(p.get('cues') and p.get('cueKey')==cap_key(p)),burned=bool(result and str(result)==p.get('burnedPath')))
+ size=p.get('fontSize',58)
+ return dict(formatted=[fit524(row[2],size) for row in p.get('cues',[])],captionNote=p.get('captionNote',''),post=p.get('post',{}),show=p.get('showCaps',False),size=p.get('fontSize',58),color=p.get('capColor','white'),position=p.get('capPos','bottom'),cues=p.get('cues',[]),valid=bool(p.get('cues') and p.get('cueKey')==cap_key(p)),burned=bool(result and str(result)==p.get('burnedPath')))
 
 def save_studio(d):
  if d.get('pid')!=current:raise ValueError('Abra o projeto novamente.')

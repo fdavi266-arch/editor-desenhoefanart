@@ -20,3 +20,28 @@ def test_captions():
  except ValueError:pass
  else:raise AssertionError
 if __name__=='__main__':test_captions()
+
+def test_alignment_and_fit():
+ text='E o motivo é melhor do que você imagina.'
+ assert e.fit524(text,58)[1]=='E o motivo é melhor\ndo que você imagina.'
+ for size in (42,58,76):
+  for sample in (text,'Mestre Kame','Quando chegou a hora de entrar no torneio de artes marciais'):
+   font,lines=e.fit524(sample,size)
+   assert 0<font<=size and len(lines.splitlines())<=2
+   assert ' '.join(lines.splitlines())==sample
+   for line in lines.splitlines():
+    assert font*(sum(map(e.textwidth,line.split()))+.3*line.count(' '))<=760.01
+ rng=np.random.default_rng(1)
+ guides=[];audio=[];expected=[];rows=[]
+ for i,speed in enumerate([1.25,.85,1.12,.9,1.05]):
+  wave=np.concatenate([np.sin(np.arange(800)*hz*np.pi/4000) for hz in rng.integers(130,3200,16)])
+  guides.append((wave*6000).astype('<i2').tobytes())
+  expected.append(sum(map(len,audio))/16000)
+  altered=np.interp(np.arange(0,len(wave),speed),np.arange(len(wave)),wave)
+  audio.append((altered*5000).astype('<i2').tobytes()+bytes(4000))
+  rows.append([0,0,str(i)])
+ cues=e.align524(b''.join(audio),rows,guides)
+ for i,(a,b,t) in enumerate(cues):
+  assert abs(a-expected[i])<.15 and t==str(i) and a<b
+  if i:assert a>=cues[i-1][1]
+if __name__=='__main__':test_alignment_and_fit()
