@@ -206,8 +206,9 @@ footer{margin:14px 0}
 .cueLine{display:grid;grid-template-columns:34px 80px 80px 1fr;gap:6px;align-items:center}
 .cueLine button,.cueLine input{min-width:0;padding:7px}
 #capSample{margin:12px 0;border-radius:8px;background:#303030;text-align:center;padding:15px}
-#capSample,#liveCap{font-weight:700;line-height:1.12;font-family:Arial,sans-serif;text-shadow:0 1px 3px black;-webkit-text-stroke:.04em black;paint-order:stroke fill}
-#liveCap{position:absolute;z-index:2;pointer-events:none;left:9%;width:82%;text-align:center;overflow-wrap:anywhere}
+#capSample{font-weight:700;line-height:1.12;font-family:Arial,sans-serif;text-shadow:0 1px 3px black;-webkit-text-stroke:.04em black;paint-order:stroke fill}
+#inlineFilm::cue,#film::cue{background:transparent;color:var(--color523,white);font:bold var(--size523,18px) Arial,sans-serif;text-shadow:-1px -1px 2px black,1px 1px 2px black,0 0 4px black}
+
 #frames516{position:relative;cursor:crosshair;touch-action:none;overflow:hidden;border-radius:8px;background:#111;margin-top:10px}
 #frames516 img{display:block;width:100%;pointer-events:none}
 #selection516,#cursor516{position:absolute;inset:0 auto 0 0;pointer-events:none}
@@ -259,7 +260,7 @@ footer{margin:14px 0}
 <p>Suas preferências ficam neste computador. Apenas o editor é atualizado.</p>
 <div class="row"><button class="primary" id="check" onclick="send('check')">Verificar agora</button>
 <button id="undo" onclick="if(confirm('Restaurar a versão anterior e pausar a busca automática?'))send('undo')">Voltar à versão anterior</button></div>
-<details><summary>Histórico de versões</summary><p>0.5.22 · Diagnóstico de desempenho, ajuste pela memória livre e teste de Quick Sync e D3D11VA.</p><p>0.5.21 · Cortes automáticos de gestos passageiros.</p><p>0.5.20 · Narração simplificada com estimativa de duração, reprodução de voz e ajustes na engrenagem.</p><p>0.5.15 · Central com Drive e PC e narração clássica simplificada.</p><p>0.5.14 · Temporários e desempenho.</p><p>0.5.13 · Várias contas do Google Drive.</p><p>0.5.3 · Mais tempo para a voz, indicação da etapa e retomada da sincronização.</p><p>0.5.2 · Nova área de edição e reprodução independente de cada amostra de voz.</p><p>0.5.1 · Compatibilidade com chaves do Gemini e confirmação de salvamento.</p><p>0.5.0 · Narração opcional com Gemini a partir da prévia editada.</p><p>0.4.8 · Temas em preto, branco e cinza e guia de enquadramento com contorno duplo.</p><p>0.4.7 · Dragão transparente com ícones ajustados ao tamanho e cabeçalho de 48 px.</p><p>0.4.6 · Atalho na Área de Trabalho sem terminal e novo enquadramento do dragão.</p><p>0.4.4 · Dragão transparente como ícone padrão.</p><p>0.4.3 · Projetos locais e ícone personalizado.</p><p><b>0.3.1</b> · Enquadramento manual, miniaturas, informações, estimativas, player, tema escuro, janela e cópias verificadas.</p><p>0.3.0 · Atualizações assinadas e restauração.<br>0.2 · Ritmo uniforme sem pausas.<br>0.1 · Primeira montagem vertical.</p></details><details><summary>Instalar pacote local</summary>
+<details><summary>Histórico de versões</summary><p>0.5.23 · Legendas por frases e visualização em tela cheia.</p><p>0.5.22 · Diagnóstico de desempenho, ajuste pela memória livre e teste de Quick Sync e D3D11VA.</p><p>0.5.21 · Cortes automáticos de gestos passageiros.</p><p>0.5.20 · Narração simplificada com estimativa de duração, reprodução de voz e ajustes na engrenagem.</p><p>0.5.15 · Central com Drive e PC e narração clássica simplificada.</p><p>0.5.14 · Temporários e desempenho.</p><p>0.5.13 · Várias contas do Google Drive.</p><p>0.5.3 · Mais tempo para a voz, indicação da etapa e retomada da sincronização.</p><p>0.5.2 · Nova área de edição e reprodução independente de cada amostra de voz.</p><p>0.5.1 · Compatibilidade com chaves do Gemini e confirmação de salvamento.</p><p>0.5.0 · Narração opcional com Gemini a partir da prévia editada.</p><p>0.4.8 · Temas em preto, branco e cinza e guia de enquadramento com contorno duplo.</p><p>0.4.7 · Dragão transparente com ícones ajustados ao tamanho e cabeçalho de 48 px.</p><p>0.4.6 · Atalho na Área de Trabalho sem terminal e novo enquadramento do dragão.</p><p>0.4.4 · Dragão transparente como ícone padrão.</p><p>0.4.3 · Projetos locais e ícone personalizado.</p><p><b>0.3.1</b> · Enquadramento manual, miniaturas, informações, estimativas, player, tema escuro, janela e cópias verificadas.</p><p>0.3.0 · Atualizações assinadas e restauração.<br>0.2 · Ritmo uniforme sem pausas.<br>0.1 · Primeira montagem vertical.</p></details><details><summary>Instalar pacote local</summary>
 <small>Use apenas atualizações de uma fonte confiável. Cole o código enviado com o pacote e selecione o ZIP pequeno, sem extrair.</small>
 <label>SHA-256 da atualização<input autocomplete="off" id="sha" maxlength="64" placeholder="64 caracteres"></label>
 <button id="zip" onclick="send('zip',{sha:el('sha').value.trim()})">Selecionar ZIP e instalar</button></details>
@@ -323,7 +324,7 @@ footer{margin:14px 0}
 <p>Mantenha os originais até testar a recuperação e ter uma segunda cópia. A conferência registra o último envio. Para usar temporários, gere a prévia ou exporte diretamente. Recuperar ausentes grava cópias permanentes no PC.</p>
 </dialog>
 <article id="desk"><section id="player"><div class="top"><h2>Monitor</h2><button hidden id="bigScreen" title="Ampliar vídeo">Ampliar</button></div>
-<div id="monitor"><div id="liveCap"></div><img alt="" id="still" hidden><video id="inlineFilm" controls playsinline preload="metadata" hidden></video><div id="noPreview"><span>Confira a montagem</span><button onclick="run('preview')" class="primary">Gerar prévia</button></div></div>
+<div id="monitor"><img alt="" id="still" hidden><video id="inlineFilm" controls playsinline preload="metadata" hidden></video><div id="noPreview"><span>Confira a montagem</span><button onclick="run('preview')" class="primary">Gerar prévia</button></div></div>
 <small id="elapsed" hidden></small></section><section><div class="top"><h2><span class="step">1</span>Gravações</h2><button class="primary" onclick="send('add')">+ Adicionar vídeos</button></div>
 <div id="list"></div><small id="estimate"></small><p>Use as setas para ordenar as gravações. Deixe o desenho pronto por último.</p>
 <div class="row"><button onclick="send('audio')">Importar áudio</button><button id="mute" onclick="send('mute')">Retirar áudio</button></div><small id="sound"></small>
@@ -371,7 +372,7 @@ footer{margin:14px 0}
 </section>
 <section id="finishTools">
 <details id="subPanel"><summary><span class="step">4</span> Legendas da narração</summary>
-<p>Use o roteiro correspondente à voz. Revise os tempos estimados pela fala antes de exportar.</p>
+<p>A sincronização usa as frases do roteiro e as pausas da voz. Confira no monitor ou em tela cheia.</p>
 <div class="row"><button onclick="send('captions')">Sincronizar legendas</button><label><input type="checkbox" id="capOn"> Incluir no MP4 final</label></div>
 <div class="fields"><label>Cor<select id="capColor"><option value="white">Branco</option><option value="yellow">Amarelo</option></select></label><label>Posição<select id="capPos"><option value="bottom">Abaixo</option><option value="top">Acima</option></select></label></div>
 <label>Tamanho<input id="capSize" type="range" min="42" max="76" value="58"></label>
@@ -491,7 +492,7 @@ function gallery(d){
 let stripSig='',movieURL='',dragClip=null,marks=[]
 const screenPlayer=el('inlineFilm')
 function paintTime(){
- const t=screenPlayer.currentTime;showCaption();el('cursor516').style.left=(100*t/(screenPlayer.duration||1))+'%'
+ const t=screenPlayer.currentTime;el('cursor516').style.left=(100*t/(screenPlayer.duration||1))+'%'
  el('elapsed').textContent=clock(t)+' / '+clock(screenPlayer.duration||0)
  let i=marks.findIndex(m=>t<m.end)
  if(i<0&&marks.length)i=marks.length-1
@@ -847,17 +848,45 @@ function studioPanel(d,op){
  el('capOn').disabled=!a.cues.length||d.busy
  showCaption()
 }
-function showCaption(){
- const t=screenPlayer.currentTime,box=el('liveCap'),sample=el('capSample')
- const color=el('capColor').value==='yellow'?'#ffe800':'white',scale=+el('capSize').value/1080
- sample.style.color=box.style.color=color;sample.style.fontSize=scale*410+'px'
- const w=Math.min(screenPlayer.clientWidth,screenPlayer.clientHeight*9/16)
- box.style.fontSize=w*scale+'px'
- const edge=(screenPlayer.clientHeight-w*16/9)/2,top=el('capPos').value==='top'
- box.style.top=top?edge+w*180/1080+'px':'auto';box.style.bottom=top?'auto':edge+w*350/1080+'px'
- const row=capValid&&!burned&&el('capOn').checked&&Array.from(el('cueRows').children).find(r=>t>=+r.children[1].value&&t<+r.children[2].value)
- box.textContent=row?row.children[3].value:''
+const tracks523=new WeakMap()
+function captions523(video,rows,top,scale,color){
+ const enabled=capValid&&!burned&&el('capOn').checked&&rows.length>0
+ let item=tracks523.get(video)
+ if(!enabled&&!item)return
+ if(!item){
+  item={track:video.addTextTrack('captions','Narração','pt-BR')}
+  tracks523.set(video,item)
+ }
+ const track=item.track
+ const width=Math.min(video.clientWidth,video.clientHeight*9/16)
+ video.style.setProperty('--size523',Math.max(1,width*scale)+'px')
+ video.style.setProperty('--color523',color)
+ if(!enabled){track.mode='disabled';item.key='';return}
+ const key=JSON.stringify([rows,top])
+ if(item.key===key&&track.cues?.length)return
+ track.mode='hidden'
+ for(const old of Array.from(track.cues||[]))track.removeCue(old)
+ for(const [a,b,text] of rows){
+  if(!Number.isFinite(a)||!Number.isFinite(b)||a<0||b<=a||!text.trim())continue
+  const cue=new VTTCue(a,b,text.replaceAll('&','&amp;').replaceAll('<','&lt;'))
+  cue.size=82;cue.align='center';cue.snapToLines=false
+  cue.line=top?10:81;cue.lineAlign=top?'start':'end'
+  track.addCue(cue)
+ }
+ track.mode='showing';item.key=key
 }
+function showCaption(){
+ const sample=el('capSample'),color=el('capColor').value==='yellow'?'#ffe800':'white'
+ const scale=+el('capSize').value/1080,top=el('capPos').value==='top'
+ sample.style.color=color;sample.style.fontSize=scale*410+'px'
+ const rows=studioData().cues
+ for(const video of [screenPlayer,el('film')])captions523(video,rows,top,scale,color)
+}
+for(const video of [screenPlayer,el('film')]){
+ video.addEventListener('loadedmetadata',showCaption)
+ new ResizeObserver(showCaption).observe(video)
+}
+document.addEventListener('fullscreenchange',showCaption)
 el('finishTools').addEventListener('input',()=>{showCaption();saveSoon()})
 window.addEventListener('resize',showCaption)
 function generatePost(){

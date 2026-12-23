@@ -1041,52 +1041,105 @@ def start_trim(op,d):
 def cap_key(p):
  return hashlib.sha256(up.encode([edit_signature(),str(audio),stamp(audio) if audio else None,p.get('script','')])).hexdigest()
 
-def make_cues(raw,text):
+# Caption boundaries follow the spoken rhythm, not a fixed word count.
+LINKS=set('o a os as um uma uns umas de do da dos das ao aos à às que no na nos nas em por pra pro para com sem seu sua seus suas meu minha e mas se não tô'.split())
+def boundary(words,i):
+ if i==len(words):return 0
+ left=words[i-1].lower();right=words[i].lower()
+ if left.endswith(('.', '!', '?','…')):return -2.8
+ if left.endswith((',',':',';')):return -1.4
+ if left in LINKS:return 4
+ if left=='mestre' or (words[i-1][:1].isupper() and words[i][:1].isupper()):return 3
+ if right in ('que','mas','porque','quando','pra','para','e','só','enquanto'):return -.7
+ return 0
+
+def textwidth(word):
+ return sum(.31 if c in "ilIjt.,:;!'" else .91 if c in 'mwMW' else .74 if c.isupper() else .59 for c in word)
+
+def layout(words,widths,limit):
+ total=sum(widths)+.3*(len(words)-1)
+ if total<=limit:return 0
+ left=0;best=1000;split=None
+ for k,x in enumerate(widths[:-1],1):
+  left+=x+(.3 if k>1 else 0)
+  right=total-left-.3
+  if max(left,right)>limit:continue
+  cost=abs(left-right)*.35+boundary(words,k)
+  if cost<best:best=cost;split=k
+ return split
+
+def make_cues(raw,text,size=58):
  np=engine.np
  signal=np.frombuffer(raw[:len(raw)//160*160],'<i2').astype('float32')
  if signal.size<800:raise ValueError('Áudio curto demais.')
  energy=np.sqrt((signal.reshape(-1,80)**2).mean(axis=1))
- spoken=np.flatnonzero(energy>max(18,float(np.percentile(energy,95))*.085))
- if len(spoken)<30:raise ValueError('Não detectei fala. Confira o áudio.')
- groups=[];words=[]
- for word in text.split():
-  if words and (len(' '.join(words+[word]))>30 or len(words)>=5):
-   groups.append(' '.join(words));words=[]
-  words.append(word)
-  if word.endswith(('.','!','?',':',';')):groups.append(' '.join(words));words=[]
- if words:groups.append(' '.join(words))
- if not groups or len(groups)>160 or len(groups)*14>len(spoken):raise ValueError('Confira se o roteiro corresponde à fala.')
- weights=[sum(max(2,len(w.strip('.,!?'))) for w in g.split()) for g in groups]
- marks=[int(spoken[0])];acc=0
- boundaries=np.flatnonzero(np.diff(spoken)>=12)+1
- for i,v in enumerate(weights[:-1]):
-  acc+=v
-  target=round(acc*len(spoken)/sum(weights))
-  near=min(boundaries,key=lambda j:abs(j-target),default=target)
-  if abs(near-target)<=min(24,len(spoken)/len(groups)*.3):target=int(near)
-  at=int(spoken[min(target,len(spoken)-1)])
-  marks.append(max(marks[-1]+10,min(at,int(spoken[-1])+1-10*(len(groups)-1-i))))
- marks.append(min(len(energy),int(spoken[-1])+13))
- cues=[]
- for i,g in enumerate(groups):
-  a,b=marks[i:i+2]
-  j=int(np.searchsorted(spoken,b))-1
-  if j>=0 and spoken[j]>=a:b=min(b,int(spoken[j])+25)
-  cues.append([a/100,b/100,g])
- return cues
+ active=energy>max(18,float(np.percentile(energy,95))*.055)
+ spoken=np.flatnonzero(np.convolve(active.astype(int),[1,1,1],'same')>=2)
+ if len(spoken)<20:raise ValueError('Não detectei fala. Confira o áudio.')
+ words=text.split();n=len(words)
+ if not n or n>600:raise ValueError('Confira o roteiro e a duração da voz.')
+ widths=list(map(textwidth,words));limit=850/size
+ weights=[.45+max(1,len(re.findall('[aeiouáéíóúâêôãõü]+',w.lower())))+.055*len(w) for w in words]
+ # Compress pauses out of the speech clock. Retain short unvoiced sounds.
+ gaps=np.diff(spoken)
+ edges=np.flatnonzero(gaps>=10)
+ clock=np.r_[0,np.cumsum(np.where(gaps>=10,1,gaps))]
+ expected=np.r_[0,np.cumsum(weights)]*clock[-1]/sum(weights)
+ cuts=clock[edges]
+ # Jointly choose phrase boundaries and matching breaths. A punctuation
+ # break may move farther than an ordinary split, but never reverse time.
+ states=[{} for _ in range(n+1)]
+ states[0][0]=(0,None)
+ for j in range(1,n+1):
+  if j%20==0:engine.check()
+  score=boundary(words,j)
+  end=len(spoken)
+  options={end:0}
+  if j<n:
+   target=expected[j];radius=85 if score<-1 else 43
+   options={int(np.searchsorted(clock,target)):0}
+   for h in range(int(np.searchsorted(cuts,target-radius)),int(np.searchsorted(cuts,target+radius))):
+    edge=edges[h]
+    options[int(edge+1)]=((cuts[h]-target)/radius)**2*3-min(3.8,gaps[edge]/9)
+  for i in range(j-1,-1,-1):
+   if sum(widths[i:j])+.3*(j-i-1)>2*limit+.3 and j-i>1:break
+   if not states[i] or (j-i>1 and layout(words[i:j],widths[i:j],limit) is None):continue
+   if i<j-1 and boundary(words,i+1)<-2:break
+   for k,offset in options.items():
+    if k<1 or (j<n and k>=end):continue
+    for prev,(cost,_) in states[i].items():
+     if prev>=k:continue
+     dur=spoken[k-1]-spoken[prev]+1
+     if dur<12 and n>1:continue
+     deviation=(clock[k-1]-clock[prev])-(expected[j]-expected[i])
+     value=cost+1.8+score+offset+((dur-195)/150)**2+(deviation/58)**2
+     if dur<85:value+=(85-dur)/14
+     if j-i==1 and n>1:value+=3
+     if value<states[j].get(k,(float('inf'),))[0]:states[j][k]=(value,(i,prev))
+ if end not in states[n]:raise ValueError('Confira se o roteiro corresponde ao áudio.')
+ cues=[];j=n;k=end
+ while j:
+  i,prev=states[j][k][1]
+  start=max(0,int(spoken[prev])-3)
+  stop=min(len(energy),int(spoken[k-1])+15,cues[-1][0] if cues else len(energy))
+  if cues and cues[-1][0]-stop<18:stop=cues[-1][0]
+  cues.append([start,stop,' '.join(words[i:j])])
+  j,k=i,prev
+ if len(cues)>160:raise ValueError('Roteiro longo demais.')
+ return [[a/100,b/100,t] for a,b,t in reversed(cues)]
 
 def caption_job(p,seconds):
  global result
  try:
   raw=ai_ff(['-i',audio,'-vn','-t',f'{min(seconds,60):.3f}','-ac','1','-ar','8000','-f','s16le','pipe:1'],'leitura da voz')
-  cues=make_cues(raw,p['script'])
+  cues=make_cues(raw,p['script'],p.get('fontSize',58))
   engine.check()
   with lock:
    p.update(cueKey=cap_key(p),cues=cues,showCaps=True)
    mix=ai_panel()['mix']
    result=Path(mix) if mix and Path(mix).is_file() else None
    saveproject()
-   state.update(msg='Legendas estimadas pela fala. Revise os tempos antes de exportar.',progress=100)
+   state.update(msg='Legendas por frases prontas. Confira os tempos estimados no monitor ou em tela cheia.',progress=100)
  except engine.Cancelled:state.update(msg='Legendas canceladas.')
  except Exception as exc:state.update(msg=str(exc))
  finally:state.update(busy=False)
@@ -1114,6 +1167,9 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
  for a,b,t in p['cues']:
   clean=' '.join(t.split()).translate(str.maketrans({'{':'(', '}':')',chr(92):'／'}))
+  words=clean.split()
+  split=layout(words,list(map(textwidth,words)),850/size)
+  if split:clean=' '.join(words[:split])+r'\N'+' '.join(words[split:])
   body+=f'Dialogue: 0,{fmt(a)},{fmt(b)},Voz,,0,0,0,,{clean}\n'
  return body
 
