@@ -1921,23 +1921,76 @@ $f.Dispose()
   p.wait();p.stdout.close()
 
 def encoder528():
- # Probe the exact encoder with synthetic input before capturing any pixels.
- q=['-c:v','h264_qsv','-b:v','6M','-maxrate','10M','-bufsize','12M','-pix_fmt','nv12']
- try:
-  r=sp.run([engine.FF,'-v','error','-nostdin','-f','lavfi','-i','color=size=1280x720:rate=30','-frames:v','5',*q,'-f','null','-'],stdout=sp.DEVNULL,stderr=sp.DEVNULL,timeout=8,creationflags=getattr(sp,'CREATE_NO_WINDOW',0))
-  if r.returncode==0:return q
- except (OSError,sp.TimeoutExpired):pass
- return cpu528()
+ return ['-c:v','h264_qsv','-b:v','6M','-maxrate','10M','-bufsize','12M','-pix_fmt','nv12','-bf','0','-async_depth','2']
 
 def cpu528():
  return ['-c:v','libx264','-preset','ultrafast','-threads','2','-crf','17','-pix_fmt','yuv420p']
 
-def capture_args528(rect,codec,dest,mic=None):
+def capture_args528(rect,codec,dest,mic=None,backend='GDI'):
  x,y,w,h=rect
- args=[engine.FF,'-hide_banner','-loglevel','error','-n','-f','gdigrab','-draw_mouse','0','-framerate','30','-offset_x',str(x),'-offset_y',str(y),'-video_size',f'{w}x{h}','-i','desktop']
- if mic:args+=['-f','dshow','-i','audio='+mic,'-map','0:v','-map','1:a','-c:a','aac','-b:a','96k','-ac','1']
+ args=[engine.FF,'-hide_banner','-loglevel','error','-n','-thread_queue_size','4']
+ if backend=='DXGI':
+  args+=['-f','lavfi','-i',f'ddagrab=output_idx=0:draw_mouse=0:framerate=30:offset_x={x}:offset_y={y}:video_size={w}x{h},hwdownload,format=bgra']
+ else:
+  args+=['-f','gdigrab','-draw_mouse','0','-framerate','30','-offset_x',str(x),'-offset_y',str(y),'-video_size',f'{w}x{h}','-i','desktop']
+ # Explicit bounded queues on each input. Keep both streams on one mux clock.
+ if mic:args+=['-thread_queue_size','64','-f','dshow','-i','audio='+mic,'-map','0:v','-map','1:a','-c:a','aac','-b:a','96k','-ac','1']
  else:args+=['-an']
- return args+['-filter_threads','1','-vf',"scale=w='min(1920,iw)':h='min(1080,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1",*codec,'-g','60','-movflags','+frag_keyframe+empty_moov+default_base_moof','-flush_packets','1',str(dest)]
+ args+=['-filter_threads','1','-vf',"scale=w='min(1920,iw)':h='min(1080,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1",*codec,'-fps_mode:v','vfr','-g','60']
+ if dest is None:return args+['-t','2.5','-f','null','-']
+ return args+['-movflags','+frag_keyframe+empty_moov+default_base_moof','-flush_packets','1',str(dest)]
+
+def stop529():
+ return screen528.is_set() or (os.name=='nt' and all(ctypes.windll.user32.GetAsyncKeyState(k)&0x8000 for k in (17,16,120)))
+
+def tag529(backend,codec):
+ return backend+(' · Intel' if 'h264_qsv' in codec else ' · CPU')
+
+def fps529(frames,seconds):
+ return frames/max(.001,seconds)
+
+def progress529(args):
+ args=args[:1]+['-stats_period','0.5','-progress','pipe:1','-nostats']+args[1:]
+ p=sp.Popen(args,stdin=sp.PIPE,stdout=sp.PIPE,stderr=sp.DEVNULL,creationflags=getattr(sp,'CREATE_NO_WINDOW',0))
+ info={'frames':0}
+ def read():
+  with p.stdout:
+   for raw in p.stdout:
+    key,_,v=raw.partition(b'=')
+    if key==b'frame' and v.strip().isdigit():info['frames']=int(v)
+ reader=threading.Thread(target=read,daemon=True);reader.start()
+ return p,info,reader
+
+def probe529(rect,codec,mic,backend):
+ # Test actual selected pixels, audio and encoder without saving any probe.
+ p,info,reader=progress529(capture_args528(rect,codec,None,mic,backend))
+ start=time.monotonic()
+ try:
+  while p.poll() is None:
+   if stop529() or time.monotonic()-start>6:return 0
+   time.sleep(.08)
+ finally:
+  code=finish528(p);reader.join(1)
+ if code:return 0
+ return min(30,fps529(info['frames'],max(2.5,time.monotonic()-start-.65)))
+
+def choose529(rect,mic,backends,codecs):
+ choices=[]
+ for backend in backends:
+  for codec in codecs:
+   if stop529():return []
+   state.update(msg='Medindo FPS sem salvar · '+tag529(backend,codec))
+   rate=probe529(rect,codec,mic,backend)
+   if rate>=24:choices.append((backend,codec,rate))
+  if choices:break
+ # Reserve CPU for the pen when throughput is close.
+ choices.sort(key=lambda v:v[2]+(1.5 if 'h264_qsv' in v[1] else 0),reverse=True)
+ return choices
+
+def tone529(hz):
+ if os.name=='nt':
+  try:ctypes.windll.kernel32.Beep(hz,180)
+  except OSError:pass
 
 def mic528():
  r=sp.run([engine.FF,'-hide_banner','-list_devices','true','-f','dshow','-i','dummy'],capture_output=True,timeout=8,creationflags=sp.CREATE_NO_WINDOW)
@@ -1958,13 +2011,13 @@ def finish528(p):
  p.stdin.close()
  return p.returncode
 
-def run528(rect,codec,dest,mic):
- p=sp.Popen(capture_args528(rect,codec,dest,mic),stdin=sp.PIPE,stdout=sp.DEVNULL,stderr=sp.DEVNULL,creationflags=getattr(sp,'CREATE_NO_WINDOW',0))
+def run528(rect,codec,dest,mic,backend='GDI'):
+ p,info,reader=progress529(capture_args528(rect,codec,dest,mic,backend))
  started=time.monotonic();last=started;reason='';size=0;tick=-1
+ history=[];warned=False;mode=tag529(backend,codec)
  try:
   while p.poll()==None:
-   if screen528.wait(.1):break
-   if os.name=='nt' and all(ctypes.windll.user32.GetAsyncKeyState(k)&0x8000 for k in (17,16,120)):break
+   if screen528.wait(.1) or stop529():break
    now=time.monotonic();elapsed=int(now-started)
    if elapsed==tick:continue
    tick=elapsed
@@ -1973,16 +2026,22 @@ def run528(rect,codec,dest,mic):
    n=dest.stat().st_size if dest.exists() else 0
    if n>size:last=now;size=n
    if now-last>16:reason='Gravação sem progresso.';break
-   if n>1024 and not state.get('live528'):
-    state.update(live528=True)
-    if os.name=='nt':
-     try:ctypes.windll.kernel32.Beep(880,130)
-     except OSError:pass
-   mode='Intel' if 'h264_qsv' in codec else 'CPU'
-   state.update(msg=f'{"Gravando" if state.get("live528") else "Iniciando"} · {mode} · {elapsed//60:02}:{elapsed%60:02} · {n/1e6:.1f} MB · Ctrl + Shift + F9 para parar')
+   frames=info['frames']
+   if frames and not state.get('live528'):
+    state.update(live528=True);tone529(880)
+   history=(history+[(now,frames)])[-6:]
+   fps='medindo FPS'
+   if len(history)==6:
+    rate=fps529(frames-history[0][1],now-history[0][0])
+    fps=f'{rate:.1f} FPS'
+    if rate<24 and elapsed>=7:
+     fps+=' · Atenção, possível travamento'
+     if not warned:tone529(390);tone529(390);warned=True
+   state.update(msg=f'{"Gravando" if state.get("live528") else "Iniciando"} · {mode} · {fps} · {elapsed//60:02}:{elapsed%60:02} · {n/1e6:.1f} MB · Ctrl + Shift + F9 para parar')
   else:reason='Captura interrompida pelo gravador.'
  finally:
-  code=finish528(p)
+  code=finish528(p);reader.join(2)
+  state.update(frames529=info['frames'],source529=mode,warning529=warned)
  return reason or ('Encerramento inesperado.' if code else '')
 
 def record528(use_mic):
@@ -2000,21 +2059,34 @@ def record528(use_mic):
   rect=region528()
   if not rect or screen528.wait(.45):return
   if time.monotonic()-seen528>75 and os.name=='nt':raise ValueError('Abra o editor novamente para gravar.')
-  for enc in ([codec,cpu528()] if 'h264_qsv' in codec else [codec]):
+  # DXGI output 0 is unambiguous only with a single monitor.
+  backends=['GDI']
+  if os.name=='nt' and ctypes.windll.user32.GetSystemMetrics(80)==1:backends.insert(0,'DXGI')
+  choices=choose529(rect,mic,backends,[codec,cpu528()])
+  if stop529():return
+  if not choices:
+   tone529(390);tone529(390)
+   raise ValueError('Gravação não iniciada. Nenhum teste atingiu 24 FPS ou a captura falhou. Tente uma área menor ou teste sem microfone.')
+  for backend,enc,rate in choices:
    dest=root/('Tela_'+time.strftime('%Y%m%d_%H%M%S')+'_'+secrets.token_hex(3)+'.mp4')
    if screen528.is_set():return
-   reason=run528(rect,enc,dest,mic)
+   state.update(msg=f'Iniciando · {tag529(backend,enc)} · teste {rate:.1f} FPS',frames529=0,warning529=False)
+   reason=run528(rect,enc,dest,mic,backend)
    if state.get('live528') or screen528.is_set() or (dest.exists() and dest.stat().st_size>2048):break
   state.update(msg='Conferindo a gravação…')
   if not dest.exists() or not dest.stat().st_size:raise ValueError('Não foi possível gravar. Verifique a captura de tela e tente sem microfone.')
   inspect(dest)
   if meta.get(dest,{}).get('error'):raise ValueError('Captura curta ou inválida. Confira o arquivo em '+str(dest))
+  avg=fps529(state.get('frames529',0),meta[dest]['duration'])
+  summary=f"{state.get('source529','')} · média {avg:.1f} FPS"
+  if avg<24 or state.get('warning529'):reason+=' Queda de FPS detectada.'
+  projects[current]['capture529']=summary+(' · Confira possíveis travamentos.' if reason else '')
   with lock:
    files.append(dest);stamps[dest]=stamp(dest);revision+=1;result=None
    cleanup525.clear();state.pop('review525',None)
    if drive_auto() and not reason:queue_drive(dest)
    saveproject()
-  msg=(reason+' Confira o trecho salvo. ' if reason else 'Gravação adicionada. ')+str(dest)
+  msg=(reason+' Confira o trecho salvo. ' if reason else 'Gravação adicionada. ')+summary+' · '+str(dest)
  except ValueError as e:msg=str(e)
  except Exception:msg='Falha ao gravar ou salvar o projeto. Confira '+str(dest or capture_dir528())
  finally:
@@ -2224,7 +2296,7 @@ class Handler(BaseHTTPRequestHandler):
      if op in ('new','rename','deleteproject','finish','duplicate','locate','frame','prefs','add','remove','up','down','mute','audio','folder','run'):saveproject()
    except Exception as e:state.update(msg=str(e))
    pump()
-   res=dict(state,digital528=projects[current].get('digital528',False),studio=studio_state(),perf=dict(renderGPU=up.cfg.get('render517',False),fastTemp=up.cfg.get('fastTemp514',False),idle=up.cfg.get('idle514',False),gpu=up.cfg.get('gpu514',False),preparing=idleLabel),archive=archive_panel(),sync=dict(active=dict(activeJob),eco=engine.economical()),aiSeconds=int(time.monotonic()-state['aiStarted']) if state.get('aiStarted') else None,keyAccepted=keyAccepted,ai=ai_panel(),current=current,rev=revision,outputID=hashlib.sha256(str(result).encode()).hexdigest()[:20] if result else '',projects=[dict(**summary(p),id=i,cover=cover(p),name=p['name'],finished=p['finished'],count=len(p.get('clips',[]))) for i,p in projects.items()],savedIcon=icon.is_file(),icon=icon.stat().st_mtime_ns if custom_icon() else 0,dark=up.cfg.get("dark",False),window=up.cfg.get("window",False),meta=[dict(meta.get(f,{}),rect=cuts.get(f),bytes=(stamps.get(f) or [0])[0],driveStatus=drive_status(f),temporary=drive_ready(f) and not source(f),copies='Cópia no PC' if durable(f) else '',missing=not source(f)) for f in files],updates=up.status(),files=[f.name for f in files],audio=audio.name if audio else '',folder=str(target() if files else folder or 'Pasta do primeiro vídeo'),ready=bool(result))
+   res=dict(state,last529=projects[current].get('capture529',''),digital528=projects[current].get('digital528',False),studio=studio_state(),perf=dict(renderGPU=up.cfg.get('render517',False),fastTemp=up.cfg.get('fastTemp514',False),idle=up.cfg.get('idle514',False),gpu=up.cfg.get('gpu514',False),preparing=idleLabel),archive=archive_panel(),sync=dict(active=dict(activeJob),eco=engine.economical()),aiSeconds=int(time.monotonic()-state['aiStarted']) if state.get('aiStarted') else None,keyAccepted=keyAccepted,ai=ai_panel(),current=current,rev=revision,outputID=hashlib.sha256(str(result).encode()).hexdigest()[:20] if result else '',projects=[dict(**summary(p),id=i,cover=cover(p),name=p['name'],finished=p['finished'],count=len(p.get('clips',[]))) for i,p in projects.items()],savedIcon=icon.is_file(),icon=icon.stat().st_mtime_ns if custom_icon() else 0,dark=up.cfg.get("dark",False),window=up.cfg.get("window",False),meta=[dict(meta.get(f,{}),rect=cuts.get(f),bytes=(stamps.get(f) or [0])[0],driveStatus=drive_status(f),temporary=drive_ready(f) and not source(f),copies='Cópia no PC' if durable(f) else '',missing=not source(f)) for f in files],updates=up.status(),files=[f.name for f in files],audio=audio.name if audio else '',folder=str(target() if files else folder or 'Pasta do primeiro vídeo'),ready=bool(result))
    try:self.reply(json.dumps(res).encode(),'application/json')
    finally:
     if res.get('closing'):server.shutdown()
