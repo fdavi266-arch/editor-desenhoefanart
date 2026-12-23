@@ -1843,9 +1843,203 @@ def start_peek526(d):
  state.update(busy=True,taskLabel='Amostras',taskKind='video',progress=0,msg='Lendo a gravação…')
  threading.Thread(target=peek_job526,args=(f,local,fit,meta.get(f,{}).get('duration'),key),daemon=True).start()
 
+# Fixed physical desktop region. Coordinates are never accepted from the web UI.
+screen528=threading.Event()
+seen528=0
+def parse528(raw):
+ if not raw.strip():return None
+ if not re.fullmatch(r'\d{1,5},\d{1,5},\d{1,5},\d{1,5}',raw.strip()):raise ValueError('Área inválida.')
+ x,y,w,h=map(int,raw.strip().split(','))
+ if min(w,h)<128 or max(w,h)>8192:raise ValueError('Selecione uma área de pelo menos 128 × 128 pixels.')
+ return x,y,w-w%2,h-h%2
+
+def region528():
+ cmd=r"""
+$ErrorActionPreference='Stop'
+Add-Type -TypeDefinition 'using System.Runtime.InteropServices; public static class Screen528 { [DllImport("user32.dll")] public static extern bool SetProcessDPIAware(); [DllImport("user32.dll")] public static extern System.IntPtr SetThreadDpiAwarenessContext(System.IntPtr context); }'
+[void][Screen528]::SetProcessDPIAware()
+try { [void][Screen528]::SetThreadDpiAwarenessContext([IntPtr](-4)) } catch {}
+Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+$f=New-Object System.Windows.Forms.Form
+$f.FormBorderStyle='None'
+$f.StartPosition='Manual'
+$f.AutoScaleMode='None'
+$f.Bounds=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+$f.BackColor='Black'
+$f.Opacity=0.38
+$f.TopMost=$true
+$f.KeyPreview=$true
+$f.Cursor=[System.Windows.Forms.Cursors]::Cross
+$script:startPoint=$null
+$script:box=$null
+$script:area=''
+$f.Add_Shown({$f.Activate()})
+$f.Add_KeyDown({if($_.KeyCode -eq 'Escape'){$f.Close()}})
+$f.Add_MouseDown({
+ if($_.Button -ne 'Left'){$f.Close();return}
+ $script:startPoint=$_.Location
+ $f.Capture=$true
+})
+function UpdateBox($pt){
+ $a=$script:startPoint
+ $x=[Math]::Min($f.ClientSize.Width,[Math]::Max(0,$pt.X))
+ $y=[Math]::Min($f.ClientSize.Height,[Math]::Max(0,$pt.Y))
+ $script:box=[System.Drawing.Rectangle]::FromLTRB([Math]::Min($x,$a.X),[Math]::Min($y,$a.Y),[Math]::Max($x,$a.X),[Math]::Max($y,$a.Y))
+}
+$f.Add_MouseMove({if($script:startPoint){UpdateBox $_.Location; $f.Invalidate()}})
+$f.Add_Paint({
+ $g=$_.Graphics
+ $g.DrawString('Arraste para gravar a area visivel | Esc cancela',$f.Font,[Drawing.Brushes]::White,12,12)
+ if($script:box){
+  $g.DrawRectangle([Drawing.Pens]::White,$script:box)
+  $g.DrawString(('{0} x {1}' -f $script:box.Width,$script:box.Height),$f.Font,[Drawing.Brushes]::White,$script:box.X,$script:box.Y)
+ }
+})
+$f.Add_MouseUp({
+ if($script:startPoint){
+  UpdateBox $_.Location
+  $b=$script:box
+  $script:area='{0},{1},{2},{3}' -f $b.X,$b.Y,$b.Width,$b.Height
+  $f.Close()
+ }
+})
+[void]$f.ShowDialog()
+$f.Dispose()
+[Console]::WriteLine($script:area)
+"""
+ ps=Path(os.environ['SystemRoot'])/'System32/WindowsPowerShell/v1.0/powershell.exe'
+ enc=base64.b64encode(cmd.encode('utf-16le')).decode()
+ p=sp.Popen([str(ps),'-NoProfile','-STA','-NonInteractive','-EncodedCommand',enc],stdout=sp.PIPE,stderr=sp.DEVNULL,creationflags=sp.CREATE_NO_WINDOW)
+ try:
+  for _ in range(600):
+   if p.poll()!=None:break
+   if screen528.wait(.2):return None
+  if p.poll()!=0:raise ValueError('Seleção indisponível ou tempo esgotado. Tente novamente e arraste na tela principal.')
+  return parse528(p.stdout.read().decode('ascii'))
+ finally:
+  if p.poll()==None:p.kill()
+  p.wait();p.stdout.close()
+
+def encoder528():
+ # Probe the exact encoder with synthetic input before capturing any pixels.
+ q=['-c:v','h264_qsv','-b:v','6M','-maxrate','10M','-bufsize','12M','-pix_fmt','nv12']
+ try:
+  r=sp.run([engine.FF,'-v','error','-nostdin','-f','lavfi','-i','color=size=1280x720:rate=30','-frames:v','5',*q,'-f','null','-'],stdout=sp.DEVNULL,stderr=sp.DEVNULL,timeout=8,creationflags=getattr(sp,'CREATE_NO_WINDOW',0))
+  if r.returncode==0:return q
+ except (OSError,sp.TimeoutExpired):pass
+ return cpu528()
+
+def cpu528():
+ return ['-c:v','libx264','-preset','ultrafast','-threads','2','-crf','17','-pix_fmt','yuv420p']
+
+def capture_args528(rect,codec,dest,mic=None):
+ x,y,w,h=rect
+ args=[engine.FF,'-hide_banner','-loglevel','error','-n','-f','gdigrab','-draw_mouse','0','-framerate','30','-offset_x',str(x),'-offset_y',str(y),'-video_size',f'{w}x{h}','-i','desktop']
+ if mic:args+=['-f','dshow','-i','audio='+mic,'-map','0:v','-map','1:a','-c:a','aac','-b:a','96k','-ac','1']
+ else:args+=['-an']
+ return args+['-filter_threads','1','-vf',"scale=w='min(1920,iw)':h='min(1080,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1",*codec,'-g','60','-movflags','+frag_keyframe+empty_moov+default_base_moof','-flush_packets','1',str(dest)]
+
+def mic528():
+ r=sp.run([engine.FF,'-hide_banner','-list_devices','true','-f','dshow','-i','dummy'],capture_output=True,timeout=8,creationflags=sp.CREATE_NO_WINDOW)
+ names=re.findall(r'"([^"\r\n]+)"\s+\(audio\)',r.stderr.decode('utf8','replace'))
+ m=next((n for n in names if re.search('microf|microph|^mic\\b',n,re.I)),None)
+ if not m:raise ValueError('Microfone não identificado. Confira as permissões ou desmarque o microfone.')
+ return m
+
+def capture_dir528():
+ return Path.home()/'Videos'/'DesenhoFanart'/'Capturas'/current
+
+def finish528(p):
+ if p.poll()==None:
+  try:p.stdin.write(b'q\n');p.stdin.flush()
+  except OSError:pass
+  try:p.wait(timeout=12)
+  except sp.TimeoutExpired:p.kill();p.wait()
+ p.stdin.close()
+ return p.returncode
+
+def run528(rect,codec,dest,mic):
+ p=sp.Popen(capture_args528(rect,codec,dest,mic),stdin=sp.PIPE,stdout=sp.DEVNULL,stderr=sp.DEVNULL,creationflags=getattr(sp,'CREATE_NO_WINDOW',0))
+ started=time.monotonic();last=started;reason='';size=0;tick=-1
+ try:
+  while p.poll()==None:
+   if screen528.wait(.1):break
+   if os.name=='nt' and all(ctypes.windll.user32.GetAsyncKeyState(k)&0x8000 for k in (17,16,120)):break
+   now=time.monotonic();elapsed=int(now-started)
+   if elapsed==tick:continue
+   tick=elapsed
+   if now-max(seen528,started)>150:reason='Editor sem comunicação.';break
+   if shutil.disk_usage(dest.parent).free<1024**3:reason='Pouco espaço no PC.';break
+   n=dest.stat().st_size if dest.exists() else 0
+   if n>size:last=now;size=n
+   if now-last>16:reason='Gravação sem progresso.';break
+   if n>1024 and not state.get('live528'):
+    state.update(live528=True)
+    if os.name=='nt':
+     try:ctypes.windll.kernel32.Beep(880,130)
+     except OSError:pass
+   mode='Intel' if 'h264_qsv' in codec else 'CPU'
+   state.update(msg=f'{"Gravando" if state.get("live528") else "Iniciando"} · {mode} · {elapsed//60:02}:{elapsed%60:02} · {n/1e6:.1f} MB · Ctrl + Shift + F9 para parar')
+  else:reason='Captura interrompida pelo gravador.'
+ finally:
+  code=finish528(p)
+ return reason or ('Encerramento inesperado.' if code else '')
+
+def record528(use_mic):
+ global revision,result
+ msg='Seleção cancelada.';dest=None
+ try:
+  root=capture_dir528();root.mkdir(parents=True,exist_ok=True)
+  if shutil.disk_usage(root).free<2*1024**3:raise ValueError('Libere pelo menos 2 GB no disco para iniciar.')
+  mic=mic528() if use_mic else None
+  codec=encoder528()
+  for i in (5,4,3,2,1):
+   state.update(msg=f'Abra o FireAlpaca na tela principal. Seletor em {i} s…')
+   if screen528.wait(1):return
+  state.update(msg='Arraste sobre a área do desenho. Esc cancela.')
+  rect=region528()
+  if not rect or screen528.wait(.45):return
+  if time.monotonic()-seen528>75 and os.name=='nt':raise ValueError('Abra o editor novamente para gravar.')
+  for enc in ([codec,cpu528()] if 'h264_qsv' in codec else [codec]):
+   dest=root/('Tela_'+time.strftime('%Y%m%d_%H%M%S')+'_'+secrets.token_hex(3)+'.mp4')
+   if screen528.is_set():return
+   reason=run528(rect,enc,dest,mic)
+   if state.get('live528') or screen528.is_set() or (dest.exists() and dest.stat().st_size>2048):break
+  state.update(msg='Conferindo a gravação…')
+  if not dest.exists() or not dest.stat().st_size:raise ValueError('Não foi possível gravar. Verifique a captura de tela e tente sem microfone.')
+  inspect(dest)
+  if meta.get(dest,{}).get('error'):raise ValueError('Captura curta ou inválida. Confira o arquivo em '+str(dest))
+  with lock:
+   files.append(dest);stamps[dest]=stamp(dest);revision+=1;result=None
+   cleanup525.clear();state.pop('review525',None)
+   if drive_auto() and not reason:queue_drive(dest)
+   saveproject()
+  msg=(reason+' Confira o trecho salvo. ' if reason else 'Gravação adicionada. ')+str(dest)
+ except ValueError as e:msg=str(e)
+ except Exception:msg='Falha ao gravar ou salvar o projeto. Confira '+str(dest or capture_dir528())
+ finally:
+  with lock:state.update(busy=False,live528=False,record528=False,progress=0,msg=msg,taskKind='',taskLabel='')
+
+
 def act(op,d):
  global audio,folder,result,current,revision
- if op=='cancel':engine.stop.set();return
+ if op=='cancel':
+  if state.get('record528'):screen528.set();state.update(msg='Encerrando captura…')
+  else:engine.stop.set()
+  return
+ if op in ('digital528','record528','folder528'):
+  if state['busy']:return
+  if op=='digital528':
+   projects[current]['digital528']=bool(d.get('enabled'));saveproject();return
+  if os.name!='nt':raise ValueError('A captura exige Windows.')
+  if op=='folder528':
+   root=capture_dir528();root.mkdir(parents=True,exist_ok=True);os.startfile(str(root));return
+  if not projects[current].get('digital528'):raise ValueError('Ative o modo digital.')
+  if activeJob or up.working:raise ValueError('Aguarde a tarefa atual ou pause o Drive.')
+  if projects[current].get('finished'):raise ValueError('Reabra o projeto antes de gravar.')
+  screen528.clear()
+  state.update(busy=True,record528=True,live528=False,taskKind='video',taskLabel='Captura',progress=0,msg='Preparando a captura…')
+  threading.Thread(target=record528,args=(bool(d.get('mic')),),daemon=True).start();return
  if state['busy']:return
  if op=='peek526':start_peek526(d);return
  if op in ('review525','locate525','erase525'):cleanup_start525(op,d);return
@@ -2010,12 +2204,14 @@ class Handler(BaseHTTPRequestHandler):
   if self.path!='/'+token or self.headers.get('Host')!=host:return self.send_error(404)
   self.reply(editor_page(),'text/html; charset=utf-8')
  def do_POST(self):
+  global seen528
   if self.path!='/'+token or self.headers.get('Origin')!='http://'+host or self.headers.get('Host')!=host or self.headers.get('X-Editor')!='local':return self.send_error(403)
   with lock:
    keyAccepted=False
    try:
     d=json.loads(self.rfile.read(min(131072,int(self.headers['Content-Length']))))
     op=d['op']
+    seen528=time.monotonic()
     if op!='state':
      if not state['busy'] and d.get('settings'):
       prefs=preferences(d['settings'])
@@ -2028,7 +2224,7 @@ class Handler(BaseHTTPRequestHandler):
      if op in ('new','rename','deleteproject','finish','duplicate','locate','frame','prefs','add','remove','up','down','mute','audio','folder','run'):saveproject()
    except Exception as e:state.update(msg=str(e))
    pump()
-   res=dict(state,studio=studio_state(),perf=dict(renderGPU=up.cfg.get('render517',False),fastTemp=up.cfg.get('fastTemp514',False),idle=up.cfg.get('idle514',False),gpu=up.cfg.get('gpu514',False),preparing=idleLabel),archive=archive_panel(),sync=dict(active=dict(activeJob),eco=engine.economical()),aiSeconds=int(time.monotonic()-state['aiStarted']) if state.get('aiStarted') else None,keyAccepted=keyAccepted,ai=ai_panel(),current=current,rev=revision,outputID=hashlib.sha256(str(result).encode()).hexdigest()[:20] if result else '',projects=[dict(**summary(p),id=i,cover=cover(p),name=p['name'],finished=p['finished'],count=len(p.get('clips',[]))) for i,p in projects.items()],savedIcon=icon.is_file(),icon=icon.stat().st_mtime_ns if custom_icon() else 0,dark=up.cfg.get("dark",False),window=up.cfg.get("window",False),meta=[dict(meta.get(f,{}),rect=cuts.get(f),bytes=(stamps.get(f) or [0])[0],driveStatus=drive_status(f),temporary=drive_ready(f) and not source(f),copies='Cópia no PC' if durable(f) else '',missing=not source(f)) for f in files],updates=up.status(),files=[f.name for f in files],audio=audio.name if audio else '',folder=str(target() if files else folder or 'Pasta do primeiro vídeo'),ready=bool(result))
+   res=dict(state,digital528=projects[current].get('digital528',False),studio=studio_state(),perf=dict(renderGPU=up.cfg.get('render517',False),fastTemp=up.cfg.get('fastTemp514',False),idle=up.cfg.get('idle514',False),gpu=up.cfg.get('gpu514',False),preparing=idleLabel),archive=archive_panel(),sync=dict(active=dict(activeJob),eco=engine.economical()),aiSeconds=int(time.monotonic()-state['aiStarted']) if state.get('aiStarted') else None,keyAccepted=keyAccepted,ai=ai_panel(),current=current,rev=revision,outputID=hashlib.sha256(str(result).encode()).hexdigest()[:20] if result else '',projects=[dict(**summary(p),id=i,cover=cover(p),name=p['name'],finished=p['finished'],count=len(p.get('clips',[]))) for i,p in projects.items()],savedIcon=icon.is_file(),icon=icon.stat().st_mtime_ns if custom_icon() else 0,dark=up.cfg.get("dark",False),window=up.cfg.get("window",False),meta=[dict(meta.get(f,{}),rect=cuts.get(f),bytes=(stamps.get(f) or [0])[0],driveStatus=drive_status(f),temporary=drive_ready(f) and not source(f),copies='Cópia no PC' if durable(f) else '',missing=not source(f)) for f in files],updates=up.status(),files=[f.name for f in files],audio=audio.name if audio else '',folder=str(target() if files else folder or 'Pasta do primeiro vídeo'),ready=bool(result))
    try:self.reply(json.dumps(res).encode(),'application/json')
    finally:
     if res.get('closing'):server.shutdown()
