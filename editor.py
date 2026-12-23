@@ -313,8 +313,11 @@ def work(options):
   with tempfile.TemporaryDirectory(dir=scratch.name) as tmp:
    resolver=MediaResolver(inputs,Path(tmp));resolver.clock=clock
    result,count=engine.export(files,target(),audio=track,notify=notify,stats=stats,resolve=resolver,**options)
-  if options.get('captions'):
-   with lock:projects[current]['burnedPath']=str(result);saveproject()
+  if options['quality']=='full':
+   with lock:
+    projects[current].update(final525=str(result),finalStamp525=stamp(result))
+    if options.get('captions'):projects[current]['burnedPath']=str(result)
+    saveproject()
   if resolver.downloads:
    stats['downloads']=resolver.downloads
    engine.record(stats,f'Downloads e verificação incluídos nos tempos · {resolver.downloads} arquivos · {resolver.waited:.1f} s')
@@ -486,6 +489,7 @@ class Drive:
    try:
     s,h,b=google_http('www.googleapis.com',method,path,data,dict(headers,Authorization=self.auth()))
     if s==401 and attempt==0:self.until=0;continue
+    if s==204 and method=='DELETE':return s,h,b
     if s in (200,201,206,308,404,410):return s,h,b
     if s not in (408,429,500,502,503,504):raise CloudError(f'Drive HTTP {s}. Confira a permissão e o espaço disponível.')
    except (OSError,http.client.HTTPException):pass
@@ -1569,10 +1573,196 @@ def ai_act(op,d):
  engine.stop.clear();state.update(taskKind="voice",taskLabel={"aiSample":"Amostra","aiRefit":"Ajuste"}.get(op,"Narração"),aiStarted=time.monotonic(),busy=True,progress=5,msg='Reajustando neste PC…' if op=='aiRefit' else 'Gerando voz no Gemini…')
  threading.Thread(target=ai_job,args=(op,prev,p),daemon=True).start()
 
+# Cleanup is two separate user actions. Paths and Drive identifiers are never
+# accepted from the web view. Only the last reviewed snapshot is actionable.
+cleanup525={}
+def final525(path):
+ if path.suffix.lower()!='.mp4' or not path.is_file() or path.is_symlink():
+  raise ValueError('Selecione o MP4 final salvo no computador.')
+ before=stamp(path)
+ cmd=[engine.FF,'-nostdin','-hide_banner','-v','info','-xerror','-threads','2','-i',str(path),'-map','0:v:0','-map','0:a?','-f','null','-']
+ res=sp.run(cmd,capture_output=True,timeout=120,creationflags=getattr(sp,'CREATE_NO_WINDOW',0))
+ log=res.stderr.decode(errors='replace')
+ duration=re.search(r'Duration: (\d+):(\d+):([\d.]+)',log)
+ frames=re.findall(r'frame=\s*(\d+)',log)
+ if (res.returncode or not before or stamp(path)!=before or not duration or not frames or int(frames[-1])<1
+     or not re.search(r'Video: [^\n]*\b1080x1920\b',log)):
+  raise ValueError('Não consegui validar o vídeo final 1080 × 1920. Nenhuma cópia foi removida.')
+ h,m,s=map(float,duration.groups())
+ seconds=h*3600+m*60+s
+ if not 0<seconds<62 or abs(int(frames[-1])/30-seconds)>.6:
+  raise ValueError('Duração inesperada. Escolha a exportação final do editor.')
+ return before,round(seconds,2)
+
+def blocked525(f,path=None,remote=None):
+ for pid,p in projects.items():
+  for clip in p.get('clips',[]):
+   src=Path(clip['path'])
+   if pid!=current and src==f:return True
+   if path and (src==path or src.resolve()==path.resolve()):return True
+  for key,r in p.get('copies',{}).items():
+   if pid==current and key==str(f):continue
+   if remote and r.get('id')==remote:return True
+   if path and r.get('pc') and Path(r['pc']).resolve()==path.resolve():return True
+  if path:
+   for k in ('audio','mix','mixTrack','originalSpeech','burnedPath','final525'):
+    if p.get(k) and Path(p[k]).resolve()==path.resolve():return True
+ return False
+
+def safe525(path):
+ base=archive_dir()
+ if not re.fullmatch('[0-9a-f]{16}',current):return False
+ if not path.is_absolute() or path.parent!=base or path.resolve()!=path:return False
+ if path.is_symlink() or not path.is_file() or path.stat().st_nlink!=1:return False
+ if os.name=='nt' and ctypes.windll.kernel32.GetDriveTypeW(str(base.anchor))!=3:return False
+ return True
+
+def remote525(d,r):
+ ident=r['id']
+ if not re.fullmatch('[A-Za-z0-9_-]+',ident):raise ValueError('Identificador inválido.')
+ obj=d.api('files/'+ident+'?fields=id,name,size,sha256Checksum,trashed,ownedByMe,shared,parents,version')
+ parents=obj.get('parents',[])
+ if (not r.get('checked') or not r.get('sha') or obj.get('id')!=ident or not obj.get('ownedByMe')
+     or obj.get('shared') is not False or len(parents)!=1 or not drive_matches(obj,r['original'][0],r['sha'])):
+  raise ValueError('Arquivo ausente, compartilhado ou alterado no Drive.')
+ parent=d.api('files/'+urllib.parse.quote(parents[0],safe='')+'?fields=appProperties,trashed')
+ if parent.get('trashed') or parent.get('appProperties',{}).get('dfProject')!=current:
+  raise ValueError('Pasta de outro projeto ou alterada.')
+ return obj['name'],obj.get('version'),parents[0]
+
+def candidates525(final,pool):
+ rows=[];kept=[]
+ for f in dict.fromkeys(files):
+  engine.check()
+  r=archive_record(f)
+  if not stamps.get(f):continue
+  if r.get('checked') and r.get('id'):
+   aid=r.get('account')
+   try:
+    if blocked525(f,remote=r['id']):raise ValueError('Usado em outro projeto.')
+    if aid not in pool:raise ValueError('Reconecte a conta.')
+    remote=remote525(pool[aid],r)
+    rows.append(dict(kind='Drive',name=remote[0],where=accounts[aid]['label'],size=r['original'][0],src=str(f),remote=remote,aid=aid,id=r['id']))
+   except (CloudError,ValueError,OSError,KeyError) as exc:kept.append(f.name+' · Drive · '+str(exc))
+  key=hashlib.sha256(up.encode([str(f),stamps[f]])).hexdigest()[:16]
+  choices=[('Temporário',archive_dir()/(key+ext)) for ext in ('.download','.partial')]
+  if r.get('pc'):choices.append(('PC',Path(r['pc'])))
+  for kind,path in choices:
+   if not path.exists():continue
+   sig=stamp(path)
+   if (not sig or not safe525(path) or path.samefile(final) or blocked525(f,path)
+       or (kind=='PC' and (not r.get('sha') or r.get('stored')!=sig or not re.fullmatch('[a-f0-9]{16}-'+re.escape(f.name),path.name)))):
+    kept.append(path.name+' · protegido ou alterado');continue
+   rows.append(dict(kind=kind,name=path.name,where=str(path.parent),size=sig[0],src=str(f),path=str(path),sig=sig))
+ return rows,kept
+
+def cleanjob525(op,plan,selection):
+ global cleanup525
+ done=[];p=projects[current]
+ try:
+  if op!='erase525':
+   final=Path(p.get('final525') or p.get('burnedPath') or '')
+   if op=='locate525' or not final.is_file() or (p.get('finalStamp525') and stamp(final)!=p['finalStamp525']):
+    chosen=pick('locate')
+    if not chosen:raise ValueError('Escolha o MP4 final para continuar.')
+    final=chosen[0]
+   final=final.resolve()
+   if any(final==f.resolve() for f in files) or any(r.get('pc') and Path(r['pc']).resolve()==final for r in p.get('copies',{}).values()):raise ValueError('Selecione a exportação, não a gravação original.')
+   state.update(msg='Validando o MP4 final…')
+   sig,seconds=final525(final)
+  else:
+   final=plan['final'];sig=plan['sig']
+   if stamp(final)!=sig:raise ValueError('O MP4 final mudou. Confira novamente.')
+  state.update(msg='Conferindo cópias e dependências…',progress=15)
+  pool={}
+  for f in files:
+   r=archive_record(f);aid=r.get('account')
+   if r.get('checked') and aid in accounts and aid not in pool:pool[aid]=Drive(accounts[aid]['client'])
+  rows,kept=candidates525(final,pool)
+  engine.check()
+  if op!='erase525':
+   nonce=secrets.token_hex(20)
+   with lock:
+    cleanup525=dict(pid=current,final=final,sig=sig,rows=rows,nonce=nonce,until=time.monotonic()+900)
+    state.update(review525=dict(pid=current,nonce=nonce,final=str(final),seconds=seconds,kept=kept,
+      rows=[{k:r[k] for k in ('kind','name','where','size')} for r in rows]),msg='Revise o MP4 e selecione as cópias.' if rows else 'Nenhuma cópia elegível para limpeza.',progress=100)
+   return
+  if any(item not in rows for item in selection):raise ValueError('A lista mudou. Revise as cópias novamente.')
+  # Hash only selected PC copies, before deleting anything.
+  for item in selection:
+   if item['kind']=='PC':
+    state.update(msg='Verificando '+item['name'])
+    if hash_copy(Path(item['path']),item['size'],16,48)!=archive_record(Path(item['src']))['sha']:
+     raise ValueError('Cópia local divergente. Limpeza interrompida.')
+  with lock:
+   p['final525']=str(final);p['finalStamp525']=sig
+   for rec in p.get('copies',{}).values():rec['pending']=False
+   saveproject()
+  for i,item in enumerate(selection):
+   engine.check()
+   state.update(msg='Removendo '+item['name'],progress=50+int(49*i/len(selection)))
+   f=Path(item['src']);r=archive_record(f)
+   if stamp(final)!=sig:raise ValueError('O MP4 final foi movido ou alterado.')
+   if item['kind']=='Drive':
+    d=pool[item['aid']]
+    if r.get('id')!=item['id'] or blocked525(f,remote=item['id']) or remote525(d,r)!=item['remote']:
+     raise ValueError('O arquivo no Drive mudou.')
+    engine.check()
+    if stamp(final)!=sig:raise ValueError('O MP4 final mudou.')
+    status,_,_=d.call('DELETE','/drive/v3/files/'+item['id'])
+    if status not in (200,204):raise ValueError('Exclusão não confirmada pelo Drive.')
+    with lock:
+     for k in ('checked','id','account','manualDrive','driveError'):r.pop(k,None)
+     accounts[item['aid']]['status']='Atualize o espaço'
+   else:
+    path=Path(item['path'])
+    if not safe525(path) or stamp(path)!=item['sig'] or path.samefile(final) or blocked525(f,path):
+     raise ValueError('A cópia local mudou.')
+    path.unlink()
+    if item['kind']=='PC':
+     with lock:
+      r.pop('pc',None);r.pop('stored',None)
+      if not source(f):meta[f]=dict(error=True,thumb=meta.get(f,{}).get('thumb',''))
+   done.append(item)
+   with lock:saveproject()
+  with lock:
+   p['finished']=True;saveproject()
+  for aid in {item['aid'] for item in done if item['kind']=='Drive'}:
+   try:
+    quota=pool[aid].api('about?fields=storageQuota')['storageQuota']
+    with lock:accounts[aid].update(used=int(quota['usage']),status='')
+   except Exception:pass
+  state.update(progress=100,msg=f"Projeto finalizado · {len(done)} cópia(s) removida(s) · {sum(x['size'] for x in done)/1e9:.2f} GB no total. A cota do Drive pode demorar a atualizar.")
+ except Exception as exc:
+  reason='Cancelado.' if isinstance(exc,engine.Cancelled) else str(exc) if isinstance(exc,(CloudError,ValueError,OSError)) else 'Confira o MP4 e as contas do Drive.'
+  state.update(msg=f'Limpeza interrompida · {len(done)} exclusão(ões) confirmada(s). '+reason,progress=0)
+ finally:
+  with lock:state.update(busy=False)
+
+def cleanup_start525(op,d):
+ global cleanup525
+ plan=cleanup525;cleanup525={};state.pop('review525',None)
+ if activeJob or up.working:raise ValueError('Pause o envio e aguarde as tarefas antes de limpar.')
+ if d.get('pid')!=current:raise ValueError('Abra o projeto novamente.')
+ selection=[]
+ if op=='erase525':
+  idx=d.get('items')
+  if (not plan or plan['pid']!=current or time.monotonic()>plan['until'] or plan['nonce']!=d.get('nonce')
+      or d.get('confirmed') is not True or not isinstance(idx,list) or not idx
+      or not all(type(i)==int and 0<=i<len(plan['rows']) for i in idx) or len(set(idx))!=len(idx)):
+   raise ValueError('Confirmação inválida ou expirada. Confira a lista novamente.')
+  selection=[plan['rows'][i] for i in sorted(idx)]
+ saveproject()
+ engine.stop.clear();state.update(busy=True,taskKind='video',taskLabel='Limpeza',msg='Preparando limpeza…',progress=0)
+ threading.Thread(target=cleanjob525,args=(op,plan,selection),daemon=True).start()
+
 def act(op,d):
  global audio,folder,result,current,revision
  if op=='cancel':engine.stop.set();return
  if state['busy']:return
+ if op in ('review525','locate525','erase525'):cleanup_start525(op,d);return
+ if op in ('open','new','duplicate','deleteproject','rename','add','remove','run','locate','driveAuth','driveForget'):
+  cleanup525.clear();state.pop('review525',None)
  if activeJob.get('drive') and op in ('open','new','duplicate','deleteproject','locate','exit'):
   raise ValueError('Pause o Drive em Gerenciar arquivos antes de trocar de projeto ou sair.')
  if op in ('driveAuth','driveForget','pcCopy','pcOpen','driveSend','driveRestore','driveRefresh','driveAuto','drivePause'):archive_start(op,d);return
@@ -1608,7 +1798,7 @@ def act(op,d):
   elif op=='rename':projects[current]['name']=name;revision+=1
   else:
    ident=secrets.token_hex(8);projects[ident]=json.loads(up.encode(projects[current]));projects[ident].update(name=name,finished=False)
-   for field in ('jobs','offer','finalRef','finalThumb'):projects[ident].pop(field,None)
+   for field in ('jobs','offer','finalRef','finalThumb','final525','finalStamp525','burnedPath'):projects[ident].pop(field,None)
    for rec in projects[ident].get('copies',{}).values():rec['pending']=False
    projects[ident].pop('prefix',None);projects[ident].pop('export',None);activate(ident)
   return

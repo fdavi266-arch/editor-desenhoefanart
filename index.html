@@ -260,7 +260,7 @@ footer{margin:14px 0}
 <p>Suas preferências ficam neste computador. Apenas o editor é atualizado.</p>
 <div class="row"><button class="primary" id="check" onclick="send('check')">Verificar agora</button>
 <button id="undo" onclick="if(confirm('Restaurar a versão anterior e pausar a busca automática?'))send('undo')">Voltar à versão anterior</button></div>
-<details><summary>Histórico de versões</summary><p>0.5.24 · Alinhamento acústico local e legendas dentro do vídeo vertical.</p><p>0.5.23 · Legendas por frases e visualização em tela cheia.</p><p>0.5.22 · Diagnóstico de desempenho, ajuste pela memória livre e teste de Quick Sync e D3D11VA.</p><p>0.5.21 · Cortes automáticos de gestos passageiros.</p><p>0.5.20 · Narração simplificada com estimativa de duração, reprodução de voz e ajustes na engrenagem.</p><p>0.5.15 · Central com Drive e PC e narração clássica simplificada.</p><p>0.5.14 · Temporários e desempenho.</p><p>0.5.13 · Várias contas do Google Drive.</p><p>0.5.3 · Mais tempo para a voz, indicação da etapa e retomada da sincronização.</p><p>0.5.2 · Nova área de edição e reprodução independente de cada amostra de voz.</p><p>0.5.1 · Compatibilidade com chaves do Gemini e confirmação de salvamento.</p><p>0.5.0 · Narração opcional com Gemini a partir da prévia editada.</p><p>0.4.8 · Temas em preto, branco e cinza e guia de enquadramento com contorno duplo.</p><p>0.4.7 · Dragão transparente com ícones ajustados ao tamanho e cabeçalho de 48 px.</p><p>0.4.6 · Atalho na Área de Trabalho sem terminal e novo enquadramento do dragão.</p><p>0.4.4 · Dragão transparente como ícone padrão.</p><p>0.4.3 · Projetos locais e ícone personalizado.</p><p><b>0.3.1</b> · Enquadramento manual, miniaturas, informações, estimativas, player, tema escuro, janela e cópias verificadas.</p><p>0.3.0 · Atualizações assinadas e restauração.<br>0.2 · Ritmo uniforme sem pausas.<br>0.1 · Primeira montagem vertical.</p></details><details><summary>Instalar pacote local</summary>
+<details><summary>Histórico de versões</summary><p>0.5.25 · Finalização com revisão das cópias locais e do Drive.</p><p>0.5.24 · Alinhamento acústico local e legendas dentro do vídeo vertical.</p><p>0.5.23 · Legendas por frases e visualização em tela cheia.</p><p>0.5.22 · Diagnóstico de desempenho, ajuste pela memória livre e teste de Quick Sync e D3D11VA.</p><p>0.5.21 · Cortes automáticos de gestos passageiros.</p><p>0.5.20 · Narração simplificada com estimativa de duração, reprodução de voz e ajustes na engrenagem.</p><p>0.5.15 · Central com Drive e PC e narração clássica simplificada.</p><p>0.5.14 · Temporários e desempenho.</p><p>0.5.13 · Várias contas do Google Drive.</p><p>0.5.3 · Mais tempo para a voz, indicação da etapa e retomada da sincronização.</p><p>0.5.2 · Nova área de edição e reprodução independente de cada amostra de voz.</p><p>0.5.1 · Compatibilidade com chaves do Gemini e confirmação de salvamento.</p><p>0.5.0 · Narração opcional com Gemini a partir da prévia editada.</p><p>0.4.8 · Temas em preto, branco e cinza e guia de enquadramento com contorno duplo.</p><p>0.4.7 · Dragão transparente com ícones ajustados ao tamanho e cabeçalho de 48 px.</p><p>0.4.6 · Atalho na Área de Trabalho sem terminal e novo enquadramento do dragão.</p><p>0.4.4 · Dragão transparente como ícone padrão.</p><p>0.4.3 · Projetos locais e ícone personalizado.</p><p><b>0.3.1</b> · Enquadramento manual, miniaturas, informações, estimativas, player, tema escuro, janela e cópias verificadas.</p><p>0.3.0 · Atualizações assinadas e restauração.<br>0.2 · Ritmo uniforme sem pausas.<br>0.1 · Primeira montagem vertical.</p></details><details><summary>Instalar pacote local</summary>
 <small>Use apenas atualizações de uma fonte confiável. Cole o código enviado com o pacote e selecione o ZIP pequeno, sem extrair.</small>
 <label>SHA-256 da atualização<input autocomplete="off" id="sha" maxlength="64" placeholder="64 caracteres"></label>
 <button id="zip" onclick="send('zip',{sha:el('sha').value.trim()})">Selecionar ZIP e instalar</button></details>
@@ -282,6 +282,22 @@ footer{margin:14px 0}
 <div><b id="syncTitle"></b><div class="steps" id="steps"></div><small id="syncNote"></small><small id="ecoNote" hidden>Modo econômico · leitura em blocos pequenos</small></div>
 <button id="manageSync" onclick="el('archiveDialog').showModal()">Gerenciar arquivos</button>
 </div>
+<dialog id="cleanup525" aria-label="Finalizar e liberar espaço"><section style="max-width:620px;overflow-wrap:anywhere">
+<div class="top"><h2>Finalizar e liberar espaço</h2><button onclick="el('cleanup525').close()">Fechar</button></div>
+<strong id="cleanProject"></strong>
+<p id="cleanStatus" role="status"></p>
+<div id="cleanReview" hidden>
+<strong>Manter o MP4 final</strong><p id="cleanFinal"></p>
+<small>O roteiro, a voz, o histórico e os arquivos originais importados permanecem. As cópias selecionadas serão excluídas definitivamente, sem passar pela lixeira. Sem os originais, você poderá perder a possibilidade de reeditar.</small>
+<h3>Selecione o que excluir</h3>
+<div id="cleanRows" style="max-height:32vh;overflow:auto"></div>
+<p id="cleanKept"></p>
+<strong id="cleanTotal"></strong>
+<p><label><input type="checkbox" id="cleanAck"> Conferi o MP4 final e aceito perder as cópias selecionadas.</label></p>
+<button id="cleanApply" class="primary" onclick="erase525()">Excluir selecionados e finalizar</button>
+</div>
+<div class="tools"><button onclick="begin525(true)">Escolher MP4 final</button><button onclick="begin525(false)">Revisar novamente</button><button id="stop525" hidden onclick="send('cancel')">Interromper</button></div>
+</section></dialog>
 <dialog id="library" aria-label="Meus projetos"><div class="top"><h2><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M2 6Q2 4 4 4H9L12 7H20Q22 7 22 9V18Q22 20 20 20H4Q2 20 2 18Z M2 10H22"/></svg>Meus projetos</h2><button onclick="el('library').close()">Fechar</button></div>
 
 <div id="gallery"></div><template id="emptyArt"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M3 4H21V20H3ZM7 4V20M17 4V20M3 9H7M17 9H21M3 15H7M17 15H21M7 12H17"/></svg></template><section id="projects">
@@ -290,7 +306,8 @@ footer{margin:14px 0}
 <small>Gerenciar o projeto aberto · <strong id="libraryName"></strong></small>
 <div class="row"><button onclick="send('save')">Salvar agora</button>
 <button onclick="nameProject('rename')">Renomear</button><button onclick="nameProject('duplicate')">Duplicar</button>
-<button id="finish" onclick="send('finish')"></button>
+<button onclick="begin525(false)">Finalizar e liberar espaço</button>
+<button id="finish"  onclick="send('finish')"></button>
 <button onclick="if(confirm('Excluir o projeto aberto '+activeName+' deste PC? Os vídeos serão mantidos.'))send('deleteproject',{confirm:activeId})">Excluir projeto</button></div>
 <small>Salvamento automático neste PC. O projeto guarda os recortes e caminhos locais. Confira o status de cada gravação antes de liberar espaço. A narração permanece local.</small>
 
@@ -948,6 +965,62 @@ reel516.onpointerup=e=>{
  const t=seek516(e);screenPlayer.currentTime=Math.min(dragFrom,t);dragFrom=null
 }
 reel516.onpointercancel=()=>{dragFrom=null}
+let reviewed525=null
+function begin525(locate){
+ reviewed525=null
+ el('cleanProject').textContent=activeName
+ el('cleanReview').hidden=true
+ el('cleanStatus').textContent='Conferindo o MP4 final…'
+ if(!el('cleanup525').open)el('cleanup525').showModal()
+ send(locate?'locate525':'review525',{pid:activeId})
+}
+function choices525(){
+ return Array.from(el('cleanRows').querySelectorAll('input:checked'),x=>Number(x.value))
+}
+function totals525(){
+ if(!reviewed525)return
+ const items=choices525(),totals=new Map()
+ for(const i of items){
+  const r=reviewed525.rows[i],label=r.kind==='Drive'?'Drive · '+r.where:'PC'
+  totals.set(label,(totals.get(label)||0)+r.size)
+ }
+ el('cleanTotal').textContent=items.length?'Estimativa · '+Array.from(totals,([label,n])=>label+' '+units(n)).join(' / '):'Nenhum arquivo selecionado'
+ el('cleanApply').disabled=!items.length||!el('cleanAck').checked
+}
+el('cleanRows').onchange=()=>{el('cleanAck').checked=false;totals525()}
+el('cleanAck').onchange=totals525
+function erase525(){
+ const r=reviewed525,items=choices525()
+ if(!r||!items.length||!el('cleanAck').checked)return
+ const names=items.map(i=>r.rows[i].kind+' · '+r.rows[i].name)
+ if(!confirm('Excluir definitivamente '+items.length+' arquivo(s) de '+activeName+'?\n'+names.join('\n')+'\n'+el('cleanTotal').textContent+'\nEsta ação não pode ser desfeita.'))return
+ el('cleanReview').hidden=true;reviewed525=null
+ send('erase525',{pid:r.pid,nonce:r.nonce,items,confirmed:true})
+}
+function show525(d){
+ if(!el('cleanup525').open)return
+ el('cleanStatus').textContent=d.msg
+ el('stop525').hidden=!d.busy
+ const r=d.review525
+ if(!r||r.pid!==d.current||d.busy){el('cleanReview').hidden=true;return}
+ if(reviewed525?.nonce!==r.nonce){
+  reviewed525=r
+  el('cleanReview').hidden=false
+  el('cleanFinal').textContent=r.final+' · '+r.seconds+' s · 1080p'
+  el('cleanAck').checked=false
+  const list=el('cleanRows');list.replaceChildren()
+  r.rows.forEach((row,i)=>{
+   const label=document.createElement('label'),cb=document.createElement('input'),where=document.createElement('small')
+   cb.type='checkbox';cb.value=i
+   where.textContent=row.where
+   label.style.cssText='display:block;padding:9px 0;border-bottom:1px solid var(--line)'
+   label.append(cb,' '+row.kind+' · '+units(row.size)+' · '+row.name,document.createElement('br'),where)
+   list.append(label)
+  })
+  el('cleanKept').textContent=r.kept.length?'Mantidos por segurança · '+r.kept.join(' / '):''
+ }
+ totals525()
+}
 let poll=false;
 setInterval(()=>{
  if(pending)return;
@@ -960,7 +1033,7 @@ async function send(op,more={}){
  if(pending){if(op!=='state'&&op!=='prefs'&&op!=='deleteproject')setTimeout(()=>send(op,more),150);return}
  pending=true;
  if(op!=='state'&&op!=='cancel'&&!initial){
-  if(['exit','save','run','open','new','duplicate','finish','rename','captions','studioSave'].includes(op))more.draft=aiDraft()
+  if(['exit','save','run','open','new','duplicate','finish','review525','locate525','rename','captions','studioSave'].includes(op))more.draft=aiDraft()
   if(finishId===activeId&&(changedStudio||['studioSave','captions','run'].includes(op))){
    more.studio=studioData();clearTimeout(saveTimer);changedStudio=false
   }
@@ -996,7 +1069,7 @@ async function send(op,more={}){
 
  el('sound').textContent=d.audio||'Sem narração. O som das gravações será removido.';el('mute').hidden=!d.audio;el('dir').textContent=d.folder;
  el('status').hidden=!d.msg;el('msg').textContent=d.msg;el('progress').value=d.progress;el('cancel').hidden=!d.busy;el('show').hidden=el('play').hidden=!d.ready;
- taskProgress(d);syncPanel(d);document.querySelectorAll('button,input,select').forEach(b=>b.disabled=d.busy&&!['cancel','stopCloud','stopAI'].includes(b.id)&&b.textContent!=='Fechar');drawUpdate(d.updates,d.busy);renderAI(d,op);studioPanel(d,op);el('paperControl').hidden=el('mode').value!=='motion';speed();if(d.sync.active.drive)document.querySelectorAll('#drives button:not(#drivePause),#driveAuto').forEach(b=>b.disabled=true);poll=d.busy||!!d.sync.active.id||d.updates.working;
+ taskProgress(d);syncPanel(d);document.querySelectorAll('button,input,select').forEach(b=>b.disabled=d.busy&&!['cancel','stopCloud','stopAI','stop525'].includes(b.id)&&b.textContent!=='Fechar');drawUpdate(d.updates,d.busy);renderAI(d,op);studioPanel(d,op);el('paperControl').hidden=el('mode').value!=='motion';speed();if(d.sync.active.drive)document.querySelectorAll('#drives button:not(#drivePause),#driveAuto').forEach(b=>b.disabled=true);show525(d);poll=d.busy||!!d.sync.active.id||d.updates.working;
  }catch(e){if(op==='aiKey')el('keyFeedback').textContent='Falha de comunicação com o editor. Tente novamente.';poll=false;el('status').hidden=false;el('msg').textContent='Conexão local interrompida. Abra o editor novamente.'}finally{pending=false}}
 send('state')
 </script></html>
