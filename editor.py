@@ -847,7 +847,7 @@ def saveproject():
 def activate(id):
  global current,audio,folder,result,revision
  p=projects[id]
- current=id;revision+=1;result=None
+ current=id;revision+=1;result=None;state.pop('report530',None)
  audio=Path(p['audio']) if p.get('audio') else None
  folder=Path(p['folder']) if p.get('folder') else None
  up.save(prefs=p.get('prefs') or defaults)
@@ -1937,7 +1937,7 @@ def capture_args528(rect,codec,dest,mic=None,backend='GDI'):
  if mic:args+=['-thread_queue_size','64','-f','dshow','-i','audio='+mic,'-map','0:v','-map','1:a','-c:a','aac','-b:a','96k','-ac','1']
  else:args+=['-an']
  args+=['-filter_threads','1','-vf',"scale=w='min(1920,iw)':h='min(1080,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1",*codec,'-fps_mode:v','vfr','-g','60']
- if dest is None:return args+['-t','2.5','-f','null','-']
+ if dest is None:return args+['-t','3.5','-f','null','-']
  return args+['-movflags','+frag_keyframe+empty_moov+default_base_moof','-flush_packets','1',str(dest)]
 
 def stop529():
@@ -1949,43 +1949,124 @@ def tag529(backend,codec):
 def fps529(frames,seconds):
  return frames/max(.001,seconds)
 
+trial530=threading.local()
+decision530=threading.Event()
+def problem530(info,code):
+ err=info.get('error','')
+ low=err.lower()
+ for sig,label in [('permission denied','Acesso negado'),('access is denied','Acesso negado'),('no such filter','Filtro indisponível'),('unknown encoder','Codificador ausente'),('dshow','Falha do dispositivo de áudio'),('qsv','Falha do codificador Intel'),('ddagrab','DXGI indisponível'),('gdigrab','Falha na captura GDI'),('no space left','Disco cheio')]:
+  if sig in low:return label+' · '+err
+ return err or f'FFmpeg encerrou com código {code}'
+
 def progress529(args):
  args=args[:1]+['-stats_period','0.5','-progress','pipe:1','-nostats']+args[1:]
- p=sp.Popen(args,stdin=sp.PIPE,stdout=sp.PIPE,stderr=sp.DEVNULL,creationflags=getattr(sp,'CREATE_NO_WINDOW',0))
+ p=sp.Popen(args,stdin=sp.PIPE,stdout=sp.PIPE,stderr=sp.PIPE,creationflags=getattr(sp,'CREATE_NO_WINDOW',0))
  info={'frames':0}
+ def errors():
+  with p.stderr:
+   for line in p.stderr:
+    if 'error' not in info and line.strip():
+     info['error']=line.decode('utf8','replace').strip()[:180]
  def read():
   with p.stdout:
    for raw in p.stdout:
     key,_,v=raw.partition(b'=')
-    if key==b'frame' and v.strip().isdigit():info['frames']=int(v)
+    if key==b'frame' and v.strip().isdigit():
+     count=int(v)
+     if count and count>info['frames']:
+      now=time.monotonic()
+      info.setdefault('first',now)
+      info['last']=now
+     info['frames']=count
+  err.join(1)
+ err=threading.Thread(target=errors,daemon=True);err.start()
  reader=threading.Thread(target=read,daemon=True);reader.start()
  return p,info,reader
 
+def measured530(info):
+ # -t limits output media time. Never charge device initialization or teardown.
+ span=info.get('last',0)-info.get('first',0)
+ return min(30,fps529(info['frames'],max(3.5,span)))
+
 def probe529(rect,codec,mic,backend):
- # Test actual selected pixels, audio and encoder without saving any probe.
- p,info,reader=progress529(capture_args528(rect,codec,None,mic,backend))
+ trial530.error=''
+ try:p,info,reader=progress529(capture_args528(rect,codec,None,mic,backend))
+ except OSError as exc:
+  trial530.error='Erro ao abrir FFmpeg · '+str(exc)[:100];return 0
  start=time.monotonic()
  try:
   while p.poll() is None:
-   if stop529() or time.monotonic()-start>6:return 0
+   if stop529():return 0
+   now=time.monotonic()
+   if now-info.get('first',start)>8:
+    trial530.error='Tempo esgotado '+('durante a captura' if info['frames'] else 'antes do primeiro quadro')
+    return 0
    time.sleep(.08)
  finally:
-  code=finish528(p);reader.join(1)
- if code:return 0
- return min(30,fps529(info['frames'],max(2.5,time.monotonic()-start-.65)))
+  code=finish528(p);reader.join(2)
+ if code or not info['frames']:
+  trial530.error=problem530(info,code) if code else 'Nenhum quadro recebido'
+  return 0
+ return measured530(info)
 
-def choose529(rect,mic,backends,codecs):
+def choices530(rect,mic,backends,codecs,notes):
  choices=[]
  for backend in backends:
   for codec in codecs:
    if stop529():return []
-   state.update(msg='Medindo FPS sem salvar · '+tag529(backend,codec))
+   label=tag529(backend,codec)+(' com microfone' if mic else ' sem microfone')
+   state.update(msg='Medindo FPS sem salvar · '+label)
    rate=probe529(rect,codec,mic,backend)
-   if rate>=24:choices.append((backend,codec,rate))
-  if choices:break
- # Reserve CPU for the pen when throughput is close.
- choices.sort(key=lambda v:v[2]+(1.5 if 'h264_qsv' in v[1] else 0),reverse=True)
+   notes.append(label+' · '+(f'{rate:.1f} FPS' if rate else getattr(trial530,'error','') or 'Sem vídeo'))
+   if rate>0:choices.append((backend,codec,rate))
+  if any(v[2]>=24 for v in choices):break
+ choices.sort(key=lambda v:(v[2]>=24,v[2]+(1.5 if v[2]>=24 and 'h264_qsv' in v[1] else 0)),reverse=True)
  return choices
+
+def choose529(rect,mic,backends,codecs):
+ return [v for v in choices530(rect,mic,backends,codecs,[]) if v[2]>=24]
+
+def confirm530(options):
+ decision530.clear()
+ request=secrets.token_hex(8)
+ with lock:
+  state.update(ask530=request,options530=[label for label,_,_ in options],msg='Confira os testes no modo digital e escolha como gravar.')
+ tone529(390);tone529(390)
+ try:
+  for _ in range(900):
+   if stop529():return None
+   if decision530.wait(.1):return options[state['answer530']][1:]
+  raise ValueError('Tempo de confirmação esgotado. Nenhuma gravação foi iniciada.')
+ finally:
+  with lock:
+   for k in ('ask530','options530','answer530'):state.pop(k,None)
+
+def select530(rect,use_mic,mic,backends,codecs,notes):
+ def test(device):
+  rows=choices530(rect,device,backends,codecs,notes)
+  state['report530']='\n'.join(notes)
+  return rows
+ sound=test(mic) if mic else []
+ if stop529():return None
+ if sound and sound[0][2]>=24:return [r for r in sound if r[2]>=24],mic
+ silent=test(None)
+ if stop529():return None
+ if not use_mic and silent and silent[0][2]>=24:return [r for r in silent if r[2]>=24],None
+ options=[]
+ for rows,device in ((sound,mic),(silent,None)):
+  if rows:
+   speed=rows[0][2]
+   label='Gravar '+('com microfone' if device else 'SEM microfone')+f' · {speed:.1f} FPS'+(' · risco de travar' if speed<24 else '')
+   options.append((label,[rows[0]],device))
+ if not options:
+  tone529(390);tone529(390)
+  raise ValueError('Nenhuma captura funcionou. Veja o diagnóstico no modo digital. '+notes[-1])
+ selected=confirm530(options)
+ if selected:
+  for i in range(5,0,-1):
+   state.update(msg=f'Volte ao desenho. Gravação em {i} s…')
+   if screen528.wait(1) or stop529():return None
+ return selected
 
 def tone529(hz):
  if os.name=='nt':
@@ -2029,7 +2110,7 @@ def run528(rect,codec,dest,mic,backend='GDI'):
    frames=info['frames']
    if frames and not state.get('live528'):
     state.update(live528=True);tone529(880)
-   history=(history+[(now,frames)])[-6:]
+   if frames:history=(history+[(now,frames)])[-6:]
    fps='medindo FPS'
    if len(history)==6:
     rate=fps529(frames-history[0][1],now-history[0][0])
@@ -2041,7 +2122,8 @@ def run528(rect,codec,dest,mic,backend='GDI'):
   else:reason='Captura interrompida pelo gravador.'
  finally:
   code=finish528(p);reader.join(2)
-  state.update(frames529=info['frames'],source529=mode,warning529=warned)
+  state.update(frames529=info['frames'],source529=mode+(' com microfone' if mic else ' sem microfone'),warning529=warned)
+  if code:reason=problem530(info,code)
  return reason or ('Encerramento inesperado.' if code else '')
 
 def record528(use_mic):
@@ -2050,7 +2132,12 @@ def record528(use_mic):
  try:
   root=capture_dir528();root.mkdir(parents=True,exist_ok=True)
   if shutil.disk_usage(root).free<2*1024**3:raise ValueError('Libere pelo menos 2 GB no disco para iniciar.')
-  mic=mic528() if use_mic else None
+  notes=[];mic=None
+  if use_mic:
+   try:mic=mic528()
+   except (OSError,sp.TimeoutExpired,ValueError) as exc:
+    notes.append(str(exc) if isinstance(exc,ValueError) else 'Não foi possível consultar o microfone.')
+
   codec=encoder528()
   for i in (5,4,3,2,1):
    state.update(msg=f'Abra o FireAlpaca na tela principal. Seletor em {i} s…')
@@ -2062,11 +2149,9 @@ def record528(use_mic):
   # DXGI output 0 is unambiguous only with a single monitor.
   backends=['GDI']
   if os.name=='nt' and ctypes.windll.user32.GetSystemMetrics(80)==1:backends.insert(0,'DXGI')
-  choices=choose529(rect,mic,backends,[codec,cpu528()])
-  if stop529():return
-  if not choices:
-   tone529(390);tone529(390)
-   raise ValueError('Gravação não iniciada. Nenhum teste atingiu 24 FPS ou a captura falhou. Tente uma área menor ou teste sem microfone.')
+  selected=select530(rect,use_mic,mic,backends,[codec,cpu528()],notes)
+  if not selected or stop529():return
+  choices,mic=selected
   for backend,enc,rate in choices:
    dest=root/('Tela_'+time.strftime('%Y%m%d_%H%M%S')+'_'+secrets.token_hex(3)+'.mp4')
    if screen528.is_set():return
@@ -2074,7 +2159,7 @@ def record528(use_mic):
    reason=run528(rect,enc,dest,mic,backend)
    if state.get('live528') or screen528.is_set() or (dest.exists() and dest.stat().st_size>2048):break
   state.update(msg='Conferindo a gravação…')
-  if not dest.exists() or not dest.stat().st_size:raise ValueError('Não foi possível gravar. Verifique a captura de tela e tente sem microfone.')
+  if not dest.exists() or not dest.stat().st_size:raise ValueError(reason or 'Nenhum arquivo foi gravado.')
   inspect(dest)
   if meta.get(dest,{}).get('error'):raise ValueError('Captura curta ou inválida. Confira o arquivo em '+str(dest))
   avg=fps529(state.get('frames529',0),meta[dest]['duration'])
@@ -2099,6 +2184,11 @@ def act(op,d):
   if state.get('record528'):screen528.set();state.update(msg='Encerrando captura…')
   else:engine.stop.set()
   return
+ if op=='accept530':
+  index=d.get('option')
+  if state.get('ask530') and d.get('request')==state['ask530'] and type(index)==int and 0<=index<len(state['options530']) and not decision530.is_set():
+   state['answer530']=index;decision530.set()
+  return
  if op in ('digital528','record528','folder528'):
   if state['busy']:return
   if op=='digital528':
@@ -2109,7 +2199,7 @@ def act(op,d):
   if not projects[current].get('digital528'):raise ValueError('Ative o modo digital.')
   if activeJob or up.working:raise ValueError('Aguarde a tarefa atual ou pause o Drive.')
   if projects[current].get('finished'):raise ValueError('Reabra o projeto antes de gravar.')
-  screen528.clear()
+  screen528.clear();state.pop('report530',None)
   state.update(busy=True,record528=True,live528=False,taskKind='video',taskLabel='Captura',progress=0,msg='Preparando a captura…')
   threading.Thread(target=record528,args=(bool(d.get('mic')),),daemon=True).start();return
  if state['busy']:return

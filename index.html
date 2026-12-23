@@ -270,7 +270,7 @@ footer{margin:14px 0}
 <p>Suas preferências ficam neste computador. Apenas o editor é atualizado.</p>
 <div class="row"><button class="primary" id="check" onclick="send('check')">Verificar agora</button>
 <button id="undo" onclick="if(confirm('Restaurar a versão anterior e pausar a busca automática?'))send('undo')">Voltar à versão anterior</button></div>
-<details><summary>Histórico de versões</summary><p>0.5.29 · Teste de FPS na área selecionada, captura DXGI quando disponível e aviso de lentidão.</p><p>0.5.28 · Modo digital com captura de área no Windows, microfone opcional e gravação no projeto.</p><p>0.5.27 · Atalhos para Legendas da narração e Preparar para o TikTok na barra lateral.</p><p>0.5.26 · Amostras do início, meio e fim e prévia rápida progressiva em 360p. A exportação Full HD usa os originais.</p><p>0.5.25 · Finalização com revisão das cópias locais e do Drive.</p><p>0.5.24 · Alinhamento acústico local e legendas dentro do vídeo vertical.</p><p>0.5.23 · Legendas por frases e visualização em tela cheia.</p><p>0.5.22 · Diagnóstico de desempenho, ajuste pela memória livre e teste de Quick Sync e D3D11VA.</p><p>0.5.21 · Cortes automáticos de gestos passageiros.</p><p>0.5.20 · Narração simplificada com estimativa de duração, reprodução de voz e ajustes na engrenagem.</p><p>0.5.15 · Central com Drive e PC e narração clássica simplificada.</p><p>0.5.14 · Temporários e desempenho.</p><p>0.5.13 · Várias contas do Google Drive.</p><p>0.5.3 · Mais tempo para a voz, indicação da etapa e retomada da sincronização.</p><p>0.5.2 · Nova área de edição e reprodução independente de cada amostra de voz.</p><p>0.5.1 · Compatibilidade com chaves do Gemini e confirmação de salvamento.</p><p>0.5.0 · Narração opcional com Gemini a partir da prévia editada.</p><p>0.4.8 · Temas em preto, branco e cinza e guia de enquadramento com contorno duplo.</p><p>0.4.7 · Dragão transparente com ícones ajustados ao tamanho e cabeçalho de 48 px.</p><p>0.4.6 · Atalho na Área de Trabalho sem terminal e novo enquadramento do dragão.</p><p>0.4.4 · Dragão transparente como ícone padrão.</p><p>0.4.3 · Projetos locais e ícone personalizado.</p><p><b>0.3.1</b> · Enquadramento manual, miniaturas, informações, estimativas, player, tema escuro, janela e cópias verificadas.</p><p>0.3.0 · Atualizações assinadas e restauração.<br>0.2 · Ritmo uniforme sem pausas.<br>0.1 · Primeira montagem vertical.</p></details><details><summary>Instalar pacote local</summary>
+<details><summary>Histórico de versões</summary><p>0.5.30 · Medição após iniciar a captura, diagnóstico por teste e escolha antes de gravar sem áudio ou abaixo de 24 FPS.</p><p>0.5.29 · Teste de FPS na área selecionada, captura DXGI quando disponível e aviso de lentidão.</p><p>0.5.28 · Modo digital com captura de área no Windows, microfone opcional e gravação no projeto.</p><p>0.5.27 · Atalhos para Legendas da narração e Preparar para o TikTok na barra lateral.</p><p>0.5.26 · Amostras do início, meio e fim e prévia rápida progressiva em 360p. A exportação Full HD usa os originais.</p><p>0.5.25 · Finalização com revisão das cópias locais e do Drive.</p><p>0.5.24 · Alinhamento acústico local e legendas dentro do vídeo vertical.</p><p>0.5.23 · Legendas por frases e visualização em tela cheia.</p><p>0.5.22 · Diagnóstico de desempenho, ajuste pela memória livre e teste de Quick Sync e D3D11VA.</p><p>0.5.21 · Cortes automáticos de gestos passageiros.</p><p>0.5.20 · Narração simplificada com estimativa de duração, reprodução de voz e ajustes na engrenagem.</p><p>0.5.15 · Central com Drive e PC e narração clássica simplificada.</p><p>0.5.14 · Temporários e desempenho.</p><p>0.5.13 · Várias contas do Google Drive.</p><p>0.5.3 · Mais tempo para a voz, indicação da etapa e retomada da sincronização.</p><p>0.5.2 · Nova área de edição e reprodução independente de cada amostra de voz.</p><p>0.5.1 · Compatibilidade com chaves do Gemini e confirmação de salvamento.</p><p>0.5.0 · Narração opcional com Gemini a partir da prévia editada.</p><p>0.4.8 · Temas em preto, branco e cinza e guia de enquadramento com contorno duplo.</p><p>0.4.7 · Dragão transparente com ícones ajustados ao tamanho e cabeçalho de 48 px.</p><p>0.4.6 · Atalho na Área de Trabalho sem terminal e novo enquadramento do dragão.</p><p>0.4.4 · Dragão transparente como ícone padrão.</p><p>0.4.3 · Projetos locais e ícone personalizado.</p><p><b>0.3.1</b> · Enquadramento manual, miniaturas, informações, estimativas, player, tema escuro, janela e cópias verificadas.</p><p>0.3.0 · Atualizações assinadas e restauração.<br>0.2 · Ritmo uniforme sem pausas.<br>0.1 · Primeira montagem vertical.</p></details><details><summary>Instalar pacote local</summary>
 <small>Use apenas atualizações de uma fonte confiável. Cole o código enviado com o pacote e selecione o ZIP pequeno, sem extrair.</small>
 <label>SHA-256 da atualização<input autocomplete="off" id="sha" maxlength="64" placeholder="64 caracteres"></label>
 <button id="zip" onclick="send('zip',{sha:el('sha').value.trim()})">Selecionar ZIP e instalar</button></details>
@@ -291,9 +291,13 @@ footer{margin:14px 0}
 <label><input type="checkbox" id="digital528" onchange="send('digital528',{enabled:this.checked})"> Modo digital</label>
 <div id="tools528" hidden>
 <small id="last529"></small>
+<div id="ask530" hidden role="alert">
+<p>O teste pediu sua atenção. Abaixo de 24 FPS a imagem pode travar. Sem microfone o vídeo ficará sem áudio para sincronização. Depois de escolher, volte ao desenho em 5 segundos.</p>
+<div class="row" id="options530"></div></div>
+<details id="diag530" hidden><summary>Diagnóstico da captura</summary><small style="white-space:pre-line;overflow-wrap:anywhere" id="report530"></small></details>
 <h3>Gravar desenho na tela</h3>
 <p>Deixe o FireAlpaca aberto na tela principal. Clique abaixo, volte ao desenho em 5 segundos e arraste sobre a área desejada. Ao soltar, aguarde os testes de velocidade. Comece a desenhar após o sinal agudo. Esc cancela a seleção.</p>
-<small>Área fixa · tudo que aparecer por cima também será gravado. Desative notificações. Dois sinais graves indicam falha ou queda de FPS. Confira o status. Mantenha o editor aberto.</small>
+<small>Área fixa · tudo que aparecer por cima também será gravado. Desative notificações. Dois sinais graves indicam que você deve conferir o editor. Confira o status. Mantenha o editor aberto.</small>
 <p><label><input type="checkbox" id="mic528"> Gravar o primeiro microfone identificado para sincronização futura</label></p>
 <div class="row"><button class="primary" id="start528" onclick="send('record528',{mic:el('mic528').checked})">Selecionar área e gravar</button>
 <button onclick="send('folder528')">Abrir capturas</button></div>
@@ -1174,11 +1178,30 @@ async function send(op,more={}){
  
 
  el('sound').textContent=d.audio||'Sem narração. O som das gravações será removido.';el('mute').hidden=!d.audio;el('dir').textContent=d.folder;
+ el('diag530').hidden=!d.report530
+ if(el('report530').textContent!==(d.report530||'')){
+  el('report530').textContent=d.report530||''
+  el('diag530').open=!!d.ask530||!!d.report530&&!d.busy
+ }
+ el('ask530').hidden=!d.ask530
+ if(el('options530').dataset.request!==(d.ask530||'')){
+  el('options530').dataset.request=d.ask530||''
+  el('options530').replaceChildren()
+  if(d.ask530){
+   el('diag530').open=true
+   ;[...d.options530,'Cancelar'].forEach((label,i)=>{
+    const button=document.createElement('button');button.textContent=label;button.className='answer530'
+    button.onclick=()=>i===d.options530.length?send('cancel'):send('accept530',{request:d.ask530,option:i})
+    el('options530').append(button)
+   })
+   el('ask530').scrollIntoView({block:'center'})
+  }
+ }
  el('last529').textContent=d.last529?'Última captura · '+d.last529:''
  el('digital528').checked=!!d.digital528;el('tools528').hidden=!d.digital528
  el('cancel').textContent=d.record528?'Parar captura':'Cancelar'
  el('status').hidden=!d.msg;el('msg').textContent=d.msg;el('progress').value=d.progress;el('cancel').hidden=!d.busy;el('show').hidden=el('play').hidden=!d.ready;
- taskProgress(d);syncPanel(d);document.querySelectorAll('button,input,select').forEach(b=>b.disabled=d.busy&&!['cancel','stopCloud','stopAI','stop525','peekStop'].includes(b.id)&&b.textContent!=='Fechar');drawUpdate(d.updates,d.busy);renderAI(d,op);studioPanel(d,op);el('paperControl').hidden=el('mode').value!=='motion';speed();if(d.sync.active.drive)document.querySelectorAll('#drives button:not(#drivePause),#driveAuto').forEach(b=>b.disabled=true);if(d.partial526)el('bigScreen').disabled=false;show525(d);updatePeek(d,op);poll=d.busy||!!d.sync.active.id||d.updates.working;
+ taskProgress(d);syncPanel(d);document.querySelectorAll('button,input,select').forEach(b=>b.disabled=d.busy&&!b.classList.contains('answer530')&&!['cancel','stopCloud','stopAI','stop525','peekStop'].includes(b.id)&&b.textContent!=='Fechar');drawUpdate(d.updates,d.busy);renderAI(d,op);studioPanel(d,op);el('paperControl').hidden=el('mode').value!=='motion';speed();if(d.sync.active.drive)document.querySelectorAll('#drives button:not(#drivePause),#driveAuto').forEach(b=>b.disabled=true);if(d.partial526)el('bigScreen').disabled=false;show525(d);updatePeek(d,op);poll=d.busy||!!d.sync.active.id||d.updates.working;
  }catch(e){if(op==='aiKey')el('keyFeedback').textContent='Falha de comunicação com o editor. Tente novamente.';poll=false;el('status').hidden=false;el('msg').textContent='Conexão local interrompida. Abra o editor novamente.'}finally{pending=false}}
 send('state')
 </script></html>
