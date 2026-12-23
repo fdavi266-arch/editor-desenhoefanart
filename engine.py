@@ -326,6 +326,22 @@ def samples526(path):
   stream.read(8)
   return int.from_bytes(stream.read(4),'big')
 
+def paired531(pair,path,script,ids,crop,width,threads):
+ # Normalize both inputs to the same screen clock BEFORE applying the cut list.
+ height=width*16//9
+ top=height*7//10;bottom=height-top
+ speed=float(pair['speed']);shift=float(pair['shift'])-int(pair.get('delay',0))/1000
+ if not .95<=speed<=1.05 or not -10<shift<200:raise ValueError('Confira a sincronia do celular.')
+ sel="select='"+expr(ids)+"',settb=1/30,setpts=N,"
+ # Always use the original screen area, optionally cropped by the user.
+ graph=("[0:v:0]setpts=PTS-STARTPTS,fps=30,"+sel+crop+
+  f"scale={width}:{top}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={width}:{top}:(ow-iw)/2:(oh-ih)/2:color=0x141414,setsar=1,format=yuv420p[s];"+
+  f"[1:v:0]settb=AVTB,setpts=(PTS-STARTPTS-({shift:.8f})/TB)/{speed:.10f},fps=fps=30:start_time=0,"+sel+
+  f"scale={width}:{bottom}:force_original_aspect_ratio=increase:force_divisible_by=2,crop={width}:{bottom},setsar=1,format=yuv420p[c];"+
+  "[s][c]vstack=inputs=2:shortest=1[split531]")
+ script.write_text(graph,encoding='ascii')
+ return ['-threads',min(threads,2),'-i',path,'-threads',2,'-i',pair['path'],'-filter_complex_threads',2,'-filter_complex_script',script,'-map','[split531]','-an']
+
 def preview526(files,seq,folder,fit,cuts,audio,stats,resolve,identities,render_gpu,timed,notify,base,started):
  import hashlib,queue,secrets
  stats={} if stats is None else stats
@@ -400,7 +416,8 @@ def preview526(files,seq,folder,fit,cuts,audio,stats,resolve,identities,render_g
   for j,(original,ids) in enumerate(zip(files,seq)):
    check()
    if not len(ids):stats['segments'].append(0);continue
-   crop=framing(cuts.get(original,fit))
+   pair=stats.get('pairs531',{}).get(str(original))
+   crop=framing(cuts.get(original,'whole' if pair else fit))
    prefix='clip%d_'%j
    count=0
    # Reuse the matching prefix only. The remainder still uses source frame IDs.
@@ -408,7 +425,7 @@ def preview526(files,seq,folder,fit,cuts,audio,stats,resolve,identities,render_g
    keys=[]
    for block in blocks:
     identity=identities[j] if identities else None
-    key=hashlib.sha256(repr((identity,crop,block.tolist())).encode()).hexdigest() if cache and identity else None
+    key=hashlib.sha256(repr((identity,crop,block.tolist(),pair)).encode()).hexdigest() if cache and identity else None
     keys.append(key)
    def report(label,pending=0):
     cursor=min(len(ids),count+pending)
@@ -424,7 +441,7 @@ def preview526(files,seq,folder,fit,cuts,audio,stats,resolve,identities,render_g
    if count:report('cache')
    if count<len(ids) and not complete:
     f=resolve(original) if resolve else original
-    hw=choose_device(f,stats) if render_gpu else ''
+    hw=choose_device(f,stats) if render_gpu and not pair else ''
     if render_gpu and not hw:stats['renderFallback']=True
     threads=decode_threads();label=hw or f'CPU ({threads})'
     record(stats,f'Prévia {j+1} · {label}')
@@ -436,6 +453,8 @@ def preview526(files,seq,folder,fit,cuts,audio,stats,resolve,identities,render_g
     script.write_text(vf,encoding='ascii')
     progress=root/(prefix+'progress.txt')
     args=['-v','error','-nostats','-stats_period',1,'-progress',progress,*(hardware(hw) if hw else []),'-threads',threads,'-filter_threads',1,'-i',f,'-map','0:v:0','-an','-filter_script:v',script,'-frames:v',len(rest),'-fps_mode','passthrough','-c:v','libx264','-preset','ultrafast','-crf',22,'-threads:v',2,'-g',120,'-bf',0,'-f','segment','-segment_time',4,'-reset_timestamps',1,'-segment_list_type','csv','-segment_list','pipe:1',root/(prefix+'%04d.mp4')]
+    if pair:
+     args=args[:args.index('-threads')]+paired531(pair,f,script,rest,crop,360,threads)+args[args.index('-frames:v'):]
     proc=launch(args,stdout=sp.PIPE,stderr=sp.DEVNULL)
     events=queue.Queue()
     def pump(stream,events):
@@ -470,6 +489,7 @@ def preview526(files,seq,folder,fit,cuts,audio,stats,resolve,identities,render_g
       if count<len(ids) and n==120:publish()
      rc=proc.wait()
      if hw and (rc or count!=len(ids)):raise RetryCPU([row.tolist() for row in seq])
+     if pair and count!=len(ids):raise ValueError('Confira a duração do vídeo do celular e a sincronia.')
      if rc or not count:raise ValueError('Falha na prévia de '+original.name)
      for k,(path,n) in enumerate(new,first):
       store(keys[k],[(path,n)],len(blocks[k]))
@@ -502,6 +522,8 @@ def _export(files,folder,seconds=59,ending=4,mode='motion',fit='center',audio=No
  if not files:raise ValueError('Adicione pelo menos um vídeo.')
  if not folder.is_dir():raise ValueError('Escolha uma pasta para o resultado.')
  cuts=cuts or {};durations=durations or [0]*len(files)
+ pairs=(stats or {}).get('pairs531',{})
+ origins=[0]*len(files)
  scores=[None]*len(files)
  # Work backwards in cloud mode so the first clip is still available for rendering.
  order=list(range(len(files))) if frame_plan is None else []
@@ -514,7 +536,14 @@ def _export(files,folder,seconds=59,ending=4,mode='motion',fit='center',audio=No
  for k,j in enumerate(order):
   f=files[j]
   def note(t):timed(int(40*(elapsed+min(t,durations[j]))/sum(durations)) if min(durations)>0 else int(40*k/len(files)),f'Analisando {k+1}/{len(files)} · {f.name} · {t}s lidos','análise',elapsed+min(t,durations[j]),sum(durations) if min(durations)>0 else 0)
-  note(0);scores[j]=scan_cached(f,note,cuts.get(f,fit),mode,strength,identities[j] if identities else None,stats,resolve,gpu)
+  pair=pairs.get(str(f))
+  note(0);scores[j]=scan_cached(f,note,cuts.get(f,'whole' if pair else fit),mode,strength,identities[j] if identities else None,stats,resolve,gpu)
+  if pair:
+   stride=5 if mode=='pauses' else 15
+   lo=int(np.ceil(pair['begin']*30/stride));hi=int(pair['end']*30/stride)
+   scores[j]=scores[j][lo:hi]
+   if len(scores[j])<2:raise ValueError('Gravação muito curta entre os sinais.')
+   origins[j]=lo*stride
   elapsed+=durations[j]
  if order:record(stats,f'Análise com acesso aos arquivos {time.monotonic()-started:.1f} s')
  started=time.monotonic()
@@ -525,6 +554,7 @@ def _export(files,folder,seconds=59,ending=4,mode='motion',fit='center',audio=No
   seq,ncuts,removed=pause_plan(scores,seconds,ending)
   if stats is not None:stats.update(cuts=ncuts,removed=removed/30)
  else:seq=plan(scores,seconds,ending,mode)
+ if any(origins):seq=[a+start for a,start in zip(seq,origins)]
  if stats is not None:stats.update(segments=[],ids=[a.tolist() for a in seq])
  del scores
  total=sum(map(len,seq));done=0
@@ -556,9 +586,10 @@ def _export(files,folder,seconds=59,ending=4,mode='motion',fit='center',audio=No
      if not len(ids):
       if stats is not None:stats["segments"].append(0)
       continue
-     crop=framing(cuts.get(f,fit))
+     pair=pairs.get(str(f))
+     crop=framing(cuts.get(f,'whole' if pair else fit))
      if resolve:f=resolve(f)
-     hw=choose_device(f,stats) if render_gpu else ''
+     hw=choose_device(f,stats) if render_gpu and not pair else ''
      if render_gpu and not hw and stats is not None:stats['renderFallback']=True
      # Select on the original timeline before transferring frames or scaling.
      vf="setpts=PTS-STARTPTS,fps=30,select='"+expr(ids)+"',"+(DOWNLOAD if hw else '')+crop+f'scale={W}:{H}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={W}:{H}:(ow-iw)/2:(oh-ih)/2:color=0x141414,setsar=1,format=yuv420p'
@@ -570,7 +601,8 @@ def _export(files,folder,seconds=59,ending=4,mode='motion',fit='center',audio=No
      def report(pos):
       timed(base+int((98-base)*pos/span),f'Montando vídeo {j+1}/{len(files)} · {done/30:.1f}s prontos · '+label,'montagem',pos,span)
      report(offset)
-     dec=launch(['-v','error',*(hardware(hw) if hw else []),'-threads',threads,'-filter_threads',2,'-i',f,'-map','0:v:0','-an','-filter_script:v',script,'-frames:v',len(ids),'-fps_mode','passthrough','-threads:v',1,'-f','rawvideo','-'],stdout=sp.PIPE,stderr=err)
+     inputs=paired531(pair,f,script,ids,crop,W,threads) if pair else [*(hardware(hw) if hw else []),'-threads',threads,'-filter_threads',2,'-i',f,'-map','0:v:0','-an','-filter_script:v',script]
+     dec=launch(['-v','error',*inputs,'-frames:v',len(ids),'-fps_mode','passthrough','-threads:v',1,'-f','rawvideo','-'],stdout=sp.PIPE,stderr=err)
      try:
       size=W*H*3//2;count=0
       while True:
@@ -581,6 +613,7 @@ def _export(files,folder,seconds=59,ending=4,mode='motion',fit='center',audio=No
       if stats is not None:stats["segments"].append(count)
       rc=dec.wait()
       if hw and (rc or count!=len(ids)):raise RetryCPU([row.tolist() for row in seq])
+      if pair and count!=len(ids):raise ValueError('Celular incompleto ou ilegível. Confira a sincronia.')
       if rc or count<1:raise ValueError('Falha no processamento de '+f.name)
       offset+=spans[j];report(offset)
      finally:

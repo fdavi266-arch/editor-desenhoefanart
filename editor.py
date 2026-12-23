@@ -315,7 +315,10 @@ def work(options):
   if any(not source(f) and not drive_ready(f) for f in files):
    raise ValueError('Localize os vídeos ausentes ou reconecte o Drive.')
   state.update(diagnostic522='Preparando análise…')
-  stats={'report':lambda text:state.update(diagnostic522=text)}
+  pairs=pairs531()
+  for pair in pairs.values():
+   if stamp(Path(pair['path']))!=pair['stamp']:raise ValueError('Vídeo do celular ausente ou alterado. Reconecte a unidade ou vincule o celular novamente.')
+  stats={'pairs531':pairs,'report':lambda text:state.update(diagnostic522=text)}
   if options['quality']=='preview':
    stats.update(partial=partial526,previewCache=Path(scratch.name)/'parts526')
   if options['quality']=='full':options['captions']=caption_sheet(projects[current])
@@ -892,6 +895,10 @@ def replaceclip(i,f):
    while b:=fp.read(1024**2):h.update(b)
   if h.hexdigest()!=links[old]['key'].split('/')[-2]:raise ValueError('O vídeo escolhido difere da cópia verificada.')
   links[f]=links.pop(old)
+ if signalinfo531(old) and old!=f:
+  if stamp(f)[0]!=stamps[old][0]:raise ValueError('Localize a captura original para manter a sincronização.')
+  record=projects[current]['signals531'].pop(str(old));record['stamp']=stamp(f)
+  projects[current]['signals531'][str(f)]=record
  if old in cuts:cuts[f]=cuts.pop(old)
  files[i]=f;stamps[f]=stamp(f);inspect(f)
 def target():
@@ -1008,8 +1015,10 @@ def style_for(p):
  emphasis={'Sutil':'Pouca variação de tom, quase confidencial.','Equilibrada':'Varie a entonação como numa conversa.','Marcante':'Destaque palavras importantes com emoção, sem teatralizar.'}
  return 'Português brasileiro coloquial. Fala fluida, conecte as frases, sem pausas longas ou cadência de locutor. '+emphasis[feel]
 def timeline():
- return hashlib.sha256(up.encode([up.cfg.get('prefs') or defaults,
-   [[str(f),stamps.get(f),cuts.get(f)] for f in files]])).hexdigest()
+ data=[up.cfg.get('prefs') or defaults,[[str(f),stamps.get(f),cuts.get(f)] for f in files]]
+ pairs=pairs531()
+ if pairs:data.append(pairs)
+ return hashlib.sha256(up.encode(data)).hexdigest()
 def preview_info():
  p=projects.get(current,{}).get('preview') or {}
  if not p or p.get('timeline')!=timeline() or not p.get('stamp') or stamp(Path(p['path']))!=p['stamp']:return None
@@ -1626,6 +1635,8 @@ def blocked525(f,path=None,remote=None):
    if remote and r.get('id')==remote:return True
    if path and r.get('pc') and Path(r['pc']).resolve()==path.resolve():return True
   if path:
+   for item in p.get('signals531',{}).values():
+    if item.get('pair') and Path(item['pair']['path']).resolve()==path.resolve():return True
    for k in ('audio','mix','mixTrack','originalSpeech','burnedPath','final525'):
     if p.get(k) and Path(p[k]).resolve()==path.resolve():return True
  return False
@@ -2092,13 +2103,157 @@ def finish528(p):
  p.stdin.close()
  return p.returncode
 
+# Acoustic slate. Both markers carry the same random take identifier.
+def notes531(code,end):
+ return ([6,1] if end else [1,6])+list(code)+([2,0] if end else [4,7])
+
+def wave531(code,end):
+ import io,wave
+ np=engine.np
+ rate=24000
+ def tone(hz,duration):
+  t=np.arange(round(rate*duration))/rate
+  return .45*np.sin(2*np.pi*hz*t)*np.clip(np.minimum(t,duration-t)*100,0,1)
+ # Pre-roll wakes the audio device before the measured sequence.
+ a=[tone(600,.35),np.zeros(2400)]
+ for key in notes531(code,end):
+  a.extend([tone(900+key*200,.14),np.zeros(1440)])
+ buf=io.BytesIO()
+ with wave.open(buf,'wb') as wav:
+  wav.setnchannels(1);wav.setsampwidth(2);wav.setframerate(rate)
+  wav.writeframes((np.concatenate(a)*32767).astype('<i2').tobytes())
+ return buf.getvalue()
+
+def signal531(code,end):
+ if os.name!='nt':return None
+ try:
+  data=wave531(code,end)
+  fn=ctypes.windll.winmm.PlaySoundW
+  fn.argtypes=[ctypes.c_void_p,ctypes.c_void_p,ctypes.c_uint]
+  before=time.monotonic()
+  ok=fn(ctypes.create_string_buffer(data),None,6) # memory, synchronous, no default sound
+  if ok:return before+.45
+ except Exception:pass
+ return None
+
+def detect531(pcm,code,end):
+ np=engine.np
+ a=np.frombuffer(pcm,'<i2')
+ keys=notes531(code,end)
+ if len(a)<len(keys)*1600:return None
+ # 40 ms Fourier windows every 10 ms. Bound memory even for long takes.
+ count=1+(len(a)-320)//80
+ frames=np.lib.stride_tricks.as_strided(a,shape=(count,320),strides=(160,2))
+ win=np.hanning(320);levels=[]
+ for i in range(0,count,512):
+  block=frames[i:i+512]*win
+  spec=np.abs(np.fft.rfft(block,axis=1))**2
+  bins=np.arange(36,93,8)
+  target=spec[:,bins-1]+spec[:,bins]+spec[:,bins+1]
+  levels.append(target/(spec[:,8:].sum(axis=1,keepdims=True)+1e6))
+ power=np.vstack(levels)
+ n=count-20*(len(keys)-1)-10
+ if n<=0:return None
+ scores=np.stack([sum(power[20*j+k:20*j+k+n,f] for k in (1,4,7,10))/4 for j,f in enumerate(keys)])
+ good=(scores>.13).all(axis=0)
+ mean=scores.mean(axis=0)*good
+ k=int(mean.argmax())
+ if mean[k]<.36:return None
+ if np.any((mean>.36)&(np.abs(np.arange(n)-k)>35)):raise ValueError('Mais de um sinal igual. Use um vídeo do celular por gravação.')
+ strong=np.flatnonzero((mean>=mean[k]*.92)&(np.abs(np.arange(n)-k)<9))
+ return float(np.median(strong)/100+.005)
+
+def find531(phone,marks):
+ flags=getattr(sp,'CREATE_NO_WINDOW',0)
+ desc=sp.run([engine.FF,'-hide_banner','-nostdin','-i',str(phone)],capture_output=True,timeout=20,creationflags=flags).stderr.decode(errors='replace')
+ dur=re.search(r'Duration: (\d+):(\d+):([\d.]+)',desc)
+ if not dur or 'Video:' not in desc or 'Audio:' not in desc:raise ValueError('Escolha o vídeo original do celular com áudio.')
+ h,m,s=map(float,dur.groups());duration=h*3600+m*60+s
+ times=[]
+ for end in (False,True):
+  engine.check()
+  start=max(0,duration-90) if end else 0
+  state.update(msg='Procurando o sinal '+('final' if end else 'inicial')+' no celular…')
+  args=['-v','error','-ss',f'{start:.6f}','-threads',1,'-i',phone,'-t','90','-map','0:a:0','-vn','-ac',1,'-af','aresample=8000:first_pts=0','-f','s16le','-']
+  p=engine.launch(args,stdout=sp.PIPE,stderr=sp.DEVNULL)
+  try:
+   pcm=bytearray()
+   while True:
+    engine.check();b=p.stdout.read(32768)
+    if not b:break
+    pcm.extend(b)
+   if p.wait():raise ValueError('Não consegui ler o áudio do celular.')
+  finally:
+   if p.poll() is None:p.kill();p.wait()
+   p.stdout.close()
+  t=detect531(pcm,marks['code'],end)
+  if t is None:raise ValueError('Sinal '+('final' if end else 'inicial')+' não encontrado. Confira a tomada, o som e os primeiros e últimos 90 s.')
+  times.append(start+t)
+ a,b=marks['points']
+ speed=(times[1]-times[0])/(b-a)
+ shift=times[0]-a*speed
+ if abs(speed-1)>.02 or not -2<shift<100:raise ValueError('Os sinais não correspondem à duração da tela. Confira se houve pausas.')
+ return dict(path=str(phone),stamp=stamp(phone),shift=shift,speed=speed,delay=0,begin=a+1.60,end=b-.46)
+
+def pairjob531(f,phone):
+ global result
+ try:
+  before=stamp(phone)
+  item=projects[current]['signals531'][str(f)]
+  pair=find531(phone,item)
+  if before!=pair['stamp']:raise ValueError('O vídeo do celular mudou durante a leitura.')
+  engine.check()
+  with lock:
+   item['pair']=pair;saveproject();result=None
+  msg='Celular sincronizado. Gere a prévia para conferir a mesa e os traços.'
+ except engine.Cancelled:msg='Sincronização cancelada.'
+ except ValueError as e:msg=str(e)
+ except Exception:msg='Falha ao ler o celular ou salvar o projeto. Confira o arquivo e o espaço disponível.'
+ finally:
+  with lock:state.update(msg=msg,busy=False,taskKind='',taskLabel='',progress=0)
+
+def signalinfo531(f):
+ item=projects.get(current,{}).get('signals531',{}).get(str(f))
+ return item if item and item.get('stamp')==stamps.get(f) else None
+
+def pairs531():
+ return {str(f):item['pair'] for f in files if (item:=signalinfo531(f)) and item.get('pair')}
+
+def panel531(f):
+ item=signalinfo531(f)
+ if not item:return None
+ pair=item.get('pair',{})
+ return dict(name=Path(pair['path']).name if pair else '',delay=pair.get('delay',0))
+
+def pairaction531(op,d):
+ global result
+ f=files[int(d['index'])];item=signalinfo531(f)
+ if not item:raise ValueError('Esta captura não tem dois sinais. Grave uma nova tomada com a versão 0.5.31.')
+ if op=='pair531':
+  chosen=pick('locate')
+  if not chosen:return
+  if chosen[0] in files:raise ValueError('Escolha o vídeo da mesa separado da lista de gravações.')
+  engine.stop.clear()
+  state.update(busy=True,taskKind='video',taskLabel='Sincronizar celular',progress=0,msg='Lendo o áudio do celular…')
+  threading.Thread(target=pairjob531,args=(f,chosen[0]),daemon=True).start()
+  return
+ if op=='unlink531':item.pop('pair',None)
+ else:item['pair']['delay']=max(-1500,min(1500,int(d['delay'])))
+ result=None;saveproject();state.update(msg='Montagem atualizada. Gere a prévia novamente.')
+
 def run528(rect,codec,dest,mic,backend='GDI'):
  p,info,reader=progress529(capture_args528(rect,codec,dest,mic,backend))
  started=time.monotonic();last=started;reason='';size=0;tick=-1
  history=[];warned=False;mode=tag529(backend,codec)
+ code531=[secrets.randbelow(8) for _ in range(5)]
+ trial530.marks=None;first531=None;last531=None
  try:
   while p.poll()==None:
-   if screen528.wait(.1) or stop529():break
+   if screen528.wait(.1) or stop529():
+    if first531:
+     state.update(msg='Sinal final · mantenha o celular gravando…')
+     last531=signal531(code531,True)
+    break
    now=time.monotonic();elapsed=int(now-started)
    if elapsed==tick:continue
    tick=elapsed
@@ -2109,7 +2264,10 @@ def run528(rect,codec,dest,mic,backend='GDI'):
    if now-last>16:reason='Gravação sem progresso.';break
    frames=info['frames']
    if frames and not state.get('live528'):
-    state.update(live528=True);tone529(880)
+    state.update(live528=True,msg='Emitindo sinal inicial…')
+    first531=signal531(code531,False)
+    if first531 is None:tone529(880)
+    history=[];continue
    if frames:history=(history+[(now,frames)])[-6:]
    fps='medindo FPS'
    if len(history)==6:
@@ -2121,6 +2279,7 @@ def run528(rect,codec,dest,mic,backend='GDI'):
    state.update(msg=f'{"Gravando" if state.get("live528") else "Iniciando"} · {mode} · {fps} · {elapsed//60:02}:{elapsed%60:02} · {n/1e6:.1f} MB · Ctrl + Shift + F9 para parar')
   else:reason='Captura interrompida pelo gravador.'
  finally:
+  if first531 and last531:trial530.marks=(code531,first531,last531,time.monotonic())
   code=finish528(p);reader.join(2)
   state.update(frames529=info['frames'],source529=mode+(' com microfone' if mic else ' sem microfone'),warning529=warned)
   if code:reason=problem530(info,code)
@@ -2156,6 +2315,7 @@ def record528(use_mic):
    dest=root/('Tela_'+time.strftime('%Y%m%d_%H%M%S')+'_'+secrets.token_hex(3)+'.mp4')
    if screen528.is_set():return
    state.update(msg=f'Iniciando · {tag529(backend,enc)} · teste {rate:.1f} FPS',frames529=0,warning529=False)
+   trial530.marks=None
    reason=run528(rect,enc,dest,mic,backend)
    if state.get('live528') or screen528.is_set() or (dest.exists() and dest.stat().st_size>2048):break
   state.update(msg='Conferindo a gravação…')
@@ -2165,6 +2325,16 @@ def record528(use_mic):
   avg=fps529(state.get('frames529',0),meta[dest]['duration'])
   summary=f"{state.get('source529','')} · média {avg:.1f} FPS"
   if avg<24 or state.get('warning529'):reason+=' Queda de FPS detectada.'
+  if trial530.marks:
+   key,one,two,stopped=trial530.marks
+   # Project both marker positions from the same clock onto the finalized MP4.
+   origin=stopped-meta[dest]['duration']
+   a,b=one-origin,two-origin
+   if a>=0 and b-a>=5:
+    projects[current].setdefault('signals531',{})[str(dest)]=dict(code=key,points=[a,b],stamp=stamp(dest))
+    summary+=' · Sinais registrados'
+   else:summary+=' · Sinais incompletos ou tomada curta'
+  else:summary+=' · Sem sinais de sincronização'
   projects[current]['capture529']=summary+(' · Confira possíveis travamentos.' if reason else '')
   with lock:
    files.append(dest);stamps[dest]=stamp(dest);revision+=1;result=None
@@ -2203,6 +2373,10 @@ def act(op,d):
   state.update(busy=True,record528=True,live528=False,taskKind='video',taskLabel='Captura',progress=0,msg='Preparando a captura…')
   threading.Thread(target=record528,args=(bool(d.get('mic')),),daemon=True).start();return
  if state['busy']:return
+ if op in ('pair531','delay531','unlink531'):
+  if activeJob:raise ValueError('Aguarde a transferência ou pause o Drive.')
+  cleanup525.clear();state.pop('review525',None)
+  pairaction531(op,d);return
  if op=='peek526':start_peek526(d);return
  if op in ('review525','locate525','erase525'):cleanup_start525(op,d);return
  if op in ('open','new','duplicate','deleteproject','rename','add','remove','run','locate','driveAuth','driveForget'):
@@ -2291,6 +2465,7 @@ def act(op,d):
   chosen=pick(op)
   if not chosen:return
   if op=='add':
+   if any(str(f)==v['path'] for f in chosen for v in pairs531().values()):raise ValueError('A câmera da mesa já está vinculada à tela.')
    if any(f in files and stamp(f)!=stamps.get(f) for f in chosen):raise ValueError('Há uma gravação diferente com o mesmo caminho. Renomeie o novo arquivo e adicione novamente.')
    for f in chosen:
     if f not in files:
@@ -2386,7 +2561,7 @@ class Handler(BaseHTTPRequestHandler):
      if op in ('new','rename','deleteproject','finish','duplicate','locate','frame','prefs','add','remove','up','down','mute','audio','folder','run'):saveproject()
    except Exception as e:state.update(msg=str(e))
    pump()
-   res=dict(state,last529=projects[current].get('capture529',''),digital528=projects[current].get('digital528',False),studio=studio_state(),perf=dict(renderGPU=up.cfg.get('render517',False),fastTemp=up.cfg.get('fastTemp514',False),idle=up.cfg.get('idle514',False),gpu=up.cfg.get('gpu514',False),preparing=idleLabel),archive=archive_panel(),sync=dict(active=dict(activeJob),eco=engine.economical()),aiSeconds=int(time.monotonic()-state['aiStarted']) if state.get('aiStarted') else None,keyAccepted=keyAccepted,ai=ai_panel(),current=current,rev=revision,outputID=hashlib.sha256(str(result).encode()).hexdigest()[:20] if result else '',projects=[dict(**summary(p),id=i,cover=cover(p),name=p['name'],finished=p['finished'],count=len(p.get('clips',[]))) for i,p in projects.items()],savedIcon=icon.is_file(),icon=icon.stat().st_mtime_ns if custom_icon() else 0,dark=up.cfg.get("dark",False),window=up.cfg.get("window",False),meta=[dict(meta.get(f,{}),rect=cuts.get(f),bytes=(stamps.get(f) or [0])[0],driveStatus=drive_status(f),temporary=drive_ready(f) and not source(f),copies='Cópia no PC' if durable(f) else '',missing=not source(f)) for f in files],updates=up.status(),files=[f.name for f in files],audio=audio.name if audio else '',folder=str(target() if files else folder or 'Pasta do primeiro vídeo'),ready=bool(result))
+   res=dict(state,last529=projects[current].get('capture529',''),digital528=projects[current].get('digital528',False),studio=studio_state(),perf=dict(renderGPU=up.cfg.get('render517',False),fastTemp=up.cfg.get('fastTemp514',False),idle=up.cfg.get('idle514',False),gpu=up.cfg.get('gpu514',False),preparing=idleLabel),archive=archive_panel(),sync=dict(active=dict(activeJob),eco=engine.economical()),aiSeconds=int(time.monotonic()-state['aiStarted']) if state.get('aiStarted') else None,keyAccepted=keyAccepted,ai=ai_panel(),current=current,rev=revision,outputID=hashlib.sha256(str(result).encode()).hexdigest()[:20] if result else '',projects=[dict(**summary(p),id=i,cover=cover(p),name=p['name'],finished=p['finished'],count=len(p.get('clips',[]))) for i,p in projects.items()],savedIcon=icon.is_file(),icon=icon.stat().st_mtime_ns if custom_icon() else 0,dark=up.cfg.get("dark",False),window=up.cfg.get("window",False),meta=[dict(meta.get(f,{}),duo531=panel531(f),rect=cuts.get(f),bytes=(stamps.get(f) or [0])[0],driveStatus=drive_status(f),temporary=drive_ready(f) and not source(f),copies='Cópia no PC' if durable(f) else '',missing=not source(f)) for f in files],updates=up.status(),files=[f.name for f in files],audio=audio.name if audio else '',folder=str(target() if files else folder or 'Pasta do primeiro vídeo'),ready=bool(result))
    try:self.reply(json.dumps(res).encode(),'application/json')
    finally:
     if res.get('closing'):server.shutdown()
