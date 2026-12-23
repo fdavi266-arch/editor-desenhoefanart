@@ -291,7 +291,11 @@ def work(options):
   notify.estimate=clock.estimate
   prev=preview_info()
   track=None if ai_panel()['stale'] else audio
-  if options['quality']=='preview' and reuse_preview(prev,track):return
+  refresh=(options['quality']=='preview' and options['mode']=='motion'
+           and options.get('strength') in ('balanced','strong','focus')
+           and (prev or {}).get('selection')!=521
+           and all(source(f) or drive_ready(f) for f in files))
+  if options['quality']=='preview' and not refresh and reuse_preview(prev,track):return
   if any(not source(f) and not drive_ready(f) for f in files):
    raise ValueError('Localize os vídeos ausentes ou reconecte o Drive.')
   stats={}
@@ -302,7 +306,7 @@ def work(options):
   options['render_gpu']=up.cfg.get('render517',False)
   options['gpu']=up.cfg.get('gpu514',False)
   saved=projects[current].get('preview') or {}
-  if saved.get('timeline')==timeline() and saved.get('ids') and not (projects[current].get('manual') and options['quality']=='preview'):
+  if not refresh and saved.get('timeline')==timeline() and saved.get('ids') and not (projects[current].get('manual') and options['quality']=='preview'):
    options['frame_plan']=saved['ids']
   with tempfile.TemporaryDirectory(dir=scratch.name) as tmp:
    resolver=MediaResolver(inputs,Path(tmp));resolver.clock=clock
@@ -313,7 +317,7 @@ def work(options):
   if options['quality']=='preview':
    with lock:
     projects[current].update(basePreview=None,manual=[])
-    projects[current]['preview']=dict(sound=audio_id(track),ids=[row[:n] for row,n in zip(stats['ids'],stats['segments'])],path=str(result),stamp=stamp(result),timeline=timeline(),seconds=count/30,segments=stats.get('segments',[]))
+    projects[current]['preview']=dict(selection=521,sound=audio_id(track),ids=[row[:n] for row,n in zip(stats['ids'],stats['segments'])],path=str(result),stamp=stamp(result),timeline=timeline(),seconds=count/30,segments=stats.get('segments',[]))
     saveproject()
   detail=(" · Pausas cortadas: %d (%.1f s das gravações)"%(stats["cuts"],stats["removed"])) if "cuts" in stats else ""
   if stats.get('downloads'):detail+=' · Temporários do Drive liberados'

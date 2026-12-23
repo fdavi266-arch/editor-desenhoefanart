@@ -40,30 +40,60 @@ def paper_score(frames):
  # A broad obstruction should not outweigh a few new pencil lines.
  return min(1.,float(np.minimum(change,32).sum())/950) if (delta>18).mean()<.14 else 0.
 
-def transient_weight(ring):
- # Discount temporary objects when the same pixels return to their previous state.
- npast,center,future=ring[1],ring[4],ring[7]
- change=np.minimum(np.abs(center-npast),np.abs(center-future))
- fleeting=((change>14)&(np.abs(npast-future)<9)).mean()
- return max(.025,1.-min(1.,fleeting/.045)**.7)
+def gesture(ring,ink,strength):
+ # Return-to-background after a hand or pencil passes over the page.
+ # Compare 1.5 s on each side, using the existing nine-sample window.
+ before,now,after=ring[1],ring[4],ring[7]
+ fleeting=(np.minimum(before,after)-now>17)&(np.abs(before-after)<10)
+ area=np.count_nonzero(fleeting)
+ if area<22:return 1.,False
+ # Long thin objects laid across the sheet, including diagonal pencils.
+ rows,cols=np.nonzero(fleeting)
+ width=int(cols.max()-cols.min()+1)
+ height=int(rows.max()-rows.min()+1)
+ thin=False
+ if 28<=area<=500 and max(width,height)>=34:
+  # A rotated line also has low variance perpendicular to its main axis.
+  x=cols-cols.mean();y=rows-rows.mean()
+  xx=x@x;yy=y@y;xy=x@y
+  thin=(xx*yy-xy*xy)<6*area*(xx+yy) and max(xx,yy)>65*area
+ limit={'balanced':600,'strong':410,'focus':270}[strength]
+ reject=ink<.045 and (area>=limit or thin)
+ # Prefer visible new strokes even when the hand briefly covers the sheet.
+ penalty=min(.97,area/float(limit))
+ return 1.-penalty*(1.-min(.9,ink*3)),reject
+
+def obstruction(raw):
+ # White drawing paper on a warm desk. Ignore normal hand-sized areas.
+ u,v=np.frombuffer(raw,np.uint8,offset=10240).reshape(2,40,64)
+ warm=(u<119)&(v>129)
+ return warm[:14].mean()>.62 or warm.mean()>.54
 
 def analyze(file,progress,fit,strength='off'):
+ clean=strength in ('balanced','strong','focus')
+ blocked=[]
+ fmt='yuv420p' if clean else 'gray'
+ size=15360 if clean else 10240
  with tempfile.TemporaryFile() as err:
-  p=launch(['-v','error','-threads',decode_threads(),*getattr(worker,'hardware',[]),'-i',file,'-map','0:v:0','-an','-vf','setpts=PTS-STARTPTS,fps=2,'+framing(fit)+'scale=128:80:flags=fast_bilinear,format=gray','-f','rawvideo','-'],stdout=sp.PIPE,stderr=err)
+  p=launch(['-v','error','-threads',decode_threads(),*getattr(worker,'hardware',[]),'-i',file,'-map','0:v:0','-an','-vf','setpts=PTS-STARTPTS,fps=2,'+framing(fit)+'scale=128:80:flags=fast_bilinear,format='+fmt,'-f','rawvideo','-'],stdout=sp.PIPE,stderr=err)
   scores=[];prev=None;ring=[];paper=[];transients=[]
   try:
    while True:
-    check();b=p.stdout.read(128*80)
-    if len(b)!=10240:break
-    a=np.frombuffer(b,np.uint8).reshape(80,128)[4:76,16:112].astype('float32')
+    check();b=p.stdout.read(size)
+    if len(b)!=size:break
+    a=np.frombuffer(b,np.uint8,count=10240).reshape(80,128)[4:76,16:112].astype('float32')
+    if clean:
+     blocked.append(obstruction(b))
+     a=(a-16)*(255/219)
     d=0 if prev is None else np.abs(a-prev).mean()
     if strength!='off':
      normalized=a-a.mean()
      if not ring:ring=[normalized]*4
      ring.append(normalized)
      if len(ring)==9:
-      if strength=='focus':transients.append(transient_weight(ring))
-      paper.append(paper_score(ring));ring.pop(0)
+      paper.append(paper_score(ring))
+      if clean:transients.append(gesture(ring,paper[-1],strength))
+      ring.pop(0)
     prev=a
     # Keep some time for faint, slow pencil work. Limit large page movements.
     scores.append((.14+min(1.2,max(0,(d-1)/8)))*(.24 if d>36 or (a<75).mean()>.45 else 1))
@@ -75,12 +105,20 @@ def analyze(file,progress,fit,strength='off'):
    while len(paper)<len(scores):
     ring.append(ring[-1])
     if len(ring)==9:
-      if strength=='focus':transients.append(transient_weight(ring))
-      paper.append(paper_score(ring));ring.pop(0)
+      paper.append(paper_score(ring))
+      if clean:transients.append(gesture(ring,paper[-1],strength))
+      ring.pop(0)
    blend={'soft':.50,'balanced':.84,'strong':.97,'focus':.96}[strength]
    scores=(1-blend)*np.asarray(scores)+blend*(.055+np.asarray(paper))
   smooth=np.convolve(np.pad(scores,3,mode='edge'),[.04,.1,.2,.32,.2,.1,.04],'valid')
-  if strength=='focus':smooth*=np.asarray(transients)
+  if clean:
+   weights,gestures=zip(*transients)
+   smooth*=np.asarray(weights)
+   combined=np.logical_or(blocked,gestures)
+   if combined.mean()<=.35:blocked=combined
+  # Never discard most of a clip if lighting/paper colour breaks the assumption.
+  if clean and sum(blocked)<=len(blocked)*.35:
+   smooth[blocked]=0
   return smooth
 def scan_pauses(file,progress,fit):
  crop=framing(fit)
@@ -146,9 +184,21 @@ def plan(scores,seconds,ending,mode):
  result=[]
  for k,(s,n,q) in enumerate(zip(scores,lengths,quotas)):
   weights=np.repeat(s,15)[:n] if mode!='uniform' else np.ones(n)
+  good=None
+  if np.any(weights==0):
+   good=np.flatnonzero(weights)
+   if len(good)>=q:
+    weights=weights[good]
+    available=len(good)
+   else:
+    good=None
+    weights=np.maximum(weights,.00001)
+    available=n
+  else:available=n
   acc=np.cumsum(weights);ids=np.searchsorted(acc,(np.arange(q)+.5)*acc[-1]/q)
-  ids=np.minimum(ids,np.arange(q)+n-q)
+  ids=np.minimum(ids,np.arange(q)+available-q)
   ids=np.maximum.accumulate(ids-np.arange(q))+np.arange(q)
+  if good is not None:ids=good[ids]
   if k==len(scores)-1 and tail:ids=np.r_[ids,np.arange(n,n+tail)]
   result.append(ids)
  return result
@@ -187,13 +237,13 @@ def scan_cached(f,note,fit,mode,strength,identity,stats,resolve=None,gpu=False):
   if gpu and stats is not None:stats['fallback']=True
   return scan()
  if identity is None:return compute()
- key=hashlib.sha256(repr(('qsv514' if gpu else 'scan58',identity,fit,mode=='pauses',strength if mode=='motion' else 'off')).encode()).hexdigest()
+ key=hashlib.sha256(repr((('gesture521'+str(gpu)) if mode=='motion' and strength in ('balanced','strong','focus') else ('qsv514' if gpu else 'scan58'),identity,fit,mode=='pauses',strength if mode=='motion' else 'off')).encode()).hexdigest()
  folder=__import__('updates').STORE/'analises58'
  path=folder/(key+'.npy')
  try:
   if path.stat().st_size<8*1024**2:
    arr=np.load(path,allow_pickle=False)
-   if arr.ndim==1 and arr.dtype==(np.bool_ if mode=='pauses' else np.float64) and (mode=='pauses' or (arr.size and np.all(np.isfinite(arr)&(arr>0)))):
+   if arr.ndim==1 and arr.dtype==(np.bool_ if mode=='pauses' else np.float64) and (mode=='pauses' or (arr.size and arr.max()>0 and np.all(np.isfinite(arr)&(arr>=0)))):
     if stats is not None:stats['hits']=stats.get('hits',0)+1
     return arr
  except (OSError,ValueError,EOFError):pass
