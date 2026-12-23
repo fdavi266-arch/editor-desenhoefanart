@@ -9,20 +9,27 @@ def check():
  if getattr(worker,'idle',False):
   if not worker.allowed():raise Cancelled()
  elif stop.is_set():raise Cancelled()
-def economical():
- if os.name!='nt':return False
+def free_mb():
+ if os.name!='nt':return None
  try:
   import ctypes
   # MEMORYSTATUSEX starts with two DWORDs followed by seven 64-bit fields.
   status=(ctypes.c_ulonglong*8)()
   status[0]=64
-  return not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)) or status[2]<1536*1024**2
- except Exception:return True
+  if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):return status[2]//1024**2
+ except Exception:pass
+ return 768
+
+def economical():
+ mb=free_mb()
+ return mb is not None and mb<1536
 
 def decode_threads():
  if getattr(worker,'idle',False):return 1
  cores=os.cpu_count() or 4
- return min(3 if economical() else 6,max(1,cores//2))
+ mb=free_mb()
+ limit=6 if mb is None or mb>=1536 else 4 if mb>=1024 else 3 if mb>=512 else 2
+ return min(limit,max(1,cores//2))
 
 def launch(args,**kw):
  return sp.Popen([FF,'-hide_banner','-nostdin',*map(str,args)],creationflags=getattr(sp,'CREATE_NO_WINDOW',0)|(getattr(sp,'BELOW_NORMAL_PRIORITY_CLASS',0) if economical() or getattr(worker,"idle",False) else 0),**kw)
@@ -75,7 +82,7 @@ def analyze(file,progress,fit,strength='off'):
  fmt='yuv420p' if clean else 'gray'
  size=15360 if clean else 10240
  with tempfile.TemporaryFile() as err:
-  p=launch(['-v','error','-threads',decode_threads(),*getattr(worker,'hardware',[]),'-i',file,'-map','0:v:0','-an','-vf','setpts=PTS-STARTPTS,fps=2,'+framing(fit)+'scale=128:80:flags=fast_bilinear,format='+fmt,'-f','rawvideo','-'],stdout=sp.PIPE,stderr=err)
+  p=launch(['-v','error','-threads',decode_threads(),*getattr(worker,'hardware',[]),'-filter_threads',2,'-i',file,'-map','0:v:0','-an','-vf','setpts=PTS-STARTPTS,fps=2,'+getattr(worker,'download','')+framing(fit)+'scale=128:80:flags=fast_bilinear,format='+fmt,'-threads:v',1,'-f','rawvideo','-'],stdout=sp.PIPE,stderr=err)
   scores=[];prev=None;ring=[];paper=[];transients=[]
   try:
    while True:
@@ -122,9 +129,9 @@ def analyze(file,progress,fit,strength='off'):
   return smooth
 def scan_pauses(file,progress,fit):
  crop=framing(fit)
- vf='setpts=PTS-STARTPTS,fps=6,'+crop+'scale=144:144,format=gray'
+ vf='setpts=PTS-STARTPTS,fps=6,'+getattr(worker,'download','')+crop+'scale=144:144,format=gray'
  with tempfile.TemporaryFile() as err:
-  p=launch(['-v','error','-threads',decode_threads(),*getattr(worker,'hardware',[]),'-i',file,'-map','0:v:0','-an','-vf',vf,'-f','rawvideo','-'],stdout=sp.PIPE,stderr=err)
+  p=launch(['-v','error','-threads',decode_threads(),*getattr(worker,'hardware',[]),'-filter_threads',2,'-i',file,'-map','0:v:0','-an','-vf',vf,'-threads:v',1,'-f','rawvideo','-'],stdout=sp.PIPE,stderr=err)
   prev=None; quiet=[]
   try:
    while True:
@@ -195,7 +202,7 @@ def plan(scores,seconds,ending,mode):
     weights=np.maximum(weights,.00001)
     available=n
   else:available=n
-  acc=np.cumsum(weights);ids=np.searchsorted(acc,(np.arange(q)+.5)*acc[-1]/q)
+  acc=np.cumsum(weights,out=weights);ids=np.searchsorted(acc,(np.arange(q)+.5)*acc[-1]/q)
   ids=np.minimum(ids,np.arange(q)+available-q)
   ids=np.maximum.accumulate(ids-np.arange(q))+np.arange(q)
   if good is not None:ids=good[ids]
@@ -208,32 +215,22 @@ def expr(ids):
  if len(ids)<=3:return '('+'+'.join('eq(n,%d)'%n for n in ids)+')'
  j=len(ids)//2
  return 'if(lt(n,%d),%s,%s)'%(ids[j],expr(ids[:j]),expr(ids[j:]))
-def qsv_matches(path):
- # Try hardware decoding on a small sample first. Never use it to encode.
- samples=[]
- for hw in (['-hwaccel','qsv'],[]):
-  check()
-  try:
-   p=sp.run([FF,'-v','error','-nostdin',*hw,'-i',str(path),'-map','0:v:0','-an','-frames:v','12','-vf','scale=128:80:flags=fast_bilinear,format=gray','-f','rawvideo','-'],capture_output=True,timeout=12,creationflags=getattr(sp,'CREATE_NO_WINDOW',0))
-  except (OSError,sp.TimeoutExpired):return False
-  if p.returncode or len(p.stdout)!=12*128*80:return False
-  samples.append(p.stdout)
- return samples[0]==samples[1]
-
 def scan_cached(f,note,fit,mode,strength,identity,stats,resolve=None,gpu=False):
  import hashlib
  # Cache only small numeric arrays, never decoded video frames.
  def compute():
   path=resolve(f) if resolve else f
   def scan():return scan_pauses(path,note,fit) if mode=='pauses' else analyze(path,note,fit,strength if mode=='motion' else 'off')
-  if gpu and qsv_matches(path):
-   worker.hardware=['-hwaccel','qsv']
+  device=choose_device(path,stats) if gpu else ''
+  if device:
+   worker.hardware=hardware(device)
+   worker.download=DOWNLOAD
    try:
     a=scan()
-    if stats is not None:stats['qsv']=True
+    record(stats,'Análise em '+device)
     return a
-   except (OSError,ValueError):pass
-   finally:worker.hardware=[]
+   except (OSError,ValueError):record(stats,'Falha na análise em '+device+' · usando CPU')
+   finally:worker.hardware=[];worker.download=''
   if gpu and stats is not None:stats['fallback']=True
   return scan()
  if identity is None:return compute()
@@ -260,21 +257,55 @@ def scan_cached(f,note,fit,mode,strength,identity,stats,resolve=None,gpu=False):
  except OSError:pass
  return arr
 
-QSV=['-hwaccel','qsv','-hwaccel_output_format','qsv']
 DOWNLOAD='hwdownload,format=nv12,format=yuv420p,'
-def render_probe(path,crop):
- # Require identical cropped pixels from twelve frames before trying QSV.
- samples=[]
- for hw in (QSV,[]):
-  check()
-  vf=(DOWNLOAD if hw else '')+crop+'format=yuv420p'
-  try:
-   p=sp.run([FF,'-v','error','-nostdin',*hw,'-threads',str(decode_threads()),'-i',str(path),'-map','0:v:0','-an','-frames:v','12','-vf',vf,'-f','framemd5','-'],capture_output=True,timeout=12,creationflags=getattr(sp,'CREATE_NO_WINDOW',0))
-  except (OSError,sp.TimeoutExpired):return False
-  rows=[line.split(b',')[-1] for line in p.stdout.splitlines() if line.startswith(b'0,')]
-  if p.returncode or p.stderr or len(rows)!=12:return False
-  samples.append(rows)
- return samples[0]==samples[1]
+def hardware(device):
+ api={'Quick Sync':'qsv','D3D11VA':'d3d11va'}[device]
+ return ['-xerror','-hwaccel',api,'-hwaccel_output_format','qsv' if api=='qsv' else 'd3d11','-extra_hw_frames','8']
+
+def record(stats,line):
+ if stats is None:return
+ lines=stats.setdefault('diagnostics',[])
+ if line not in lines:lines.append(line)
+ if stats.get('report'):stats['report'](' · '.join(lines))
+
+def sample(path,device):
+ check()
+ vf=(DOWNLOAD if device else '')+'format=yuv420p'
+ args=[FF,'-v','error','-nostdin',*(hardware(device) if device else []),'-threads',str(decode_threads()),'-filter_threads','2','-i',str(path),'-map','0:v:0','-an','-frames:v','12','-vf',vf,'-fps_mode','passthrough','-threads:v','1','-f','framemd5','-']
+ try:p=sp.run(args,capture_output=True,timeout=12,creationflags=getattr(sp,'CREATE_NO_WINDOW',0))
+ except sp.TimeoutExpired:return None,'tempo de teste excedido'
+ except OSError:return None,'falha ao iniciar FFmpeg'
+ if p.returncode or p.stderr:
+  err=p.stderr.lower()
+  if b'no device' in err or b'device creation' in err:return None,'dispositivo indisponível'
+  if b'unsupported' in err or b'not supported' in err:return None,'formato ou recurso sem suporte'
+  if b'not found' in err or b'unrecognized' in err:return None,'recurso ausente no FFmpeg'
+  return None,'falha de decodificação ou conversão'
+ rows=[line.split(b',')[-1].strip() for line in p.stdout.splitlines() if line.startswith(b'0,')]
+ return (rows,'') if len(rows)==12 else (None,'amostra incompleta')
+
+def choose_device(path,stats):
+ # Reuse validation only within this job and for the same local file.
+ st=path.stat()
+ key=(str(path),st.st_size,st.st_mtime_ns)
+ cache=stats.setdefault('probes',{}) if stats is not None else {}
+ if key in cache:return cache[key]
+ reference=None
+ for device in ('Quick Sync','D3D11VA'):
+  rows,reason=sample(path,device)
+  if rows:
+   if reference is None:
+    reference,error=sample(path,'')
+    if not reference:
+     record(stats,'Teste de referência CPU · '+error)
+     break
+   if rows==reference:
+    cache[key]=device
+    return device
+   reason='pixels diferentes da CPU'
+  record(stats,device+' · '+reason)
+ cache[key]=''
+ return ''
 
 class RetryCPU(Exception):pass
 
@@ -284,6 +315,7 @@ def export(files,folder,*args,render_gpu=False,**kw):
   except RetryCPU as exc:
    check()
    # Discard the entire partial render, including any frames emitted before failure.
+   record(kw.get('stats'),'Falha durante a montagem · repetindo na CPU')
    if kw.get('stats') is not None:kw['stats'].update(renderFallback=True,renderQSV=False)
    kw['frame_plan']=exc.args[0]
  return _export(files,folder,*args,**kw)
@@ -296,6 +328,7 @@ def _export(files,folder,seconds=59,ending=4,mode='motion',fit='center',audio=No
  # Work backwards in cloud mode so the first clip is still available for rendering.
  order=list(range(len(files))) if frame_plan is None else []
  if resolve and getattr(resolve,'remote',False):order.reverse()
+ started=time.monotonic()
  elapsed=0
  def timed(a,b,phase,pos,limit):
   if hasattr(notify,'estimate'):b+=notify.estimate(phase,pos,limit)
@@ -305,6 +338,8 @@ def _export(files,folder,seconds=59,ending=4,mode='motion',fit='center',audio=No
   def note(t):timed(int(40*(elapsed+min(t,durations[j]))/sum(durations)) if min(durations)>0 else int(40*k/len(files)),f'Analisando {k+1}/{len(files)} · {f.name} · {t}s lidos','análise',elapsed+min(t,durations[j]),sum(durations) if min(durations)>0 else 0)
   note(0);scores[j]=scan_cached(f,note,cuts.get(f,fit),mode,strength,identities[j] if identities else None,stats,resolve,gpu)
   elapsed+=durations[j]
+ if order:record(stats,f'Análise com acesso aos arquivos {time.monotonic()-started:.1f} s')
+ started=time.monotonic()
  if frame_plan is not None:
   seq=[np.asarray(row,dtype=int) for row in frame_plan]
   if len(seq)!=len(files) or not any(map(len,seq)):raise ValueError('Gere outra prévia.')
@@ -313,6 +348,7 @@ def _export(files,folder,seconds=59,ending=4,mode='motion',fit='center',audio=No
   if stats is not None:stats.update(cuts=ncuts,removed=removed/30)
  else:seq=plan(scores,seconds,ending,mode)
  if stats is not None:stats.update(segments=[],ids=[a.tolist() for a in seq])
+ del scores
  total=sum(map(len,seq));done=0
  # Decode time depends on the distance to the last selected source frame.
  spans=[int(row[-1])+1 if len(row) else 0 for row in seq]
@@ -342,16 +378,19 @@ def _export(files,folder,seconds=59,ending=4,mode='motion',fit='center',audio=No
       continue
      crop=framing(cuts.get(f,fit))
      if resolve:f=resolve(f)
-     hw=render_gpu and render_probe(f,crop)
-     if stats is not None and render_gpu:stats['renderQSV' if hw else 'renderFallback']=True
+     hw=choose_device(f,stats) if render_gpu else ''
+     if render_gpu and not hw and stats is not None:stats['renderFallback']=True
      # Select on the original timeline before transferring frames or scaling.
      vf="setpts=PTS-STARTPTS,fps=30,select='"+expr(ids)+"',"+(DOWNLOAD if hw else '')+crop+f'scale={W}:{H}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={W}:{H}:(ow-iw)/2:(oh-ih)/2:color=0x141414,setsar=1,format=yuv420p'
      script=Path(d)/'select.txt';script.write_text(vf,encoding='ascii')
      threads=decode_threads()
+     label=hw or f'CPU ({threads})'
+     mb=free_mb()
+     record(stats,f'Gravação {j+1} · {label}'+(f' · {mb} MB livres' if mb is not None else ''))
      def report(pos):
-      timed(base+int((98-base)*pos/span),f'Montando vídeo {j+1}/{len(files)} · {done/30:.1f}s prontos · '+('Quick Sync' if hw else f'CPU ({threads})'),'montagem',pos,span)
+      timed(base+int((98-base)*pos/span),f'Montando vídeo {j+1}/{len(files)} · {done/30:.1f}s prontos · '+label,'montagem',pos,span)
      report(offset)
-     dec=launch(['-v','error',*(['-xerror',*QSV] if hw else []),'-threads',threads,'-filter_threads',2,'-i',f,'-map','0:v:0','-an','-filter_script:v',script,'-frames:v',len(ids),'-fps_mode','passthrough','-f','rawvideo','-'],stdout=sp.PIPE,stderr=err)
+     dec=launch(['-v','error',*(hardware(hw) if hw else []),'-threads',threads,'-filter_threads',2,'-i',f,'-map','0:v:0','-an','-filter_script:v',script,'-frames:v',len(ids),'-fps_mode','passthrough','-threads:v',1,'-f','rawvideo','-'],stdout=sp.PIPE,stderr=err)
      try:
       size=W*H*3//2;count=0
       while True:
@@ -374,4 +413,5 @@ def _export(files,folder,seconds=59,ending=4,mode='motion',fit='center',audio=No
     if enc.poll() is None:enc.kill();enc.wait()
   if out.exists():raise ValueError('Já existe um vídeo com esse nome. Tente novamente.')
   tmp.rename(out)
+ record(stats,f'Montagem com acesso aos arquivos {time.monotonic()-started:.1f} s')
  return out,done

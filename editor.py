@@ -197,13 +197,14 @@ class MediaResolver:
  # Only files inside the private render directory are disposable.
  def __init__(self,local,root):
   self.local=local;self.root=root;self.pool=None
-  self.downloads=0;self.paths={}
+  self.downloads=0;self.paths={};self.waited=0
   self.remote=any(not v for v in local.values())
   self.faster=up.cfg.get('fastTemp514',False)
  def __call__(self,f):
   start=time.monotonic()
   try:return self.obtain(f)
   finally:
+   self.waited+=time.monotonic()-start
    if hasattr(self,'clock'):self.clock.skip+=time.monotonic()-start
  def obtain(self,f):
   engine.check()
@@ -298,7 +299,8 @@ def work(options):
   if options['quality']=='preview' and not refresh and reuse_preview(prev,track):return
   if any(not source(f) and not drive_ready(f) for f in files):
    raise ValueError('Localize os vídeos ausentes ou reconecte o Drive.')
-  stats={}
+  state.update(diagnostic522='Preparando análise…')
+  stats={'report':lambda text:state.update(diagnostic522=text)}
   if options['quality']=='full':options['captions']=caption_sheet(projects[current])
   inputs={f:source(f) for f in files}
   options['cuts']=dict(cuts)
@@ -313,7 +315,9 @@ def work(options):
    result,count=engine.export(files,target(),audio=track,notify=notify,stats=stats,resolve=resolver,**options)
   if options.get('captions'):
    with lock:projects[current]['burnedPath']=str(result);saveproject()
-  if resolver.downloads:stats['downloads']=resolver.downloads
+  if resolver.downloads:
+   stats['downloads']=resolver.downloads
+   engine.record(stats,f'Downloads e verificação incluídos nos tempos · {resolver.downloads} arquivos · {resolver.waited:.1f} s')
   if options['quality']=='preview':
    with lock:
     projects[current].update(basePreview=None,manual=[])
@@ -321,9 +325,9 @@ def work(options):
     saveproject()
   detail=(" · Pausas cortadas: %d (%.1f s das gravações)"%(stats["cuts"],stats["removed"])) if "cuts" in stats else ""
   if stats.get('downloads'):detail+=' · Temporários do Drive liberados'
-  if stats.get('renderQSV'):detail+=' · Quick Sync na montagem'
+  if any('Gravação ' in line and ('Quick Sync' in line or 'D3D11VA' in line) for line in stats.get('diagnostics',[])):detail+=' · GPU na montagem'
   if stats.get('renderFallback'):detail+=' · CPU em gravações incompatíveis'
-  if stats.get('qsv'):detail+=' · Quick Sync na análise'
+  if stats.get('hits'):engine.record(stats,f"Análises reutilizadas · {stats['hits']}")
   if stats.get('fallback'):detail+=' · Análise pela CPU'
   if stats.get('hits'):detail+=f" · Análises reutilizadas: {stats['hits']}"
   if options.get('frame_plan'):detail+=' · Quadros da prévia reutilizados'
