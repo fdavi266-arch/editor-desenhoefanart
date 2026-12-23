@@ -284,6 +284,21 @@ class StageClock:
   left=max(1,round((total-pos)/self.rate))
   return f' · ~{left//60} min {left%60} s de {phase} (sem downloads)'
 
+# At most two recent snapshots in the private session directory.
+def partial526(path,count):
+ key=secrets.token_hex(10)
+ dst=Path(scratch.name)/('live-'+key+'.mp4')
+ shutil.copyfile(path,dst)
+ state.update(partial526=dict(key=key,seconds=round(count/30,1)))
+ clean_live526(2)
+
+def clean_live526(keep=0):
+ try:
+  for path in sorted(Path(scratch.name).glob('live-*.mp4'),key=lambda x:x.stat().st_mtime_ns,reverse=True)[keep:]:
+   try:path.unlink()
+   except OSError:pass
+ except OSError:pass
+
 def work(options):
  global result
  try:
@@ -301,6 +316,8 @@ def work(options):
    raise ValueError('Localize os vídeos ausentes ou reconecte o Drive.')
   state.update(diagnostic522='Preparando análise…')
   stats={'report':lambda text:state.update(diagnostic522=text)}
+  if options['quality']=='preview':
+   stats.update(partial=partial526,previewCache=Path(scratch.name)/'parts526')
   if options['quality']=='full':options['captions']=caption_sheet(projects[current])
   inputs={f:source(f) for f in files}
   options['cuts']=dict(cuts)
@@ -333,11 +350,15 @@ def work(options):
   if stats.get('hits'):engine.record(stats,f"Análises reutilizadas · {stats['hits']}")
   if stats.get('fallback'):detail+=' · Análise pela CPU'
   if stats.get('hits'):detail+=f" · Análises reutilizadas: {stats['hits']}"
+  if stats.get('cachedFrames'):detail+=f" · {stats['cachedFrames']/30:.1f} s de prévia reutilizados"
   if options.get('frame_plan'):detail+=' · Quadros da prévia reutilizados'
   state.update(progress=100,msg=f'Pronto · {count/30:.1f} segundos · {result.name}{detail}')
  except engine.Cancelled:state.update(msg='Operação cancelada.',progress=0)
  except Exception as e:state.update(msg='Falha: '+str(e),progress=0)
- finally:state.update(busy=False)
+ finally:
+  with lock:
+   state.pop('partial526',None);state.update(busy=False)
+  clean_live526()
 def manage(op,d):
  if up.working:return
  try:
@@ -1568,7 +1589,7 @@ def ai_act(op,d):
   if not p.get('mixTrack') or p.get('spoken')!=p['script'] or p.get('speaker')!=p['voice'] or p.get('direction518',delivery(p))!=delivery(p):raise ValueError('Para trocar expressão, texto ou voz, gere uma nova narração.')
  elif not ai_key:raise ValueError('Configure a chave do Gemini primeiro.')
  prev=preview_info()
- if op!='aiSample' and (not prev or not 4<=prev['seconds']<=60):raise ValueError('Gere uma prévia 720p de 4 a 60 segundos com a montagem atual.')
+ if op!='aiSample' and (not prev or not 4<=prev['seconds']<=60):raise ValueError('Gere uma prévia rápida de 4 a 60 segundos com a montagem atual.')
  if op=='aiVoice' and not p['script']:raise ValueError('Revise o roteiro primeiro.')
  engine.stop.clear();state.update(taskKind="voice",taskLabel={"aiSample":"Amostra","aiRefit":"Ajuste"}.get(op,"Narração"),aiStarted=time.monotonic(),busy=True,progress=5,msg='Reajustando neste PC…' if op=='aiRefit' else 'Gerando voz no Gemini…')
  threading.Thread(target=ai_job,args=(op,prev,p),daemon=True).start()
@@ -1756,10 +1777,77 @@ def cleanup_start525(op,d):
  engine.stop.clear();state.update(busy=True,taskKind='video',taskLabel='Limpeza',msg='Preparando limpeza…',progress=0)
  threading.Thread(target=cleanjob525,args=(op,plan,selection),daemon=True).start()
 
+# Standalone framing samples. Never replace result, the edit plan or project media.
+def probe526(src):
+ cmd=[engine.FF,'-hide_banner','-nostdin','-i',str(src)]
+ r=sp.run(cmd,capture_output=True,timeout=15,creationflags=getattr(sp,'CREATE_NO_WINDOW',0))
+ match=re.search(rb'Duration: (\d+):(\d+):([\d.]+)',r.stderr)
+ if not match:raise ValueError('Não consegui identificar a duração da gravação.')
+ h,m,s=map(float,match.groups())
+ return h*3600+m*60+s
+
+def glimpses526(src,duration,fit,root):
+ duration=duration or probe526(src)
+ length=min(2.,duration/3)
+ if duration<=0:raise ValueError('Gravação sem duração.')
+ vf=engine.framing(fit)+'fps=30,scale=360:640:flags=fast_bilinear:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=360:640:(ow-iw)/2:(oh-ih)/2:color=0x141414,setsar=1,format=yuv420p'
+ for i,at in enumerate((0,(duration-length)/2,duration-length)):
+  engine.check()
+  state.update(progress=5+i*30,msg='Preparando amostra · '+('início','meio','fim')[i])
+  path=root/f'{i}.mp4'
+  cmd=['-v','error','-ss',f'{at:.6f}','-threads',2,'-filter_threads',1,'-i',src,'-map','0:v:0','-an','-t',f'{length:.6f}','-vf',vf,'-c:v','libx264','-threads',2,'-preset','ultrafast','-crf',22,'-movflags','+faststart',path]
+  proc=engine.launch(cmd,stdout=sp.DEVNULL,stderr=sp.DEVNULL)
+  try:
+   deadline=time.monotonic()+40
+   while proc.poll() is None:
+    engine.check()
+    if time.monotonic()>deadline:raise ValueError('Tempo excedido ao ler a gravação.')
+    try:proc.wait(.1)
+    except sp.TimeoutExpired:pass
+  finally:
+   if proc.poll() is None:proc.kill();proc.wait()
+  if proc.returncode or not engine.samples526(path):raise ValueError('Não consegui ler este trecho. Confira o arquivo original.')
+
+def peek_job526(f,local,fit,duration,key):
+ try:
+  cache=Path(scratch.name)/'amostras526';cache.mkdir(exist_ok=True)
+  dest=cache/key
+  if not all((dest/f'{i}.mp4').is_file() for i in range(3)):
+   with tempfile.TemporaryDirectory(dir=scratch.name) as temp:
+    stage=Path(temp)/'clips';stage.mkdir()
+    src=local or MediaResolver({f:None},Path(temp))(f)
+    before=stamp(src)
+    glimpses526(src,duration,fit,stage);engine.check()
+    if not before or stamp(src)!=before:raise ValueError('A gravação mudou. Abra novamente o projeto.')
+    stage.rename(dest)
+  dest.touch()
+  for stale in sorted(cache.iterdir(),key=lambda p:p.stat().st_mtime_ns,reverse=True)[8:]:
+   if stale!=dest and re.fullmatch('[0-9a-f]{32}',stale.name):shutil.rmtree(stale,ignore_errors=True)
+  engine.check()
+  state.update(peek526=key,msg='Amostras prontas · '+f.name,progress=100)
+ except engine.Cancelled:state.update(msg='Amostras canceladas.',progress=0)
+ except Exception as exc:state.update(msg='Amostras indisponíveis · '+str(exc),progress=0)
+ finally:
+  with lock:state.update(busy=False)
+
+def start_peek526(d):
+ state.pop('peek526',None)
+ i=d.get('index')
+ if d.get('pid')!=current or type(i)!=int or not 0<=i<len(files):raise ValueError('Selecione a gravação novamente.')
+ f=files[i];local=source(f)
+ if not local and (not drive_ready(f) or d.get('download') is not True):raise ValueError('Conecte a gravação ou confirme o download temporário do Drive.')
+ if not local and activeJob:raise ValueError('Aguarde a transferência do Drive.')
+ fit=cuts.get(f,(up.cfg.get('prefs') or defaults).get('fit','center'))
+ key=hashlib.sha256(up.encode([current,str(f),stamps.get(f),fit])).hexdigest()[:32]
+ engine.stop.clear()
+ state.update(busy=True,taskLabel='Amostras',taskKind='video',progress=0,msg='Lendo a gravação…')
+ threading.Thread(target=peek_job526,args=(f,local,fit,meta.get(f,{}).get('duration'),key),daemon=True).start()
+
 def act(op,d):
  global audio,folder,result,current,revision
  if op=='cancel':engine.stop.set();return
  if state['busy']:return
+ if op=='peek526':start_peek526(d);return
  if op in ('review525','locate525','erase525'):cleanup_start525(op,d);return
  if op in ('open','new','duplicate','deleteproject','rename','add','remove','run','locate','driveAuth','driveForget'):
   cleanup525.clear();state.pop('review525',None)
@@ -1910,6 +1998,13 @@ class Handler(BaseHTTPRequestHandler):
    pr=preview_info()
    if not pr or self.path.split('/')[-1]!=hashlib.sha256(up.encode(pr)).hexdigest()[:20]:return self.send_error(404)
    return media(self,video=Path(pr['path']))
+  peek=re.fullmatch('/'+re.escape(token)+'/amostra526/([a-f0-9]{32})/([012])',self.path)
+  if peek and peek[1]==state.get('peek526'):
+   return media(self,video=Path(scratch.name)/'amostras526'/peek[1]/(peek[2]+'.mp4'))
+  if self.path.startswith('/'+token+'/live526/'):
+   key=self.path.split('/')[-1]
+   if not re.fullmatch('[a-f0-9]{20}',key):return self.send_error(404)
+   return media(self,video=Path(scratch.name)/('live-'+key+'.mp4'))
   if self.path.split('?')[0]=='/'+token+'/video':return media(self)
   if self.path.startswith('/'+token+'/img/') and self.path.split('/')[-1] in images:return self.reply(images[self.path.split('/')[-1]],'image/jpeg')
   if self.path!='/'+token or self.headers.get('Host')!=host:return self.send_error(404)

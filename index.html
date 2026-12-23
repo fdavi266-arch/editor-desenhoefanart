@@ -260,7 +260,7 @@ footer{margin:14px 0}
 <p>Suas preferências ficam neste computador. Apenas o editor é atualizado.</p>
 <div class="row"><button class="primary" id="check" onclick="send('check')">Verificar agora</button>
 <button id="undo" onclick="if(confirm('Restaurar a versão anterior e pausar a busca automática?'))send('undo')">Voltar à versão anterior</button></div>
-<details><summary>Histórico de versões</summary><p>0.5.25 · Finalização com revisão das cópias locais e do Drive.</p><p>0.5.24 · Alinhamento acústico local e legendas dentro do vídeo vertical.</p><p>0.5.23 · Legendas por frases e visualização em tela cheia.</p><p>0.5.22 · Diagnóstico de desempenho, ajuste pela memória livre e teste de Quick Sync e D3D11VA.</p><p>0.5.21 · Cortes automáticos de gestos passageiros.</p><p>0.5.20 · Narração simplificada com estimativa de duração, reprodução de voz e ajustes na engrenagem.</p><p>0.5.15 · Central com Drive e PC e narração clássica simplificada.</p><p>0.5.14 · Temporários e desempenho.</p><p>0.5.13 · Várias contas do Google Drive.</p><p>0.5.3 · Mais tempo para a voz, indicação da etapa e retomada da sincronização.</p><p>0.5.2 · Nova área de edição e reprodução independente de cada amostra de voz.</p><p>0.5.1 · Compatibilidade com chaves do Gemini e confirmação de salvamento.</p><p>0.5.0 · Narração opcional com Gemini a partir da prévia editada.</p><p>0.4.8 · Temas em preto, branco e cinza e guia de enquadramento com contorno duplo.</p><p>0.4.7 · Dragão transparente com ícones ajustados ao tamanho e cabeçalho de 48 px.</p><p>0.4.6 · Atalho na Área de Trabalho sem terminal e novo enquadramento do dragão.</p><p>0.4.4 · Dragão transparente como ícone padrão.</p><p>0.4.3 · Projetos locais e ícone personalizado.</p><p><b>0.3.1</b> · Enquadramento manual, miniaturas, informações, estimativas, player, tema escuro, janela e cópias verificadas.</p><p>0.3.0 · Atualizações assinadas e restauração.<br>0.2 · Ritmo uniforme sem pausas.<br>0.1 · Primeira montagem vertical.</p></details><details><summary>Instalar pacote local</summary>
+<details><summary>Histórico de versões</summary><p>0.5.26 · Amostras do início, meio e fim e prévia rápida progressiva em 360p. A exportação Full HD usa os originais.</p><p>0.5.25 · Finalização com revisão das cópias locais e do Drive.</p><p>0.5.24 · Alinhamento acústico local e legendas dentro do vídeo vertical.</p><p>0.5.23 · Legendas por frases e visualização em tela cheia.</p><p>0.5.22 · Diagnóstico de desempenho, ajuste pela memória livre e teste de Quick Sync e D3D11VA.</p><p>0.5.21 · Cortes automáticos de gestos passageiros.</p><p>0.5.20 · Narração simplificada com estimativa de duração, reprodução de voz e ajustes na engrenagem.</p><p>0.5.15 · Central com Drive e PC e narração clássica simplificada.</p><p>0.5.14 · Temporários e desempenho.</p><p>0.5.13 · Várias contas do Google Drive.</p><p>0.5.3 · Mais tempo para a voz, indicação da etapa e retomada da sincronização.</p><p>0.5.2 · Nova área de edição e reprodução independente de cada amostra de voz.</p><p>0.5.1 · Compatibilidade com chaves do Gemini e confirmação de salvamento.</p><p>0.5.0 · Narração opcional com Gemini a partir da prévia editada.</p><p>0.4.8 · Temas em preto, branco e cinza e guia de enquadramento com contorno duplo.</p><p>0.4.7 · Dragão transparente com ícones ajustados ao tamanho e cabeçalho de 48 px.</p><p>0.4.6 · Atalho na Área de Trabalho sem terminal e novo enquadramento do dragão.</p><p>0.4.4 · Dragão transparente como ícone padrão.</p><p>0.4.3 · Projetos locais e ícone personalizado.</p><p><b>0.3.1</b> · Enquadramento manual, miniaturas, informações, estimativas, player, tema escuro, janela e cópias verificadas.</p><p>0.3.0 · Atualizações assinadas e restauração.<br>0.2 · Ritmo uniforme sem pausas.<br>0.1 · Primeira montagem vertical.</p></details><details><summary>Instalar pacote local</summary>
 <small>Use apenas atualizações de uma fonte confiável. Cole o código enviado com o pacote e selecione o ZIP pequeno, sem extrair.</small>
 <label>SHA-256 da atualização<input autocomplete="off" id="sha" maxlength="64" placeholder="64 caracteres"></label>
 <button id="zip" onclick="send('zip',{sha:el('sha').value.trim()})">Selecionar ZIP e instalar</button></details>
@@ -342,7 +342,7 @@ footer{margin:14px 0}
 </dialog>
 <article id="desk"><section id="player"><div class="top"><h2>Monitor</h2><button hidden id="bigScreen" title="Ampliar vídeo">Ampliar</button></div>
 <div id="monitor"><img alt="" id="still" hidden><video id="inlineFilm" controls playsinline preload="metadata" hidden></video><div id="noPreview"><span>Confira a montagem</span><button onclick="run('preview')" class="primary">Gerar prévia</button></div></div>
-<small id="elapsed" hidden></small></section><section><div class="top"><h2><span class="step">1</span>Gravações</h2><button class="primary" onclick="send('add')">+ Adicionar vídeos</button></div>
+<small id="liveNote526" hidden></small><small id="elapsed" hidden></small><button id="peekOpen" hidden onclick="openPeek()">Ver amostras</button></section><section><div class="top"><h2><span class="step">1</span>Gravações</h2><button class="primary" onclick="send('add')">+ Adicionar vídeos</button></div>
 <div id="list"></div><small id="estimate"></small><p>Use as setas para ordenar as gravações. Deixe o desenho pronto por último.</p>
 <div class="row"><button onclick="send('audio')">Importar áudio</button><button id="mute" onclick="send('mute')">Retirar áudio</button></div><small id="sound"></small>
 </section><section><h2><span class="step">2</span>Montagem</h2>
@@ -371,7 +371,7 @@ footer{margin:14px 0}
 <label><input type="checkbox" id="aiKeep"> Guardar com a proteção deste usuário do Windows</label>
 <button onclick="setupAI()">Configurar chave</button> <button id="aiReload" hidden onclick="send('aiReload')">Recuperar chave salva</button> <button id="aiRemove"  onclick="send('aiForget')">Esquecer chave</button><p id="keyFeedback" role="status" aria-live="polite"></p></details>
 </div>
-<button hidden id="makePreview520" onclick="run('preview')">Gerar prévia 720p</button>
+<button hidden id="makePreview520" onclick="run('preview')">Gerar prévia rápida</button>
 <label for="scriptAI">Roteiro</label>
 <textarea id="scriptAI" rows="6" maxlength="2000" placeholder="Cole ou escreva aqui o texto da narração…"></textarea>
 <div class="top" aria-live="polite"><small id="aiWords"></small><b id="fit520"></b></div>
@@ -410,7 +410,7 @@ footer{margin:14px 0}
 </details>
 <small id="studioStatus" role="status"></small>
 </section>
-<footer><small>9:16 · MP4 · 30 fps · Full HD</small><div><button onclick="run('preview')"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M6 3L20 12L6 21Z"/></svg>Prévia 720p</button> <button class="primary" onclick="run('full')"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M12 16V3M6 9L12 3L18 9M3 16V21H21V16"/></svg>Exportar 1080p</button></div></footer>
+<footer><small>9:16 · MP4 · 30 fps · Full HD</small><div><button onclick="run('preview')"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M6 3L20 12L6 21Z"/></svg>Prévia rápida</button> <button class="primary" onclick="run('full')"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M12 16V3M6 9L12 3L18 9M3 16V21H21V16"/></svg>Exportar 1080p</button></div></footer>
 
 <dialog id="cropper">
 <div class="top"><b>Ajustar enquadramento</b><button onclick="el('cropper').close()">Fechar</button></div>
@@ -422,6 +422,15 @@ footer{margin:14px 0}
 <div><canvas id="portrait" width="270" height="480"></canvas><small>Saída vertical</small></div></div>
 <p>O recorte fica fixo neste vídeo e tem prioridade sobre o enquadramento geral. As margens escuras aparecem na exportação.</p>
 <div class="row"><button onclick="applyFrame(true)">Usar padrão geral</button><button class="primary" onclick="applyFrame(false)">Aplicar ao vídeo</button></div>
+</dialog>
+<dialog id="peekDialog" aria-label="Amostras da gravação" style="width:min(470px,94vw)">
+<div class="top"><h2>Amostras da gravação</h2><button onclick="el('peekDialog').close()">Fechar</button></div>
+<select id="peekSelect" aria-label="Escolher gravação" style="width:100%"></select>
+<p id="peekStatus" role="status"></p>
+<video id="peekVideo" controls muted playsinline hidden style="width:100%;max-height:48vh;background:#141414"></video>
+<div class="row" id="peekTabs" hidden><button>Início</button><button>Meio</button><button>Fim</button></div>
+<button id="peekStop" hidden onclick="send('cancel')">Cancelar</button>
+<small>Trechos sem áudio e em velocidade normal, com o enquadramento escolhido. Não alteram os cortes nem a montagem.</small>
 </dialog>
 <dialog id="viewer"><div class="top"><b>Resultado</b><button onclick="el('viewer').close()">Fechar</button></div><video controls playsinline id="film"></video><button onclick="send('play')">Abrir no player externo</button></dialog>
 </main>
@@ -535,12 +544,21 @@ function editDesk(d){
   el('cutTools').dataset.id=d.ai.previewID;reel516.hidden=true;el('frameHint').textContent='';el('sprite516').removeAttribute('src')
   el('cutA').value=el('cutB').value='0'
  }
- const url=d.ready?'/video?v='+d.outputID:d.ai.previewID?'/preview/'+d.ai.previewID:''
+ const live=d.partial526
+ el('liveNote526').hidden=!live
+ if(live)el('liveNote526').textContent='Prévia parcial · '+live.seconds+' s disponíveis. A montagem continua.'
+ let url=live?'/live526/'+live.key:d.ready?'/video?v='+d.outputID:d.ai.previewID?'/preview/'+d.ai.previewID:''
+ const extending=movieURL.startsWith('/live526/')
+ if(live&&extending&&!screenPlayer.paused)url=movieURL
  if(url!==movieURL){
+  const resume=extending&&(live||d.ready)?screenPlayer.currentTime:0
+  const playing=extending&&!screenPlayer.paused
   movieURL=url;screenPlayer.pause()
   if(url)screenPlayer.src=location.pathname+url
   else screenPlayer.removeAttribute('src')
   screenPlayer.load()
+  if(url&&resume>0)screenPlayer.currentTime=resume
+  if(url&&playing)screenPlayer.play().catch(()=>{})
  }
  screenPlayer.hidden=!url;el('noPreview').hidden=!!url
  el('bigScreen').hidden=!url;el('bigScreen').onclick=()=>{screenPlayer.pause();el('film').src=screenPlayer.src;el('film').currentTime=screenPlayer.currentTime;el('viewer').showModal()}
@@ -552,7 +570,7 @@ function editDesk(d){
  if(!still.hidden)still.src=location.pathname+'/img/'+d.meta.at(-1).key
  const strip=el('strip');strip.replaceChildren();el('trackBox').hidden=!d.files.length
  marks=[]
- const timed=url&&d.ai.segments.length===d.files.length
+ const timed=!live&&url&&d.ai.segments.length===d.files.length
  el('trackNote').textContent=timed?'Clique para assistir a um trecho. Arraste para reordenar.':'Arraste para reordenar. Gere a prévia para navegar no tempo.'
  let start=0
  d.files.forEach((name,i)=>{
@@ -1021,6 +1039,60 @@ function show525(d){
  }
  totals525()
 }
+let peekData=null,peekKey='',peekIndex=0,peekPending=false
+const peekVideo=el('peekVideo'),peekSelect=el('peekSelect')
+function peekPlay(i){
+ if(!peekKey)return
+ peekIndex=i
+ Array.from(el('peekTabs').children).forEach((b,k)=>b.classList.toggle('primary',k===i))
+ peekVideo.src=location.pathname+'/amostra526/'+peekKey+'/'+i
+ peekVideo.play().catch(()=>{})
+}
+Array.from(el('peekTabs').children).forEach((b,i)=>b.onclick=()=>peekPlay(i))
+peekVideo.onended=()=>{if(peekIndex<2)peekPlay(peekIndex+1)}
+function peekReset(){
+ peekKey='';peekVideo.pause();peekVideo.removeAttribute('src');peekVideo.load()
+ peekVideo.hidden=el('peekTabs').hidden=true
+}
+el('peekDialog').onclose=()=>{
+ peekReset()
+ if(peekPending&&peekData?.busy&&peekData.taskLabel==='Amostras')send('cancel')
+ peekPending=false
+}
+function peekLoad(){
+ peekReset()
+ const index=peekSelect.selectedIndex,m=peekData.meta[index]
+ if(!m)return
+ if(m.missing&&!m.temporary){el('peekStatus').textContent='Localize a gravação para ver as amostras.';return}
+ if(m.temporary&&!confirm('Esta gravação está apenas no Drive. Na primeira leitura, o editor precisa baixar temporariamente o arquivo inteiro ('+units(m.bytes)+'). Continuar?')){
+  el('peekStatus').textContent='Download dispensado. Escolha outra gravação.';return
+ }
+ peekPending=true;peekSelect.disabled=true;el('peekStatus').textContent='Preparando trechos…'
+ send('peek526',{index,pid:peekData.current,download:!!m.temporary})
+}
+peekSelect.onchange=peekLoad
+function openPeek(){
+ if(!peekData?.files.length)return
+ screenPlayer.pause();el('voiceSample').pause();el('result520').pause()
+ peekSelect.replaceChildren(...peekData.files.map((name,i)=>new Option((i+1)+' · '+name+(peekData.meta[i].temporary?' · Drive':''),i)))
+ peekSelect.selectedIndex=Math.max(0,peekData.meta.findIndex(m=>!m.missing))
+ el('peekDialog').showModal();peekLoad()
+}
+function updatePeek(d,op){
+ peekData=d
+ el('peekOpen').hidden=!d.files.length
+ if(!el('peekDialog').open||!peekPending)return
+ if(op!=='peek526'&&d.taskLabel!=='Amostras')return
+ el('peekStatus').textContent=d.msg
+ el('peekStop').hidden=!d.busy
+ if(d.busy)return
+ peekPending=false;peekSelect.disabled=false
+ if(d.peek526){
+  peekKey=d.peek526;peekVideo.hidden=el('peekTabs').hidden=false
+  el('peekStatus').textContent='Até 2 segundos por trecho'
+  peekPlay(0)
+ }
+}
 let poll=false;
 setInterval(()=>{
  if(pending)return;
@@ -1069,7 +1141,7 @@ async function send(op,more={}){
 
  el('sound').textContent=d.audio||'Sem narração. O som das gravações será removido.';el('mute').hidden=!d.audio;el('dir').textContent=d.folder;
  el('status').hidden=!d.msg;el('msg').textContent=d.msg;el('progress').value=d.progress;el('cancel').hidden=!d.busy;el('show').hidden=el('play').hidden=!d.ready;
- taskProgress(d);syncPanel(d);document.querySelectorAll('button,input,select').forEach(b=>b.disabled=d.busy&&!['cancel','stopCloud','stopAI','stop525'].includes(b.id)&&b.textContent!=='Fechar');drawUpdate(d.updates,d.busy);renderAI(d,op);studioPanel(d,op);el('paperControl').hidden=el('mode').value!=='motion';speed();if(d.sync.active.drive)document.querySelectorAll('#drives button:not(#drivePause),#driveAuto').forEach(b=>b.disabled=true);show525(d);poll=d.busy||!!d.sync.active.id||d.updates.working;
+ taskProgress(d);syncPanel(d);document.querySelectorAll('button,input,select').forEach(b=>b.disabled=d.busy&&!['cancel','stopCloud','stopAI','stop525','peekStop'].includes(b.id)&&b.textContent!=='Fechar');drawUpdate(d.updates,d.busy);renderAI(d,op);studioPanel(d,op);el('paperControl').hidden=el('mode').value!=='motion';speed();if(d.sync.active.drive)document.querySelectorAll('#drives button:not(#drivePause),#driveAuto').forEach(b=>b.disabled=true);if(d.partial526)el('bigScreen').disabled=false;show525(d);updatePeek(d,op);poll=d.busy||!!d.sync.active.id||d.updates.working;
  }catch(e){if(op==='aiKey')el('keyFeedback').textContent='Falha de comunicação com o editor. Tente novamente.';poll=false;el('status').hidden=false;el('msg').textContent='Conexão local interrompida. Abra o editor novamente.'}finally{pending=false}}
 send('state')
 </script></html>

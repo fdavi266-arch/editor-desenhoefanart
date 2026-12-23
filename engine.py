@@ -307,6 +307,184 @@ def choose_device(path,stats):
  cache[key]=''
  return ''
 
+# Short, independently decodable video-only parts. The final MP4 never reads these.
+def samples526(path):
+ # Read the video-only MP4 sample count. Segment timestamps can omit
+ # the final sample duration, so subtracting reported times loses one frame.
+ with path.open('rb') as stream:
+  end=path.stat().st_size
+  for kind in (b'moov',b'trak',b'mdia',b'minf',b'stbl',b'stsz'):
+   while stream.tell()+8<=end:
+    at=stream.tell();header=stream.read(8)
+    size=int.from_bytes(header[:4],'big')
+    if size==1:size=int.from_bytes(stream.read(8),'big')
+    if size<8 or at+size>end:raise ValueError('Bloco incompleto.')
+    if header[4:]==kind:
+     end=at+size;break
+    stream.seek(at+size)
+   else:raise ValueError('Bloco de prévia inválido.')
+  stream.read(8)
+  return int.from_bytes(stream.read(4),'big')
+
+def preview526(files,seq,folder,fit,cuts,audio,stats,resolve,identities,render_gpu,timed,notify,base,started):
+ import hashlib,queue,secrets
+ stats={} if stats is None else stats
+ parts=[];done=0;offset=0;hits=0
+ spans=[int(row[-1])+1 if len(row) else 0 for row in seq]
+ span=sum(spans)
+ total=sum(map(len,seq))
+ cache=stats.get('previewCache')
+ callback=stats.get('partial')
+ last=0;lastTime=0
+ out=folder/('Desenho_Previa_'+time.strftime('%Y%m%d_%H%M%S')+'_'+secrets.token_hex(3)+'.mp4')
+ def mux(dest):
+  # ffconcat paths are controlled relative names. Explicit times prevent
+  # millisecond rounding errors from accumulating between short clips.
+  listing=root/'parts.txt'
+  listing.write_text(''.join(f"file {p.name}\nduration {n/30:.9f}\n" for p,n in parts),encoding='ascii')
+  args=['-v','error','-f','concat','-safe',1,'-i',listing]
+  if audio:args+=['-i',audio,'-map','0:v:0','-map','1:a:0','-af','apad','-c:a','aac','-b:a','192k']
+  else:args+=['-an']
+  args+=['-c:v','copy','-t',f'{done/30:.9f}','-movflags','+faststart',dest]
+  proc=launch(args,stderr=sp.DEVNULL)
+  try:
+   while proc.poll() is None:
+    check()
+    try:proc.wait(.12)
+    except sp.TimeoutExpired:pass
+   if proc.returncode or not dest.stat().st_size:raise ValueError('Não consegui juntar a prévia. Confira o áudio e o espaço livre.')
+  finally:
+   if proc.poll() is None:proc.kill();proc.wait()
+ def publish():
+  nonlocal last,lastTime
+  if not callback or done>=total or done-last<120 or (last and time.monotonic()-lastTime<5):return
+  last=done;lastTime=time.monotonic()
+  partial=root/'partial.mp4'
+  try:
+   partial.unlink(missing_ok=True)
+   mux(partial);callback(partial,done)
+  except (ValueError,OSError):record(stats,'Monitor parcial indisponível · continuando a prévia')
+ def prune():
+  if not cache:return
+  try:
+   used=0
+   for path in sorted(cache.glob('*.mp4'),key=lambda x:x.stat().st_mtime_ns,reverse=True):
+    used+=path.stat().st_size
+    if used>96*1024**2:path.unlink()
+  except OSError:pass
+ def store(key,rows,expected):
+  if not key:return
+  try:
+   cache.mkdir(parents=True,exist_ok=True)
+   for p,n in rows:
+    dest=cache/(key+'_'+str(expected)+'.mp4')
+    stage=cache/(key+'.tmp')
+    try:
+     shutil.copyfile(p,stage);stage.replace(dest)
+    finally:stage.unlink(missing_ok=True)
+   prune()
+  except OSError:pass
+ def cached(key,expected,path):
+  if not key:return False
+  src=cache/(key+'_'+str(expected)+'.mp4')
+  try:
+   if not 0<samples526(src)<=expected:return False
+   try:os.link(src,path)
+   except OSError:shutil.copyfile(src,path)
+   src.touch()
+   return True
+  except (OSError,ValueError):
+   path.unlink(missing_ok=True);return False
+ with tempfile.TemporaryDirectory(dir=folder) as directory:
+  root=Path(directory).resolve()
+  for j,(original,ids) in enumerate(zip(files,seq)):
+   check()
+   if not len(ids):stats['segments'].append(0);continue
+   crop=framing(cuts.get(original,fit))
+   prefix='clip%d_'%j
+   count=0
+   # Reuse the matching prefix only. The remainder still uses source frame IDs.
+   blocks=[ids[i:i+120] for i in range(0,len(ids),120)]
+   keys=[]
+   for block in blocks:
+    identity=identities[j] if identities else None
+    key=hashlib.sha256(repr((identity,crop,block.tolist())).encode()).hexdigest() if cache and identity else None
+    keys.append(key)
+   def report(label,pending=0):
+    cursor=min(len(ids),count+pending)
+    pos=offset+(int(ids[cursor-1])+1 if cursor else 0)
+    timed(base+int((98-base)*pos/span),f'Prévia rápida {j+1}/{len(files)} · {(done+pending)/30:.1f}s prontos · '+label,'montagem',pos,span)
+   complete=False
+   for k,block in enumerate(blocks):
+    p=root/(prefix+'cached%d.mp4'%k)
+    if not cached(keys[k],len(block),p):break
+    n=samples526(p)
+    parts.append((p,n));count+=n;done+=n;hits+=n
+    if n<len(block):complete=True;break
+   if count:report('cache')
+   if count<len(ids) and not complete:
+    f=resolve(original) if resolve else original
+    hw=choose_device(f,stats) if render_gpu else ''
+    if render_gpu and not hw:stats['renderFallback']=True
+    threads=decode_threads();label=hw or f'CPU ({threads})'
+    record(stats,f'Prévia {j+1} · {label}')
+    report(label)
+    rest=ids[count:];first=count//120
+    script=root/'filter.txt'
+    vf="setpts=PTS-STARTPTS,fps=30,select='"+expr(rest)+"',"+(DOWNLOAD if hw else '')+crop
+    vf+='scale=360:640:flags=fast_bilinear:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=360:640:(ow-iw)/2:(oh-ih)/2:color=0x141414,setsar=1,format=yuv420p,settb=1/30,setpts=N'
+    script.write_text(vf,encoding='ascii')
+    progress=root/(prefix+'progress.txt')
+    args=['-v','error','-nostats','-stats_period',1,'-progress',progress,*(hardware(hw) if hw else []),'-threads',threads,'-filter_threads',1,'-i',f,'-map','0:v:0','-an','-filter_script:v',script,'-frames:v',len(rest),'-fps_mode','passthrough','-c:v','libx264','-preset','ultrafast','-crf',22,'-threads:v',2,'-g',120,'-bf',0,'-f','segment','-segment_time',4,'-reset_timestamps',1,'-segment_list_type','csv','-segment_list','pipe:1',root/(prefix+'%04d.mp4')]
+    proc=launch(args,stdout=sp.PIPE,stderr=sp.DEVNULL)
+    events=queue.Queue()
+    def pump(stream,events):
+     try:
+      for line in stream:events.put(line)
+     finally:events.put(None)
+    reader=threading.Thread(target=pump,args=(proc.stdout,events),daemon=True);reader.start()
+    new=[];lastRead=0;reported=0
+    try:
+     while True:
+      check()
+      try:line=events.get(timeout=.15)
+      except queue.Empty:
+       if time.monotonic()-lastRead>1:
+        lastRead=time.monotonic()
+        try:
+         with progress.open('rb') as log:
+          log.seek(max(0,progress.stat().st_size-1536))
+          values=re.findall(rb'frame=(\d+)',log.read())
+         if values and int(values[-1])>reported:
+          reported=int(values[-1])
+          report(label,max(0,len(ids)-len(rest)+reported-count))
+        except OSError:pass
+       continue
+      if line is None:break
+      if not line.strip():continue
+      path=root/(prefix+'%04d.mp4'%len(new))
+      n=samples526(path)
+      if not path.is_file() or not 0<n<=120 or count+n>len(ids):raise ValueError('Trecho de prévia inválido.')
+      parts.append((path,n));new.append((path,n))
+      count+=n;done+=n;report(label)
+      if count<len(ids) and n==120:publish()
+     rc=proc.wait()
+     if hw and (rc or count!=len(ids)):raise RetryCPU([row.tolist() for row in seq])
+     if rc or not count:raise ValueError('Falha na prévia de '+original.name)
+     for k,(path,n) in enumerate(new,first):
+      store(keys[k],[(path,n)],len(blocks[k]))
+      if n!=len(blocks[k]):break
+    finally:
+     if proc.poll() is None:proc.kill();proc.wait()
+     reader.join();proc.stdout.close()
+   stats['segments'].append(count);offset+=spans[j]
+   if j<len(files)-1 and not complete:publish()
+  check();notify(99,'Finalizando a prévia rápida…')
+  tmp=root/'preview.mp4';mux(tmp);check();tmp.rename(out)
+ stats['cachedFrames']=hits
+ record(stats,f'Prévia 360p · {hits/30:.1f} s reutilizados · montagem {time.monotonic()-started:.1f} s')
+ return out,done
+
 class RetryCPU(Exception):pass
 
 def export(files,folder,*args,render_gpu=False,**kw):
@@ -354,7 +532,9 @@ def _export(files,folder,seconds=59,ending=4,mode='motion',fit='center',audio=No
  spans=[int(row[-1])+1 if len(row) else 0 for row in seq]
  span=sum(spans);offset=0
  base=0 if frame_plan is not None else 40
- W,H=(720,1280) if quality=='preview' else (1080,1920)
+ if quality=='preview':
+  return preview526(files,seq,folder,fit,cuts,audio,stats,resolve,identities,render_gpu,timed,notify,base,started)
+ W,H=1080,1920
  out=folder/('Desenho_'+('Previa_' if W==720 else '')+time.strftime('%Y%m%d_%H%M%S')+'.mp4')
  with tempfile.TemporaryDirectory(dir=folder) as d:
   tmp=Path(d)/'video.mp4';log=Path(d)/'processo.log'
