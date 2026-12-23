@@ -2195,17 +2195,153 @@ def find531(phone,marks):
  if abs(speed-1)>.02 or not -2<shift<100:raise ValueError('Os sinais não correspondem à duração da tela. Confira se houve pausas.')
  return dict(path=str(phone),stamp=stamp(phone),shift=shift,speed=speed,delay=0,begin=a+1.60,end=b-.46)
 
-def pairjob531(f,phone):
+def output532():
+ # Identify the Windows preferred wave output without opening an audio stream.
+ if os.name!='nt':return ''
+ try:
+  mm=ctypes.windll.winmm
+  device=ctypes.c_uint();flags=ctypes.c_uint()
+  if mm.waveOutMessage(ctypes.c_void_p(-1),0x2015,ctypes.byref(device),ctypes.byref(flags)):return ''
+  caps=ctypes.create_string_buffer(84) # WAVEOUTCAPSW
+  if mm.waveOutGetDevCapsW(ctypes.c_size_t(device.value),caps,84):return ''
+  name=ctypes.wstring_at(ctypes.addressof(caps)+8,32).split('\0',1)[0]
+  if name:return hashlib.sha256(name.encode('utf8')+caps.raw[:4]).hexdigest()
+ except Exception:pass
+ return ''
+
+def profile532(key,delay=None):
+ if not key:return None
+ path=up.STORE/'latencia532.json'
+ try:
+  data=json.loads(path.read_bytes()) if path.exists() else {}
+  if delay is not None:
+   data[key]=int(delay);up.atomic(path,up.encode(data))
+  value=data.get(key)
+  if type(value)==int and abs(value)<=1500:return value
+ except Exception:pass
+ return None
+
+def movement532(path,start,length,phone=False):
+ # Decode only a few short windows and retain one grayscale frame at a time.
+ np=engine.np
+ vf='fps=30,scale=288:180:flags=fast_bilinear,format=gray'
+ args=['-v','error','-ss',f'{start:.6f}','-threads',2,'-filter_threads',1,'-i',path,'-t',f'{length:.6f}','-map','0:v:0','-an','-vf',vf,'-threads:v',1,'-f','rawvideo','-']
+ p=engine.launch(args,stdout=sp.PIPE,stderr=sp.DEVNULL)
+ prev=None;trace=[]
+ try:
+  while True:
+   engine.check()
+   buf=p.stdout.read(288*180)
+   if len(buf)!=288*180:break
+   im=np.frombuffer(buf,np.uint8).reshape(180,288)[5:-5,6:-6].astype('int16')
+   if prev is not None:
+    delta=np.abs(im-prev)
+    trace.append(float(np.maximum(delta-(12 if phone else 17),0).sum()))
+   prev=im
+  if p.wait():return np.array([])
+ finally:
+  if p.poll() is None:p.kill();p.wait()
+  p.stdout.close()
+ return np.asarray(trace)
+
+def votes532(x,y,origin=0):
+ # The phone is sampled on the uncorrected acoustic timeline.
+ np=engine.np
+ n=min(len(x),len(y));votes=[]
+ if n<175:return votes
+ def smooth(v):
+  return np.convolve(np.sqrt(v[:n]),[.25,.5,.25],'same')
+ x=smooth(x);y=smooth(y)
+ for a in range(45,n-45-89,60):
+  b=min(n-45,a+150)
+  if b-a<100:continue
+  u=x[a:b].copy()
+  if np.count_nonzero(u>4)<25:continue
+  u=np.minimum(u,np.percentile(u,97))
+  if u.std()<max(1,u.mean()*.1):continue
+  u-=u.mean()
+  v=y[np.arange(-45,46)[:,None]+np.arange(a,b)]
+  v=np.minimum(v,np.percentile(v,96,axis=1)[:,None])
+  v-=v.mean(axis=1,keepdims=True)
+  r=(v*u).sum(axis=1)/(np.sqrt((v*v).sum(axis=1)*(u*u).sum())+1e-8)
+  k=int(r.argmax());peak=float(r[k])
+  contrast=peak-max(r[np.abs(np.arange(len(r))-k)>4])
+  if 0<k<90 and peak>=.35 and contrast>=.045:
+   votes.append((origin+a,45-k,round(peak,3)))
+ return votes
+
+def estimate532(votes):
+ # Demand agreement across different stretches. Ignore ambiguous periodic motion.
+ if not votes:return None
+ groups=[[v for v in votes if abs(v[1]-k)<=1] for k in range(-44,45)]
+ best=max(groups,key=lambda g:(len(g),sum(v[2] for v in g)))
+ if len(best)<3 or len(best)<.60*len(votes) or max(v[0] for v in best)-min(v[0] for v in best)<150:return None
+ if sum(v[2] for v in best)/len(best)<.42:return None
+ return int(round(float(engine.np.median([v[1] for v in best]))*100/3))
+
+def measure532(screen,pair):
+ np=engine.np
+ span=pair['end']-pair['begin']
+ if span<8:return None
+ length=min(16,span)
+ offsets=[0] if span<=16 else ([0,span-length] if span<42 else [0,(span-length)/2,span-length])
+ votes=[]
+ for i,off in enumerate(offsets):
+  state.update(progress=int(10+75*i/len(offsets)),msg=f'Calibrando a mesa · trecho {i+1} de {len(offsets)}…')
+  start=pair['begin']+off
+  phone_start=pair['shift']+start*pair['speed']
+  if phone_start<0:continue
+  x=movement532(screen,start,length)
+  y=movement532(Path(pair['path']),phone_start,length*pair['speed']+.1,True)
+  if len(y)<150:continue
+  y=np.interp(np.arange(min(len(x),int(len(y)/pair['speed'])))*pair['speed'],np.arange(len(y)),y)
+  for vote in votes532(x,y,round(off*30)):
+   if all(abs(vote[0]-v[0])>=45 for v in votes):votes.append(vote)
+ result=estimate532(votes)
+ return None if result is None else int(round(result*pair['speed']))
+
+def pairjob531(f,phone,retry=False):
  global result
  try:
   before=stamp(phone)
   item=projects[current]['signals531'][str(f)]
-  pair=find531(phone,item)
+  old=item.get('pair',{})
+  if retry and (not before or before!=old['stamp']):raise ValueError('Conecte o vídeo original do celular ou use Trocar celular.')
+  pair=dict(old) if retry else find531(phone,item)
   if before!=pair['stamp']:raise ValueError('O vídeo do celular mudou durante a leitura.')
   engine.check()
+  key=item.get('output532')
+  # Older captures predate device metadata. Only associate them on explicit calibration.
+  if key is None and retry:key=output532()
+  previous=profile532(key)
+  same=old.get('stamp')==before and old.get('path')==str(phone)
+  screen=source(f)
+  method='sinais';measured=None
+  if not retry and same and item.get('method532')=='manual':
+   pair['delay']=old['delay'];method='manual'
+  elif not retry and previous is not None:
+   pair['delay']=previous;method='salva para esta saída'
+  else:
+   if screen:
+    try:measured=measure532(screen,pair)
+    except (OSError,ValueError,sp.SubprocessError):measured=None
+   if measured is not None:
+    method='automática';pair['delay']=measured
+   elif retry:
+    raise ValueError(('Não houve movimento suficiente com correspondência confiável.' if screen else 'Localize a captura da tela no PC para calibrar.')+' Compensação anterior mantida.')
+   elif same:
+    pair['delay']=old['delay'];method=item.get('method532','anterior')
+  engine.check()
+  if stamp(phone)!=before:raise ValueError('O arquivo do celular mudou durante a calibração.')
   with lock:
-   item['pair']=pair;saveproject();result=None
-  msg='Celular sincronizado. Gere a prévia para conferir a mesa e os traços.'
+   engine.check()
+   item['pair']=pair;item['method532']=method
+   if key:item['output532']=key
+   saveproject();result=None
+  if measured is not None and key:
+   if profile532(key,measured)!=measured:method+=' · só nesta tomada'
+  msg=f"Celular sincronizado · {pair['delay']} ms · {method}. Gere a prévia para conferir."
+  if method=='sinais':msg+=' Sem calibração visual confiável. Use Recalibrar ou Ajustar Bluetooth.'
  except engine.Cancelled:msg='Sincronização cancelada.'
  except ValueError as e:msg=str(e)
  except Exception:msg='Falha ao ler o celular ou salvar o projeto. Confira o arquivo e o espaço disponível.'
@@ -2223,22 +2359,29 @@ def panel531(f):
  item=signalinfo531(f)
  if not item:return None
  pair=item.get('pair',{})
- return dict(name=Path(pair['path']).name if pair else '',delay=pair.get('delay',0))
+ return dict(name=Path(pair['path']).name if pair else '',delay=pair.get('delay',0),method=item.get('method532',''))
 
 def pairaction531(op,d):
  global result
  f=files[int(d['index'])];item=signalinfo531(f)
  if not item:raise ValueError('Esta captura não tem dois sinais. Grave uma nova tomada com a versão 0.5.31.')
- if op=='pair531':
-  chosen=pick('locate')
-  if not chosen:return
-  if chosen[0] in files:raise ValueError('Escolha o vídeo da mesa separado da lista de gravações.')
+ if op in ('pair531','calibrate532'):
+  retry=op=='calibrate532'
+  if retry:
+   if not item.get('pair'):raise ValueError('Sincronize o celular primeiro.')
+   chosen=[Path(item['pair']['path'])]
+  else:
+   chosen=pick('locate')
+   if not chosen:return
+   if chosen[0] in files:raise ValueError('Escolha o vídeo da mesa separado da lista de gravações.')
   engine.stop.clear()
   state.update(busy=True,taskKind='video',taskLabel='Sincronizar celular',progress=0,msg='Lendo o áudio do celular…')
-  threading.Thread(target=pairjob531,args=(f,chosen[0]),daemon=True).start()
+  threading.Thread(target=pairjob531,args=(f,chosen[0],retry),daemon=True).start()
   return
  if op=='unlink531':item.pop('pair',None)
- else:item['pair']['delay']=max(-1500,min(1500,int(d['delay'])))
+ else:
+  item['pair']['delay']=max(-1500,min(1500,int(d['delay'])))
+  item['method532']='manual'
  result=None;saveproject();state.update(msg='Montagem atualizada. Gere a prévia novamente.')
 
 def run528(rect,codec,dest,mic,backend='GDI'):
@@ -2311,6 +2454,7 @@ def record528(use_mic):
   selected=select530(rect,use_mic,mic,backends,[codec,cpu528()],notes)
   if not selected or stop529():return
   choices,mic=selected
+  output=output532()
   for backend,enc,rate in choices:
    dest=root/('Tela_'+time.strftime('%Y%m%d_%H%M%S')+'_'+secrets.token_hex(3)+'.mp4')
    if screen528.is_set():return
@@ -2331,7 +2475,7 @@ def record528(use_mic):
    origin=stopped-meta[dest]['duration']
    a,b=one-origin,two-origin
    if a>=0 and b-a>=5:
-    projects[current].setdefault('signals531',{})[str(dest)]=dict(code=key,points=[a,b],stamp=stamp(dest))
+    projects[current].setdefault('signals531',{})[str(dest)]=dict(code=key,points=[a,b],stamp=stamp(dest),output532=output if output==output532() else '')
     summary+=' · Sinais registrados'
    else:summary+=' · Sinais incompletos ou tomada curta'
   else:summary+=' · Sem sinais de sincronização'
@@ -2373,7 +2517,7 @@ def act(op,d):
   state.update(busy=True,record528=True,live528=False,taskKind='video',taskLabel='Captura',progress=0,msg='Preparando a captura…')
   threading.Thread(target=record528,args=(bool(d.get('mic')),),daemon=True).start();return
  if state['busy']:return
- if op in ('pair531','delay531','unlink531'):
+ if op in ('pair531','delay531','unlink531','calibrate532'):
   if activeJob:raise ValueError('Aguarde a transferência ou pause o Drive.')
   cleanup525.clear();state.pop('review525',None)
   pairaction531(op,d);return
