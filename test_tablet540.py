@@ -39,11 +39,19 @@ def test_tablet():
    e.activate(tablet);assert len(e.pairs531())==2 and e.cuts[phones[0]]==[120,0,760,900]
    e.act('new',dict(name='Mesa 2',digital=True))
    assert e.projects[e.current]['area540']==[10,10,840,720] and not e.cuts
+   e.act('new',dict(name='Novo padrão'))
+   assert not e.projects[e.current]['digital528']
+   e.act('digital528',dict(enabled=True,project=e.current))
+   assert e.projects[e.current]['area540']==[10,10,840,720]
+   e.activate(tablet)
+   e.act('digital528',dict(enabled=True,project=tablet))
+   assert len(e.pairs531())==2 and e.cuts[phones[1]]==[120,0,760,900]
    print('Two modes, reversed import, interrupted sessions, duplicate marker, crop and reopen OK')
  html=Path('index.html').read_text(encoding='utf8')
  ids=re.findall(' id="([^"]+)"',html)
  assert len(set(ids))==len(ids) and not set(re.findall(r"el\('([^']+)'\)",html))-set(ids)
  rail=html.split('<nav id="rail">')[1].split('</nav>')[0]
- assert re.findall('title="(.*?)"',rail)==['Menu','Projetos','Mesa digitalizadora','Edição','Narração','Legendas da narração','Preparar para o TikTok','Armazenamento','Ajustes']
+ assert re.findall('title="(.*?)"',rail)==['Menu','Projetos','Edição','Narração','Legendas da narração','Preparar para o TikTok','Armazenamento','Ajustes']
+ assert 'id="digital541"' in html and 'id="format540"' not in html and 'e.submitter.value' not in html
  assert html.count('class="postGroup"')==2
 if __name__=='__main__':test_tablet()

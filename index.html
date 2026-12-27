@@ -261,11 +261,11 @@ footer{margin:14px 0}
  #rail button:not(#collapse) span{display:none}
  #rail button:not(#collapse){padding:12px 0}
 }
-#rail #tabletNav{font-size:13px}
+
 #rail button[title="Armazenamento"]{margin-top:auto}
 #rail #gear,#rail #tasks[hidden]+#gear,#rail #tasks{margin-top:0}
 #new540{width:min(470px,94vw)}
-#new540 .choose540{display:block;width:100%;text-align:left;margin-top:12px;padding:16px}
+#new540 .choose540{display:block;width:100%;text-align:center;margin-top:12px;padding:12px}
 #new540 small,#tablet540 small{display:block;font-weight:400;margin-top:5px}
 #screen528{padding:0;border:none;background:none;margin:0}
 #tablet540{min-width:0;display:flex;gap:12px;flex-direction:column}
@@ -279,19 +279,35 @@ footer{margin:14px 0}
 .night .pair540 span:last-child{color:#87e4bd}
 .pair540.needs540 span:last-child{color:#996006}
 .night .pair540.needs540 span:last-child{color:#ffce7b}
-#desk.simple540{grid-template-columns:minmax(0,1.45fr) minmax(240px,1fr)}
-#desk.simple540>section:not(#player),#desk:not(.simple540) #tablet540,#desk:not(.simple540) #quick540{display:none}
-#desk.simple540 #player{grid-column:auto}
-#desk.simple540 #noPreview button{display:none}
+#digital541{--mint:#08744c;color:var(--mint);border:1px solid var(--mint);font-weight:700;display:inline-flex;align-items:center;justify-content:center}
+.night #digital541{--mint:#80e8b6}
+#digital541[aria-expanded=true]{background:var(--mint);color:var(--panel)}
+.projectbar,.projectbar .row{flex-wrap:wrap;gap:10px}
+.projectbar>div:first-child{min-width:0;overflow-wrap:anywhere}
+.projectbar button{white-space:nowrap}
 #tablet540 .card540{min-width:0;overflow-wrap:anywhere}
 #quick540 button{width:100%;margin-top:8px}
 #png540{overflow-wrap:anywhere;margin-bottom:10px}
-#format540{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:12px}
-#format540 button.selected{background:var(--action);color:var(--on-action)}
 #rail [hidden],#home [hidden]{display:none!important}
-@media(max-width:730px){#desk.simple540{grid-template-columns:minmax(0,1fr)}#rail button[title="Armazenamento"]{margin:0}#desk.simple540 #player{grid-column:1}}
+#desk:not(.simple540) #tablet540,#desk:not(.simple540) #quick540,#desk.simple540 #noPreview button{display:none}
+#desk #tablet540{grid-column:1/-1}
+@media(min-width:731px){
+ #desk{grid-template-columns:minmax(240px,.88fr) minmax(310px,1.12fr);align-items:stretch}
+ #desk #player{grid-column:1;grid-row:1/3}
+ #desk>section:not(#player){grid-column:2}
+ #desk.simple540 #tablet540{grid-column:2;grid-row:1}
+ #desk.simple540 #player{grid-row:1}
+ #desk.simple540>section:not(#player){grid-column:1/-1}
+ #desk #monitor{min-height:370px}
+}
+@media(max-width:730px){
+ #desk{grid-template-columns:minmax(0,1fr)}
+ #rail button[title="Armazenamento"]{margin:0}
+ .projectbar .row{width:100%;justify-content:flex-start;gap:6px}
+ .projectbar button{font-size:13px;padding:9px}
+}
 </style>
-<main id="home"><header><div id="brand">@desenhoefanart</div><nav id="rail"><button id="collapse" aria-expanded="true" title="Menu" aria-label="Menu" onclick="toggleRail()"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H21M3 12H17M3 18H21"/></svg><span>Menu</span></button><button  title="Projetos" aria-label="Projetos" onclick="el('library').showModal()"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M2 6Q2 4 4 4H9L12 7H20Q22 7 22 9V18Q22 20 20 20H4Q2 20 2 18Z M2 10H22"/></svg><span>Projetos</span></button><button id="tabletNav" hidden title="Mesa digitalizadora" aria-controls="tablet540" aria-label="Mesa digitalizadora" onclick="jump('tablet540')"><svg class="glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M13 5H3v15h18V10M8 16l1-4L19 2l3 3-10 10z"/></svg><span>Mesa digitalizadora</span></button><button class="selected" aria-current="location" aria-controls="home" title="Edição" aria-label="Edição" onclick="jump('home')"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M3 4H21V20H3ZM7 4V20M17 4V20M3 9H7M17 9H21M3 15H7M17 15H21M7 12H17"/></svg><span>Edição</span></button><button  title="Narração" aria-controls="studio" aria-label="Narração" onclick="jump('studio')"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M9 5A3 3 0 0 1 15 5V12A3 3 0 0 1 9 12ZM5 11V12A7 7 0 0 0 19 12V11M12 19V22M9 22H15"/></svg><span>Narração</span></button><button title="Legendas da narração" aria-label="Legendas da narração" aria-controls="subPanel" onclick="jump('subPanel')"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M5 4H19Q22 4 22 7V17Q22 20 19 20H5Q2 20 2 17V7Q2 4 5 4ZM5.5 12H10M13 12H18.5M5.5 16H7.5M10.5 16H18.5"/></svg><span>Legendas</span></button><button title="Preparar para o TikTok" aria-label="Preparar para o TikTok" aria-controls="posts" onclick="jump('posts')"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M14 3H17Q17.5 7 22 7.5V11Q19 11 17 9.5V16A6 6 0 1 1 10 10V13.5A2.65 2.65 0 1 0 14 16Z"/></svg><span>TikTok</span></button><button  title="Armazenamento" aria-label="Armazenamento" onclick="el('archiveDialog').showModal()"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M6 19A5 5 0 0 1 5 9A7 7 0 0 1 18.5 10A4.5 4.5 0 0 1 18 19Z"/></svg><span>Armazenamento</span></button><div id="tasks" hidden aria-label="Processos em andamento"></div><button id="gear" title="Ajustes" aria-label="Ajustes" onclick="el('settings').showModal()"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M9.7 2H14.3L15 5L17 6L20 5.5L22 9L20 11V13L22 15L20 18.5L17 18L15 19L14.3 22H9.7L9 19L7 18L4 18.5L2 15L4 13V11L2 9L4 5.5L7 6L9 5Z M15.5 12A3.5 3.5 0 1 1 8.5 12A3.5 3.5 0 1 1 15.5 12"/></svg><span>Ajustes</span></button></nav><small class="tag">EDITOR DE TIMELAPSE　 /　 9:16</small></header>
+<main id="home"><header><div id="brand">@desenhoefanart</div><nav id="rail"><button id="collapse" aria-expanded="true" title="Menu" aria-label="Menu" onclick="toggleRail()"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H21M3 12H17M3 18H21"/></svg><span>Menu</span></button><button  title="Projetos" aria-label="Projetos" onclick="el('library').showModal()"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M2 6Q2 4 4 4H9L12 7H20Q22 7 22 9V18Q22 20 20 20H4Q2 20 2 18Z M2 10H22"/></svg><span>Projetos</span></button><button class="selected" aria-current="location" aria-controls="home" title="Edição" aria-label="Edição" onclick="jump('home')"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M3 4H21V20H3ZM7 4V20M17 4V20M3 9H7M17 9H21M3 15H7M17 15H21M7 12H17"/></svg><span>Edição</span></button><button  title="Narração" aria-controls="studio" aria-label="Narração" onclick="jump('studio')"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M9 5A3 3 0 0 1 15 5V12A3 3 0 0 1 9 12ZM5 11V12A7 7 0 0 0 19 12V11M12 19V22M9 22H15"/></svg><span>Narração</span></button><button title="Legendas da narração" aria-label="Legendas da narração" aria-controls="subPanel" onclick="jump('subPanel')"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M5 4H19Q22 4 22 7V17Q22 20 19 20H5Q2 20 2 17V7Q2 4 5 4ZM5.5 12H10M13 12H18.5M5.5 16H7.5M10.5 16H18.5"/></svg><span>Legendas</span></button><button title="Preparar para o TikTok" aria-label="Preparar para o TikTok" aria-controls="posts" onclick="jump('posts')"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M14 3H17Q17.5 7 22 7.5V11Q19 11 17 9.5V16A6 6 0 1 1 10 10V13.5A2.65 2.65 0 1 0 14 16Z"/></svg><span>TikTok</span></button><button  title="Armazenamento" aria-label="Armazenamento" onclick="el('archiveDialog').showModal()"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M6 19A5 5 0 0 1 5 9A7 7 0 0 1 18.5 10A4.5 4.5 0 0 1 18 19Z"/></svg><span>Armazenamento</span></button><div id="tasks" hidden aria-label="Processos em andamento"></div><button id="gear" title="Ajustes" aria-label="Ajustes" onclick="el('settings').showModal()"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M9.7 2H14.3L15 5L17 6L20 5.5L22 9L20 11V13L22 15L20 18.5L17 18L15 19L14.3 22H9.7L9 19L7 18L4 18.5L2 15L4 13V11L2 9L4 5.5L7 6L9 5Z M15.5 12A3.5 3.5 0 1 1 8.5 12A3.5 3.5 0 1 1 15.5 12"/></svg><span>Ajustes</span></button></nav><small class="tag">EDITOR DE TIMELAPSE　 /　 9:16</small></header>
 <dialog id="settings" aria-label="Configurações"><div class="top"><h2><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M9.7 2H14.3L15 5L17 6L20 5.5L22 9L20 11V13L22 15L20 18.5L17 18L15 19L14.3 22H9.7L9 19L7 18L4 18.5L2 15L4 13V11L2 9L4 5.5L7 6L9 5Z M15.5 12A3.5 3.5 0 1 1 8.5 12A3.5 3.5 0 1 1 15.5 12"/></svg>Configurações</h2><button onclick="el('settings').close()">Fechar</button></div>
 <small>Editor local · Windows · v<span id="version"></span></small><details id="perfOptions"><summary>Desempenho e temporários</summary>
 <p>Por padrão, o editor mantém uma gravação temporária do Drive por vez. A primeira análise pode exigir um novo download na montagem.</p>
@@ -312,7 +328,7 @@ footer{margin:14px 0}
 <p>Suas preferências ficam neste computador. Apenas o editor é atualizado.</p>
 <div class="row"><button class="primary" id="check" onclick="send('check')">Verificar agora</button>
 <button id="undo" onclick="if(confirm('Restaurar a versão anterior e pausar a busca automática?'))send('undo')">Voltar à versão anterior</button></div>
-<details><summary>Formato do projeto</summary><label><input type="checkbox" id="digital528" onchange="send('digital528',{enabled:this.checked})"> Mesa digitalizadora</label><small>Para projetos antigos. Desvincule as câmeras antes de voltar ao formato tradicional.</small></details><details><summary>Histórico de versões</summary><p>0.5.40 · Projetos tradicionais e digitais, sincronização por sinal, nova barra lateral e campos ampliados para o TikTok.</p><p>0.5.39 · Legendas na faixa preta entre o desenho e a mesa, com reposicionamento na arte final.</p><p>0.5.38 · Bordas pretas e enquadramento proporcional com ampliação limitada pela resolução da captura.</p><p>0.5.37 · Seleção de pares próximos para reduzir obstruções e ajustes de tela, com proteção de traços.</p><p>0.5.36 · Mesa sempre visível nos pares, centralização dos traços e ajuste das margens do PNG final.</p><p>0.5.35 · Desenho em fundo branco com ampliação proporcional e mesa de ponta a ponta.</p><p>0.5.34 · Enquadramento da mesa, limpeza digital, conferência por trechos e imagem final.</p><p>0.5.33 · Recuperar pares interrompidos, sinal inicial salvo e captura independente da interface.</p><p>0.5.32 · Calibração visual da latência da mesa e compensação salva por saída de som reconhecida.</p><p>0.5.31 · Tela dividida 70/30 e sincronização por sinais sonoros nas novas capturas digitais.</p><p>0.5.30 · Medição após iniciar a captura, diagnóstico por teste e escolha antes de gravar sem áudio ou abaixo de 24 FPS.</p><p>0.5.29 · Teste de FPS na área selecionada, captura DXGI quando disponível e aviso de lentidão.</p><p>0.5.28 · Modo digital com captura de área no Windows, microfone opcional e gravação no projeto.</p><p>0.5.27 · Atalhos para Legendas da narração e Preparar para o TikTok na barra lateral.</p><p>0.5.26 · Amostras do início, meio e fim e prévia rápida progressiva em 360p. A exportação Full HD usa os originais.</p><p>0.5.25 · Finalização com revisão das cópias locais e do Drive.</p><p>0.5.24 · Alinhamento acústico local e legendas dentro do vídeo vertical.</p><p>0.5.23 · Legendas por frases e visualização em tela cheia.</p><p>0.5.22 · Diagnóstico de desempenho, ajuste pela memória livre e teste de Quick Sync e D3D11VA.</p><p>0.5.21 · Cortes automáticos de gestos passageiros.</p><p>0.5.20 · Narração simplificada com estimativa de duração, reprodução de voz e ajustes na engrenagem.</p><p>0.5.15 · Central com Drive e PC e narração clássica simplificada.</p><p>0.5.14 · Temporários e desempenho.</p><p>0.5.13 · Várias contas do Google Drive.</p><p>0.5.3 · Mais tempo para a voz, indicação da etapa e retomada da sincronização.</p><p>0.5.2 · Nova área de edição e reprodução independente de cada amostra de voz.</p><p>0.5.1 · Compatibilidade com chaves do Gemini e confirmação de salvamento.</p><p>0.5.0 · Narração opcional com Gemini a partir da prévia editada.</p><p>0.4.8 · Temas em preto, branco e cinza e guia de enquadramento com contorno duplo.</p><p>0.4.7 · Dragão transparente com ícones ajustados ao tamanho e cabeçalho de 48 px.</p><p>0.4.6 · Atalho na Área de Trabalho sem terminal e novo enquadramento do dragão.</p><p>0.4.4 · Dragão transparente como ícone padrão.</p><p>0.4.3 · Projetos locais e ícone personalizado.</p><p><b>0.3.1</b> · Enquadramento manual, miniaturas, informações, estimativas, player, tema escuro, janela e cópias verificadas.</p><p>0.3.0 · Atualizações assinadas e restauração.<br>0.2 · Ritmo uniforme sem pausas.<br>0.1 · Primeira montagem vertical.</p></details><details><summary>Instalar pacote local</summary>
+<details><summary>Histórico de versões</summary><p>0.5.41 · Editor padrão ao abrir projetos. Use Modo digital ao lado de Novo projeto para mostrar ou recolher as ferramentas da mesa.</p><p>0.5.40 · Projetos tradicionais e digitais, sincronização por sinal, nova barra lateral e campos ampliados para o TikTok.</p><p>0.5.39 · Legendas na faixa preta entre o desenho e a mesa, com reposicionamento na arte final.</p><p>0.5.38 · Bordas pretas e enquadramento proporcional com ampliação limitada pela resolução da captura.</p><p>0.5.37 · Seleção de pares próximos para reduzir obstruções e ajustes de tela, com proteção de traços.</p><p>0.5.36 · Mesa sempre visível nos pares, centralização dos traços e ajuste das margens do PNG final.</p><p>0.5.35 · Desenho em fundo branco com ampliação proporcional e mesa de ponta a ponta.</p><p>0.5.34 · Enquadramento da mesa, limpeza digital, conferência por trechos e imagem final.</p><p>0.5.33 · Recuperar pares interrompidos, sinal inicial salvo e captura independente da interface.</p><p>0.5.32 · Calibração visual da latência da mesa e compensação salva por saída de som reconhecida.</p><p>0.5.31 · Tela dividida 70/30 e sincronização por sinais sonoros nas novas capturas digitais.</p><p>0.5.30 · Medição após iniciar a captura, diagnóstico por teste e escolha antes de gravar sem áudio ou abaixo de 24 FPS.</p><p>0.5.29 · Teste de FPS na área selecionada, captura DXGI quando disponível e aviso de lentidão.</p><p>0.5.28 · Modo digital com captura de área no Windows, microfone opcional e gravação no projeto.</p><p>0.5.27 · Atalhos para Legendas da narração e Preparar para o TikTok na barra lateral.</p><p>0.5.26 · Amostras do início, meio e fim e prévia rápida progressiva em 360p. A exportação Full HD usa os originais.</p><p>0.5.25 · Finalização com revisão das cópias locais e do Drive.</p><p>0.5.24 · Alinhamento acústico local e legendas dentro do vídeo vertical.</p><p>0.5.23 · Legendas por frases e visualização em tela cheia.</p><p>0.5.22 · Diagnóstico de desempenho, ajuste pela memória livre e teste de Quick Sync e D3D11VA.</p><p>0.5.21 · Cortes automáticos de gestos passageiros.</p><p>0.5.20 · Narração simplificada com estimativa de duração, reprodução de voz e ajustes na engrenagem.</p><p>0.5.15 · Central com Drive e PC e narração clássica simplificada.</p><p>0.5.14 · Temporários e desempenho.</p><p>0.5.13 · Várias contas do Google Drive.</p><p>0.5.3 · Mais tempo para a voz, indicação da etapa e retomada da sincronização.</p><p>0.5.2 · Nova área de edição e reprodução independente de cada amostra de voz.</p><p>0.5.1 · Compatibilidade com chaves do Gemini e confirmação de salvamento.</p><p>0.5.0 · Narração opcional com Gemini a partir da prévia editada.</p><p>0.4.8 · Temas em preto, branco e cinza e guia de enquadramento com contorno duplo.</p><p>0.4.7 · Dragão transparente com ícones ajustados ao tamanho e cabeçalho de 48 px.</p><p>0.4.6 · Atalho na Área de Trabalho sem terminal e novo enquadramento do dragão.</p><p>0.4.4 · Dragão transparente como ícone padrão.</p><p>0.4.3 · Projetos locais e ícone personalizado.</p><p><b>0.3.1</b> · Enquadramento manual, miniaturas, informações, estimativas, player, tema escuro, janela e cópias verificadas.</p><p>0.3.0 · Atualizações assinadas e restauração.<br>0.2 · Ritmo uniforme sem pausas.<br>0.1 · Primeira montagem vertical.</p></details><details><summary>Instalar pacote local</summary>
 <small>Use apenas atualizações de uma fonte confiável. Cole o código enviado com o pacote e selecione o ZIP pequeno, sem extrair.</small>
 <label>SHA-256 da atualização<input autocomplete="off" id="sha" maxlength="64" placeholder="64 caracteres"></label>
 <button id="zip" onclick="send('zip',{sha:el('sha').value.trim()})">Selecionar ZIP e instalar</button></details>
@@ -328,12 +344,11 @@ footer{margin:14px 0}
 <button id="prepare" onclick="send('prepare')">Gerar arquivos e abrir pasta</button> <a id="release" hidden target="_blank" rel="noopener noreferrer">Criar versão no GitHub</a></details>
 </div></details><p id="configMsg" role="status"></p><button onclick="el('settings').close();send('exit')"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M12 2V12M7 5A9 9 0 1 0 17 5"/></svg>Encerrar editor</button></dialog>
 <div id="notice" hidden></div>
-<div class="top projectbar"><div><small class="tag">PROJETO ATUAL</small><h1 id="activeProject"></h1></div><div class="row"><button onclick="send('save')"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M4 3H16L21 8V21H3V3Z M8 3V9H15V3 M8 21V14H16V21"/></svg>Salvar</button><button onclick="nameProject('new')">+ Novo projeto</button></div></div>
+<div class="top projectbar"><div><small class="tag">PROJETO ATUAL</small><h1 id="activeProject"></h1></div><div class="row"><button onclick="send('save')"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M4 3H16L21 8V21H3V3Z M8 3V9H15V3 M8 21V14H16V21"/></svg>Salvar</button><button id="digital541" aria-controls="tablet540" aria-expanded="false" onclick="toggle541()"><svg class="glyph" aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M13 5H3v15h18V10M8 16l1-4L19 2l3 3-10 10z"/></svg>Modo digital</button><button class="primary" onclick="nameProject('new')">+ Novo projeto</button></div></div>
 <dialog id="new540" aria-label="Novo projeto"><form id="projectForm540"><div class="top"><h2>Novo projeto</h2><button type="button" onclick="el('new540').close()">Fechar</button></div>
 <label>Nome do projeto<input required maxlength="60" id="name540" placeholder="Ex. Hornet"></label>
-<button type="submit" class="choose540" value="paper">Desenho tradicional<small>Vídeo do celular com o desenho no papel</small></button>
-<button type="submit" class="choose540" value="digital">Mesa digitalizadora<small>Captura da tela sincronizada com o celular</small></button></form></dialog>
-<div id="format540" hidden><button id="goTablet540" onclick="jump('tablet540')">Mesa digitalizadora</button><button id="goEdit540" onclick="jump('home')">Edição</button></div>
+<button type="submit" class="primary choose540">Criar projeto</button></form></dialog>
+
 <div id="backupBar">
 <svg class="syncIcon" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M5 31V11q0-3 3-3h11l5 5h16q3 0 3 3v4M4 33l4-13h24M7 38q-4 0-3-5m3 5h7"/><path d="M23 40a6 6 0 0 1-1-12 9 9 0 0 1 17 2 5 5 0 0 1 0 10Z"/><path d="M27 32l3-3 3 3m-3-3v7"/></svg>
 <div><b id="syncTitle"></b><div class="steps" id="steps"></div><small id="syncNote"></small><small id="ecoNote" hidden>Modo econômico · leitura em blocos pequenos</small></div>
@@ -527,9 +542,9 @@ const el=id=>document.getElementById(id);let pending=false;
 let activeName='',activeId='',revision=-1,sign='',ico=0
 el('projectForm540').onsubmit=e=>{
  e.preventDefault();const name=el('name540').value.trim()
- if(!name||!e.submitter)return
+ if(!name)return
  el('new540').close();if(el('library').open)el('library').close()
- send('new',{name,digital:e.submitter.value==='digital'})
+ send('new',{name})
 }
 function nameProject(op){
  if(op==='new'){el('name540').value='';el('new540').showModal();el('name540').focus();return}
@@ -587,26 +602,32 @@ for(const button of document.querySelectorAll('#rail button:not(#collapse)'))but
 let mode540='',cams540=[],pending540=false
 function view540(tablet){
  el('desk').classList.toggle('simple540',tablet)
- el('goTablet540').classList.toggle('selected',tablet)
- el('goEdit540').classList.toggle('selected',!tablet)
+ el('digital541').setAttribute('aria-expanded',String(tablet))
+ el('digital541').title=tablet?'Recolher ferramentas e manter os pares':'Abrir captura e sincronização com o celular'
+}
+function toggle541(){
+ if(pending)return
+ if(el('desk').classList.contains('simple540')){
+  view540(false)
+ }else send('digital528',{enabled:true,project:activeId})
 }
 function crop540(){
  const i=cams540.find(j=>info[j]?.key)
  if(i==null){jump('home');el('list').scrollIntoView({block:'center'});return}
  frame(i,'Mesa · '+(i+1),true)
 }
-function panel540(d){
- const key=d.current+'|'+d.digital528
- el('tabletNav').hidden=el('format540').hidden=!d.digital528
+function panel540(d,op){
+ const key=d.current
  if(key!==mode540){
-  mode540=key;view540(d.digital528);el('advanced540').open=false;el('mic528').checked=false
+  mode540=key;view540(false);el('advanced540').open=false;el('mic528').checked=false
   for(const b of document.querySelectorAll('#rail button[aria-controls]')){
-   const active=b.getAttribute('aria-controls')===(d.digital528?'tablet540':'home')
+   const active=b.getAttribute('aria-controls')==='home'
    b.classList.toggle('selected',active);if(active)b.setAttribute('aria-current','location');else b.removeAttribute('aria-current')
   }
  }
- pending540=false
- if(!d.digital528)return
+ pending540=false;cams540=[]
+ if(!d.digital528){view540(false);return}
+ if(op==='digital528'||d.record528)view540(true)
  if(d.ask530)view540(true)
  el('start528').hidden=!!d.record528;el('stop540').hidden=!d.record528;el('stop540').textContent=d.live528?'Parar gravação':'Cancelar'
  el('area540').textContent=d.area540?'Área salva · '+d.area540[2]+' × '+d.area540[3]+' px · posição '+d.area540.slice(0,2).join(', '):'Sem área salva. Ao iniciar, selecione a área do FireAlpaca.'
@@ -633,10 +654,10 @@ function panel540(d){
   const hint=document.createElement('small');hint.textContent=free?free+' vídeo(s) sem vínculo. Confira em Opções avançadas.':'As partes aparecem aqui depois da gravação.';list.append(hint)
  }
  el("quickCrop540").hidden=!cams540.length
- pending540||=free>0
+ pending540||=screens.size>0&&free>0
 }
 function jump(id){
- if(id==='tablet540'||id==='home')view540(id==='tablet540')
+ if(id==='home')view540(false)
  el('rail').classList.remove('expanded')
 
  const target=el(id)
@@ -666,7 +687,7 @@ function gallery(d){
  const grid=el('gallery');grid.replaceChildren()
  for(const pr of d.projects){
   const btn=document.createElement('button'),title=document.createElement('strong'),caption=document.createElement('small')
-  title.textContent=pr.name;caption.textContent=(pr.digital?'Mesa · ':'Papel · ')+pr.count+' vídeo(s) · '+(pr.id===d.current?'Aberto':pr.finished?'Finalizado':'Em andamento')
+  title.textContent=pr.name;caption.textContent=(pr.digital?'Digital · ':'')+pr.count+' vídeo(s) · '+(pr.id===d.current?'Aberto':pr.finished?'Finalizado':'Em andamento')
   btn.classList.toggle('active',pr.id===d.current)
   const sync=document.createElement('small');sync.textContent=units(pr.total)+' · '+pr.driveCount+'/'+pr.count+' conferidos no envio ao Drive';btn.append(tile(pr.cover),title,caption,sync)
   btn.onclick=()=>{if(pr.id===d.current){el('library').close();return}el('prList').value=pr.id;openProject()}
@@ -762,7 +783,7 @@ function projectPanel(d){
  }
  const sig=JSON.stringify([d.projects,d.current])
  if(sig!==sign){
-  sign=sig;gallery(d);el('prList').replaceChildren(...d.projects.map(p=>new Option(p.name+' · '+(p.digital?'Mesa':'Papel')+' · '+p.count+' vídeo(s) · '+(p.finished?'Finalizado':'Em andamento'),p.id,false,p.id===activeId)))
+  sign=sig;gallery(d);el('prList').replaceChildren(...d.projects.map(p=>new Option(p.name+' · '+(p.digital?'Digital':'Padrão')+' · '+p.count+' vídeo(s) · '+(p.finished?'Finalizado':'Em andamento'),p.id,false,p.id===activeId)))
  }
  el('activeProject').textContent=activeName;el('libraryName').textContent=activeName
  el('finish').textContent=pr.finished?'Marcar em andamento':'Marcar finalizado'
@@ -1436,7 +1457,7 @@ async function send(op,more={}){
   }
  }
  el('last529').textContent=d.last529?'Última captura · '+d.last529:''
- panel540(d);el('digital528').checked=!!d.digital528;el('tools528').hidden=!d.digital528
+ panel540(d,op);el('tools528').hidden=!d.digital528
  el('cancel').textContent=d.record528?'Parar captura':'Cancelar'
  el('status').hidden=!d.msg;el('msg').textContent=d.msg;el('progress').value=d.progress;el('cancel').hidden=!d.busy;el('show').hidden=el('play').hidden=!d.ready;
  taskProgress(d);syncPanel(d);document.querySelectorAll('button,input,select').forEach(b=>b.disabled=d.busy&&!b.classList.contains('answer530')&&!['stop540','cancel','stopCloud','stopAI','stop525','peekStop'].includes(b.id)&&b.textContent!=='Fechar');drawUpdate(d.updates,d.busy);renderAI(d,op);studioPanel(d,op);el('paperControl').hidden=el('mode').value!=='motion';speed();if(d.sync.active.drive)document.querySelectorAll('#drives button:not(#drivePause),#driveAuto').forEach(b=>b.disabled=true);if(d.partial526)el('bigScreen').disabled=false;show525(d);updatePeek(d,op);poll=d.busy||!!d.sync.active.id||d.updates.working;

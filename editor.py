@@ -2877,6 +2877,10 @@ def act(op,d):
  if op in ('digital528','record528','folder528','select540'):
   if state['busy']:return
   if op=='digital528':
+   if d.get('project',current)!=current:raise ValueError('Confira o projeto aberto.')
+   if d.get('enabled') and not projects[current].get('area540'):
+    area=next((q['area540'] for q in reversed(list(projects.values())) if q.get('area540')),None)
+    if area:projects[current]['area540']=list(area)
    if not d.get('enabled') and pairs531():raise ValueError('Desvincule os pares antes de mudar para desenho tradicional.')
    projects[current]['digital528']=bool(d.get('enabled'));saveproject();return
   if os.name!='nt':raise ValueError('A captura exige Windows.')
