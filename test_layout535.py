@@ -19,6 +19,8 @@ def test_layout():
    for mask,size in [(a[0,:t]<80,w/4),(a[0,t:]>200,(h-t)*200/720)]:
     y,x=np.where(mask)
     assert abs(np.ptp(x)+1-size)<3 and abs(np.ptp(y)+1-size)<3
-   assert (a[-1,:t,:w//10]<80).sum()>50
+   edge=a[-1,:t,:w//3]<80
+   assert edge.sum()>=(40*w/1280-2)**2
+   assert (a[-1,:t]<80).sum()>0.95*(40**2+200**2)*(w/1280)**2
    print(quality,'65/35, square geometry, edge retention OK')
 if __name__=='__main__':test_layout()

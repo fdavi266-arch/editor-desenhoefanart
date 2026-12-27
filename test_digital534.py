@@ -20,7 +20,7 @@ def test_digital():
    assert n==len(frames)==120
    assert frames[0,135,52,0]>215 and frames[0,135,52,2]<30
    assert frames[-1,80,45,0]>210 and frames[-1,80,45,2]<30
-   assert frames[-1,80,12].min()>220 and frames[-1,135,52].min()>220
+   assert frames[-1,80,2].min()>220 and frames[-1,135,52].min()>220
    print(quality,'crop, alpha, framing and duration OK')
   sub=d/'trim';sub.mkdir()
   stats['clock534']['left']=stats['clock534']['left'][:100]

@@ -334,11 +334,32 @@ def samples526(path):
   stream.read(8)
   return int.from_bytes(stream.read(4),'big')
 
+def margins536(path):
+ # Probe once. Coordinates are fractions of the original, never export the probe.
+ import struct
+ with open(path,'rb') as f:header=f.read(24)
+ if header[:8]!=b'\x89PNG\r\n\x1a\n' or len(header)!=24:return ''
+ w,h=struct.unpack('>II',header[16:])
+ if min(w,h)<16:return ''
+ r=min(1,960/max(w,h));a,b=max(1,round(w*r)),max(1,round(h*r))
+ raw=sp.check_output([FF,'-v','error','-nostdin','-threads','1','-filter_threads','1','-i',str(path),'-vf',f'format=rgba,scale={a}:{b}:flags=area','-frames:v','1','-pix_fmt','rgba','-threads:v','1','-f','rawvideo','-'],timeout=20,stderr=sp.DEVNULL,creationflags=getattr(sp,'CREATE_NO_WINDOW',0))
+ px=np.frombuffer(raw,'u1').reshape(b,a,4)
+ ink=(255-px[:,:,:3].min(axis=2)).astype('uint16')*px[:,:,3]>255*3
+ y,x=np.nonzero(ink)
+ if len(x)<8:return ''
+ def axis(z,n,size):
+  lo=int(z.min())*size/n;hi=(int(z.max())+1)*size/n
+  pad=max(3*size/n,(hi-lo)*.065)
+  return max(0,int(lo-pad)),min(size,int(hi+pad+1))
+ l,right=axis(x,a,w);top,bot=axis(y,b,h)
+ return f'format=rgba,crop={right-l}:{bot-top}:{l}:{top},'
+
 def art534(path,w):
  # Decode a single still, flatten alpha on white before encoding.
  h=w*16//9
  vf=f"scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos,setsar=1,format=rgba,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color=white"
  try:
+  vf=margins536(path)+vf
   raw=sp.check_output([FF,'-v','error','-nostdin','-threads','2','-filter_threads','1','-i',str(path),'-vf',vf,'-frames:v','1','-threads:v','1','-f','rawvideo','-'],timeout=25,stderr=sp.DEVNULL,creationflags=getattr(sp,'CREATE_NO_WINDOW',0))
   rgba=np.frombuffer(raw,'u1').reshape(h,w,4)
   rgb=255-((255-rgba[:,:,:3]).astype('uint16')*rgba[:,:,3:4]+127)//255
@@ -377,32 +398,42 @@ class Compose534:
   self.pair=pair;self.art=art;self.end=end
   self.inputSize=w*(self.h+(self.top if pair else 0))*3//2
   self.cooldown=0
-  self.hide=0;self.last=None;self.bad=0;self.best=None;self.score=-1
+  self.last=None;self.bad=0;self.offset=None;self.prior=None
  def layout535(self,buf):
-  # Two proportional candidates from one decode. Never enlarge the preview for export.
   w,h,t=self.w,self.h,self.top
-  height=h+t
-  y=buf[:w*height].reshape(height,w)
-  uv=buf[w*height:].reshape(2,height//2,w//2)
-  # The 1.6x candidate can trim at most 18.75% per side. Check a wider
-  # safety area on both sides, including faint ink and saturated colours.
-  margin=w*22//100
-  safe=True
-  for side in (slice(0,margin),slice(-margin,None)):
-   a=y[:t,side]
-   if a.min()<198 or (a<218).sum()>a.size*.001:
-    safe=False;break
-  if safe:
-   for side in (slice(0,margin//2),slice(-margin//2,None)):
-    c=uv[:,:t//2,side]
-    if c.min()<117 or c.max()>139:safe=False;break
-  if not safe:self.cooldown=24
+  size=w*(h+t)
+  y=buf[:size].reshape(h+t,w)
+  uv=buf[size:].reshape(2,(h+t)//2,w//2)
+  # Check every column before selecting the native detail render.
+  ink=(y[:t]<220)
+  cols=np.flatnonzero(ink.any(0)|np.repeat(((uv[:,:t//2]<118)|(uv[:,:t//2]>138)).any((0,1)),2))
+  if len(cols) and (cols[0]<w*.22 or cols[-1]>=w*.78):self.cooldown=24
   elif self.cooldown:self.cooldown-=1
   start=0 if self.cooldown else h
   out=np.empty(w*h*3//2,'u1')
   luma=out[:w*h].reshape(h,w);chroma=out[w*h:].reshape(2,h//2,w//2)
-  luma[:t]=y[start:start+t];luma[t:]=y[t:h]
-  chroma[:,:t//2]=uv[:,start//2:(start+t)//2];chroma[:,t//2:]=uv[:,t//2:h//2]
+  luma[t:]=y[t:h];chroma[:,t//2:]=uv[:,t//2:h//2]
+  panel=y[start:start+t];color=uv[:,start//2:(start+t)//2]
+  mask=panel<226
+  # Include coloured and detached strokes. Only translate empty white borders.
+  tint=((color<123)|(color>133)).any(0)
+  def shift(axis,n,prev):
+   indices=np.flatnonzero(mask.any(axis)|np.repeat(tint.any(axis),2))
+   if not len(indices):return 0
+   l=int(indices[0]);r=int(indices[-1])
+   target=(n-1-l-r)/2
+   if prev is not None:
+    step=max(2,w//120)
+    target=prev+np.clip(target-prev,-step,step) if abs(target-prev)>w*.025 else prev
+   return 2*round(np.clip(target,-max(0,l-4),max(0,n-5-r))/2)
+  prev=self.offset if self.offset and self.offset[2]==start else (None,None)
+  dx,dy=shift(0,w,prev[0]),shift(1,t,prev[1])
+  self.offset=dx,dy,start
+  def place(dest,src,x,z,white):
+   if x or z:dest.fill(white)
+   dest[...,max(z,0):min(z,0) or None,max(x,0):min(x,0) or None]=src[...,max(-z,0):-max(z,0) or None,max(-x,0):-max(x,0) or None]
+  place(luma[:t],panel,dx,dy,235)
+  place(chroma[:,:t//2],color,dx//2,dy//2,128)
   return out
  def __call__(self,data,left):
   w,h,t=self.w,self.h,self.top
@@ -415,26 +446,14 @@ class Compose534:
    k=w//180
    a=y[:t:k*2,::k*2].astype('int16')
    active=a[(a>30).mean(axis=1)>.15]
-   if len(active)>4 and interface534(active) and self.last is not None and self.bad<5:
+   panel=len(active)>4 and interface534(active)
+   # Suppress at most two redundant pairs. Never hide one track or shift its clock.
+   redundant=self.prior is not None and np.max(np.abs(a-self.prior))<10
+   covered=redundant and covered534(y[t::2*k,::2*k],u[t//2::k,::k],v[t//2::k,::k])
+   if self.last is not None and ((panel and self.bad<5) or (covered and self.bad<2)):
     self.bad+=1;buf=self.last
    else:
-    self.bad=0
-    if covered534(y[t::2*k,::2*k],u[t//2::k,::k],v[t//2::k,::k]):self.hide=9
-    if self.hide or (left<=self.end and self.art is None):
-     # Center the screen alone, preserving original pixels and aspect ratio.
-     solo=np.empty_like(buf);solo[:n]=235;solo[n:]=128
-     dy=(h-t)//2
-     solo[:n].reshape(h,w)[dy:dy+t]=y[:t]
-     solo[n:].reshape(2,h//2,w//2)[:,dy//2:(dy+t)//2]=buf[n:].reshape(2,h//2,w//2)[:,:t//2]
-     self.hide=max(0,self.hide-1);buf=solo
-     if left<=self.end and self.art is None:
-      # Prefer a light canvas with clear margins around the final artwork.
-      rows=a[(a>160).mean(axis=1)>.35]
-      if len(rows)>4:
-       score=len(rows)+60*(rows[[0,-1]]>190).mean()+30*(rows[:,[0,-1]]>190).mean()
-       if score>self.score and (rows<110).mean()>.003:self.best=solo;self.score=score
-      if self.best is not None:buf=self.best
-    self.last=buf
+    self.bad=0;self.last=buf;self.prior=a
   if self.art is not None and left<=self.end:
    step=self.end-left+1
    if step>=8:return self.art
@@ -559,7 +578,7 @@ def preview526(files,seq,folder,fit,cuts,audio,stats,resolve,identities,render_g
    keys=[]
    for block in blocks:
     identity=identities[j] if identities else None
-    key=hashlib.sha256(repr((identity,crop,block.tolist(),pair,stats.get("artKey534"),end,total-done if end else 0)).encode()).hexdigest() if cache and identity else None
+    key=hashlib.sha256(repr((identity,crop,block.tolist(),pair,536,stats.get("artKey534"),end,total-done if end else 0)).encode()).hexdigest() if cache and identity else None
     keys.append(key)
    def report(label,pending=0):
     cursor=min(len(ids),count+pending)
@@ -672,7 +691,7 @@ def _export(files,folder,seconds=59,ending=4,mode='motion',fit='center',audio=No
  if not folder.is_dir():raise ValueError('Escolha uma pasta para o resultado.')
  cuts=cuts or {};durations=durations or [0]*len(files)
  pairs=(stats or {}).get('pairs531',{})
- for name,pair in list(pairs.items()):pairs[name]=dict(pair,phoneCrop=cuts.get(Path(pair['path'])),version535=1)
+ for name,pair in list(pairs.items()):pairs[name]=dict(pair,phoneCrop=cuts.get(Path(pair['path'])),version536=1)
  origins=[0]*len(files)
  scores=[None]*len(files)
  # Work backwards in cloud mode so the first clip is still available for rendering.

@@ -1034,9 +1034,9 @@ def style_for(p):
 def timeline():
  data=[up.cfg.get('prefs') or defaults,[[str(f),stamps.get(f),cuts.get(f)] for f in files]]
  pairs=pairs531()
- if pairs:data.append([535,pairs])
+ if pairs:data.append([536,pairs])
  art=projects.get(current,{}).get('art534')
- if art:data.append([art,stamp(Path(art))])
+ if art:data.append([536,art,stamp(Path(art))])
  return hashlib.sha256(up.encode(data)).hexdigest()
 def preview_info():
  p=projects.get(current,{}).get('preview') or {}

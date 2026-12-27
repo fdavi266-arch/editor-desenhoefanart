@@ -40,8 +40,8 @@ def test_split():
    raw=sp.check_output([engine.FF,'-v','error','-i',str(out),'-vf','scale=18:32','-pix_fmt','gray','-f','rawvideo','-'])
    small=np.frombuffer(raw,'u1').reshape(-1,32,18)
    upper=small[:-30,10,9]>180;lower=small[:-30,27,9]>180
-   # Last second is the screen alone on white, without the camera.
-   assert np.all(small[-30:,30,9]>230) and np.all(small[-30:,10,9]<150)
+   # Keep both tracks through the last second without a PNG.
+   assert np.all(small[-30:,30,9]<150) and np.all(small[-30:,10,9]<150)
    print(quality,w,h,n,'transition mismatch',np.count_nonzero(upper!=lower))
    assert len(small)==300 and upper.sum()>10 and np.count_nonzero(upper!=lower)<=2
 if __name__=='__main__':test_split()
