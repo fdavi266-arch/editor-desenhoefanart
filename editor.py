@@ -1333,15 +1333,70 @@ def fit524(text,size):
    return font,(' '.join(words[:split])+'\n'+' '.join(words[split:]) if split else ' '.join(words))
  return 1,text
 
+def position539(p):
+ if pairs531():
+  return p.get('position539', 'top' if p.get('capPos')=='top' else 'middle')
+ return 'top' if p.get('capPos')=='top' else 'bottom'
+
+@functools.lru_cache(maxsize=3)
+def bands539(path,identity):
+ # Measure only the small, already encoded preview. No source or Drive reads.
+ np=engine.np
+ try:
+  data=sp.check_output([engine.FF,'-v','error','-nostdin','-threads','2','-filter_threads','1','-i',path,'-an','-vf','scale=36:640:flags=area,format=gray','-frames:v','1800','-threads:v','1','-f','rawvideo','-'],stderr=sp.DEVNULL,timeout=12,creationflags=getattr(sp,'CREATE_NO_WINDOW',0))
+  pixels=np.frombuffer(data,'u1').reshape(-1,640,36)
+  black=pixels[:,:,3:-3].max(axis=2)<18
+  return tuple(np.logical_and.accumulate(black[:,end-1:end-161:-1],axis=1).sum(1) for end in (416,640))
+ except (OSError,ValueError,sp.SubprocessError):return None
+
+def geometry539(p):
+ prev=p.get('preview') or {}
+ if not p.get('cues') or not prev.get('path') or not prev.get('stamp'):return []
+ bands=bands539(prev['path'],tuple(prev['stamp']))
+ if bands is None:return []
+ clock=prev.get('clock534') or {}
+ left=clock.get('left',[])
+ cut=next((i/30 for i,n in enumerate(left) if n<=clock.get('end',0)),61) if p.get('art534') else 61
+ result=[]
+ for a,b,t in p['cues']:
+  parts=[]
+  for start,stop,final in ((a,min(b,cut),False),(max(a,cut),b,True)):
+   if stop<=start:continue
+   heights=bands[int(final)][int(start*30):max(int(start*30)+1,int(stop*30+.99999))]
+   if final and len(bands[1])>round(cut*30)+7:
+    # Use the settled PNG margin during its eight-frame fade.
+    first=round(cut*30)+7
+    heights=bands[1][max(first,int(start*30)):max(first+1,int(stop*30+.99999))]
+   space=int(heights.min())*3 if len(heights) else 0
+   if final:space=min(space,480)
+   parts.append([start,stop,(1920 if final else 1248)-space//2,space])
+  result.append(parts)
+ return result
+
+def placements539(p,position):
+ fitted=[fit524(row[2],p.get('fontSize',58)) for row in p.get('cues',[])]
+ size=min((font for font,_ in fitted),default=58)
+ geo=geometry539(p) if position=='middle' else []
+ events=[]
+ for i,((a,b,text),(_,lines)) in enumerate(zip(p.get('cues',[]),fitted)):
+  parts=geo[i] if geo else [[a,b,0,0]]
+  for start,stop,y,space in parts:
+   limit=int((space-24)/(1.35*(1+lines.count(chr(10)))))
+   if limit>=min(38,size):size=min(size,limit)
+   else:y=0
+   events.append([start,stop,lines,y,i])
+ return size,events
+
 def caption_sheet(p):
  if not p.get('showCaps'):return None
  if not audio or not p.get('cues') or p.get('cueKey')!=cap_key(p):raise ValueError('Refaça as legendas após alterar a montagem, a voz ou o roteiro, ou desative-as.')
  def fmt(sec):
   n=round(float(sec)*100)
   return f'0:{n//6000:02}:{n//100%60:02}.{n%100:02}'
- size=int(p.get('fontSize',58));margin=205 if p.get('capPos')=='top' else 385
+ position=position539(p)
+ size=int(p.get('fontSize',58));margin=205 if position=='top' else 385
  color='&H0000E8FF' if p.get('capColor')=='yellow' else '&H00FFFFFF'
- align=8 if p.get('capPos')=='top' else 2
+ align=8 if position=='top' else 2
  body=f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: 1080
@@ -1354,18 +1409,21 @@ Style: Voz,Arial,{size},{color},&H00FFFFFF,&H00101010,&H70000000,-1,0,0,0,100,10
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
- fitted=[fit524(row[2],size) for row in p['cues']]
- common=min((font for font,_ in fitted),default=size)
- for (a,b,t),(_,lines) in zip(p['cues'],fitted):
+ common,events=placements539(p,position)
+ for a,b,lines,y,_ in events:
+  if fmt(a)==fmt(b):continue
+  anchor=r'\an5\pos(540,'+str(y)+')' if y else ''
   clean=lines.translate(str.maketrans({'{':'(', '}':')',chr(92):'／'}))
-  clean=r'{\fs'+str(common)+'}'+clean.replace('\n',r'\N')
+  clean=r'{\fs'+str(common)+anchor+'}'+clean.replace('\n',r'\N')
   body+=f'Dialogue: 0,{fmt(a)},{fmt(b)},Voz,,0,0,0,,{clean}\n'
  return body
 
 def studio_state():
  p=projects[current]
  size=p.get('fontSize',58)
- return dict(formatted=[fit524(row[2],size) for row in p.get('cues',[])],captionNote=p.get('captionNote',''),post=p.get('post',{}),show=p.get('showCaps',False),size=p.get('fontSize',58),color=p.get('capColor','white'),position=p.get('capPos','bottom'),cues=p.get('cues',[]),valid=bool(p.get('cues') and p.get('cueKey')==cap_key(p)),burned=bool(result and str(result)==p.get('burnedPath')))
+ digital=bool(pairs531())
+ center=placements539(p,'middle') if digital and p.get('cues') else None
+ return dict(digital=digital,center=center,formatted=[fit524(row[2],size) for row in p.get('cues',[])],captionNote=p.get('captionNote',''),post=p.get('post',{}),show=p.get('showCaps',False),size=p.get('fontSize',58),color=p.get('capColor','white'),position=position539(p),cues=p.get('cues',[]),valid=bool(p.get('cues') and p.get('cueKey')==cap_key(p)),burned=bool(result and str(result)==p.get('burnedPath')))
 
 def save_studio(d):
  if d.get('pid')!=current:raise ValueError('Abra o projeto novamente.')
@@ -1378,6 +1436,7 @@ def save_studio(d):
   if not last<=a<b<=60.1 or not t.strip() or len(t)>200:raise ValueError('Confira a ordem, o texto e os tempos das legendas.')
   rows.append([a,b,t.strip()]);last=b
  post={k:str(d.get('post',{}).get(k,''))[:1600] for k in ('subject','description','tags','comment')}
+ if pairs531() and d.get('position') in ('middle','top','bottom'):p['position539']=d['position']
  p.update(post=post,showCaps=bool(d.get('show')),fontSize=max(42,min(76,int(d.get('size',58)))),capPos='top' if d.get('position')=='top' else 'bottom',capColor='yellow' if d.get('color')=='yellow' else 'white')
  if p.get('cues') and rows:p['cues']=rows
  saveproject()
