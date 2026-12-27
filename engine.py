@@ -357,7 +357,7 @@ def margins536(path):
 def art534(path,w):
  # Decode a single still, flatten alpha on white before encoding.
  h=w*16//9
- vf=f"scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos,setsar=1,format=rgba,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color=white"
+ vf=f"scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos,setsar=1,format=rgba,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color=black"
  try:
   vf=margins536(path)+vf
   raw=sp.check_output([FF,'-v','error','-nostdin','-threads','2','-filter_threads','1','-i',str(path),'-vf',vf,'-frames:v','1','-threads:v','1','-f','rawvideo','-'],timeout=25,stderr=sp.DEVNULL,creationflags=getattr(sp,'CREATE_NO_WINDOW',0))
@@ -419,12 +419,24 @@ def candidates537(ids,enabled):
  if not extra.any():return ids,None
  return np.sort(np.r_[ids,(ids+extra)[extra>0]]),extra
 
+def padding538(a):
+ # Only continuous, solid black edges are padding. Keep interior black strokes.
+ rows=(a==16).all(1);cols=(a==16).all(0)
+ def edges(z):
+  return np.logical_and.accumulate(z)|np.logical_and.accumulate(z[::-1])[::-1]
+ return edges(rows),edges(cols)
+
+def canvas538(a):
+ rows,cols=padding538(a)
+ a[rows]=235;a[:,cols]=235
+ return a
+
 def evaluate537(data,c):
  w,h,t=c.w,c.h,c.top
  raw=np.frombuffer(data,'u1');n=w*(h+t);k=w//180
  y=raw[:n].reshape(h+t,w)
  u,v=raw[n:].reshape(2,(h+t)//2,w//2)
- a=y[:t:2*k,::2*k].astype('i2')
+ a=canvas538(y[:t:2*k,::2*k].astype('i2'))
  cam=y[t:h:2*k,::2*k]
  hair=hair537(cam,u[t//2:h//2:k,::k],v[t//2:h//2:k,::k],c.camera)
  return a,cam,hair,workspace537(a) or interface534(a)
@@ -466,16 +478,22 @@ class Compose534:
   y=buf[:size].reshape(h+t,w)
   uv=buf[size:].reshape(2,(h+t)//2,w//2)
   # Check every column before selecting the native detail render.
-  ink=(y[:t]<220)
+  rows,edges=padding538(y[:t])
+  ink=y[:t]<224
+  ink[rows]=False;ink[:,edges]=False
+  # Measure the actual detail scale, which is limited by native resolution.
+  detailRows,_=padding538(y[h:h+t])
+  ratio=min(17/9,(t-detailRows.sum()+2)/max(1,t-rows.sum()-2))
+  margin=max(0,(1-1/max(1,ratio))/2)+.018
   cols=np.flatnonzero(ink.any(0)|np.repeat(((uv[:,:t//2]<118)|(uv[:,:t//2]>138)).any((0,1)),2))
-  if len(cols) and (cols[0]<w*.22 or cols[-1]>=w*.78):self.cooldown=24
+  if len(cols) and (cols[0]<w*margin or cols[-1]>=w*(1-margin)):self.cooldown=24
   elif self.cooldown:self.cooldown-=1
   start=0 if self.cooldown else h
   out=np.empty(w*h*3//2,'u1')
   luma=out[:w*h].reshape(h,w);chroma=out[w*h:].reshape(2,h//2,w//2)
   luma[t:]=y[t:h];chroma[:,t//2:]=uv[:,t//2:h//2]
   panel=y[start:start+t];color=uv[:,start//2:(start+t)//2]
-  mask=panel<226
+  mask=canvas538(panel.copy())<226
   # Include coloured and detached strokes. Only translate empty white borders.
   tint=((color<123)|(color>133)).any(0)
   def shift(axis,n,prev):
@@ -493,7 +511,7 @@ class Compose534:
   def place(dest,src,x,z,white):
    if x or z:dest.fill(white)
    dest[...,max(z,0):min(z,0) or None,max(x,0):min(x,0) or None]=src[...,max(-z,0):-max(z,0) or None,max(-x,0):-max(x,0) or None]
-  place(luma[:t],panel,dx,dy,235)
+  place(luma[:t],panel,dx,dy,16)
   place(chroma[:,:t//2],color,dx//2,dy//2,128)
   return out
  def __call__(self,data,left):
@@ -505,7 +523,7 @@ class Compose534:
    y=buf[:n].reshape(h,w)
    u,v=buf[n:].reshape(2,h//2,w//2)
    k=w//180
-   a=y[:t:k*2,::k*2].astype('int16')
+   a=canvas538(y[:t:k*2,::k*2].astype('int16'))
    active=a[(a>30).mean(axis=1)>.15]
    panel=workspace537(a) or (len(active)>4 and interface534(active))
    # Suppress at most two redundant pairs. Never hide one track or shift its clock.
@@ -544,10 +562,12 @@ def paired531(pair,path,script,ids,crop,width,threads):
  # Only selected frames enter these filters. Scale from original pixels.
  flags='lanczos' if width==1080 else 'bilinear'
  def screen(bound):
-  return (f"scale={bound}:{top}:flags={flags}:force_original_aspect_ratio=decrease:force_divisible_by=2,"
-          f"pad={bound}:{top}:(ow-iw)/2:(oh-ih)/2:white,crop={width}:{top},setsar=1,format=yuv420p")
+  # Same framing at 360 and 1080. Never magnify detail beyond source width.
+  limit=f"'max({width},min({bound},trunc(iw*{width}/2160)*2))'"
+  return (f"scale={limit}:{top}:flags={flags}:force_original_aspect_ratio=decrease:force_divisible_by=2,"
+          f"pad={bound}:{top}:(ow-iw)/2:(oh-ih)/2:black,crop={width}:{top},setsar=1,format=yuv420p")
  graph=("[0:v:0]setpts=PTS-STARTPTS,fps=30,"+sel+crop+"split=2[wide][detail];"+
-  "[wide]"+screen(width)+"[s];[detail]"+screen(width*8//5)+"[z];"+
+  "[wide]"+screen(width)+"[s];[detail]"+screen(width*17//9)+"[z];"+
   f"[1:v:0]settb=AVTB,setpts=(PTS-STARTPTS-({shift:.8f})/TB)/{speed:.10f},fps=fps=30:start_time=0,"+sel+framing(pair.get('phoneCrop'))+
   f"scale={width}:{bottom}:flags={flags}:force_original_aspect_ratio=increase:force_divisible_by=2,crop={width}:{bottom},setsar=1,format=yuv420p[c];"+
   "[s][c][z]vstack=inputs=3:shortest=1[split531]")
@@ -639,7 +659,7 @@ def preview526(files,seq,folder,fit,cuts,audio,stats,resolve,identities,render_g
    keys=[]
    def cachekey(block,remaining=total-done):
     identity=identities[j] if identities else None
-    key=hashlib.sha256(repr((identity,crop,block.tolist(),pair,537,stats.get("artKey534"),end,remaining if end else 0)).encode()).hexdigest() if cache and identity else None
+    key=hashlib.sha256(repr((identity,crop,block.tolist(),pair,538,stats.get("artKey534"),end,remaining if end else 0)).encode()).hexdigest() if cache and identity else None
     return key
    for block in blocks:keys.append(cachekey(block))
    def report(label,pending=0):
@@ -665,7 +685,7 @@ def preview526(files,seq,folder,fit,cuts,audio,stats,resolve,identities,render_g
     rest=ids[count:];first=count//120
     script=root/'filter.txt'
     vf="setpts=PTS-STARTPTS,fps=30,select='"+expr(rest)+"',"+(DOWNLOAD if hw else '')+crop
-    vf+='scale=360:640:flags=fast_bilinear:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=360:640:(ow-iw)/2:(oh-ih)/2:color=0x141414,setsar=1,format=yuv420p,settb=1/30,setpts=N'
+    vf+='scale=360:640:flags=fast_bilinear:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=360:640:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,format=yuv420p,settb=1/30,setpts=N'
     script.write_text(vf,encoding='ascii')
     progress=root/(prefix+'progress.txt')
     args=['-v','error','-nostats','-stats_period',1,'-progress',progress,*(hardware(hw) if hw else []),'-threads',threads,'-filter_threads',1,'-i',f,'-map','0:v:0','-an','-filter_script:v',script,'-frames:v',len(rest),'-fps_mode','passthrough','-c:v','libx264','-preset','ultrafast','-crf',22,'-threads:v',2,'-g',120,'-bf',0,'-f','segment','-segment_time',4,'-reset_timestamps',1,'-segment_list_type','csv','-segment_list','pipe:1',root/(prefix+'%04d.mp4')]
@@ -759,7 +779,7 @@ def _export(files,folder,seconds=59,ending=4,mode='motion',fit='center',audio=No
  if not folder.is_dir():raise ValueError('Escolha uma pasta para o resultado.')
  cuts=cuts or {};durations=durations or [0]*len(files)
  pairs=(stats or {}).get('pairs531',{})
- for name,pair in list(pairs.items()):pairs[name]=dict(pair,phoneCrop=cuts.get(Path(pair['path'])),version537=1)
+ for name,pair in list(pairs.items()):pairs[name]=dict(pair,phoneCrop=cuts.get(Path(pair['path'])),version538=1)
  origins=[0]*len(files)
  scores=[None]*len(files)
  # Work backwards in cloud mode so the first clip is still available for rendering.
@@ -846,7 +866,7 @@ def _export(files,folder,seconds=59,ending=4,mode='motion',fit='center',audio=No
      hw=choose_device(f,stats) if render_gpu and not pair else ''
      if render_gpu and not hw and stats is not None:stats['renderFallback']=True
      # Select on the original timeline before transferring frames or scaling.
-     vf="setpts=PTS-STARTPTS,fps=30,select='"+expr(ids)+"',"+(DOWNLOAD if hw else '')+crop+f'scale={W}:{H}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={W}:{H}:(ow-iw)/2:(oh-ih)/2:color=0x141414,setsar=1,format=yuv420p'
+     vf="setpts=PTS-STARTPTS,fps=30,select='"+expr(ids)+"',"+(DOWNLOAD if hw else '')+crop+f'scale={W}:{H}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={W}:{H}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,format=yuv420p'
      script=Path(d)/'select.txt';script.write_text(vf,encoding='ascii')
      threads=decode_threads()
      label=hw or f'CPU ({threads})'

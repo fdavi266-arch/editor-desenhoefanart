@@ -11,7 +11,9 @@ def test_layout536():
    c=e.Compose534(w,True,None,30)
    h,t=c.h,c.top
    art=np.frombuffer(e.art534(path,w),'u1')[:w*h].reshape(h,w)
-   y,x=np.where(art<130)
+   rows=(art>200).any(1)
+   assert art[0].max()==16 and art[-1].max()==16
+   y,x=np.where((art<130)&rows[:,None])
    assert .86*w<np.ptp(x)<.93*w and abs(x.min()+x.max()-w)<5 and abs(y.min()+y.max()-h)<5
    assert abs(np.ptp(x)/np.ptp(y)-650/600)<.015
    frame=np.full(c.inputSize,128,'u1')
@@ -25,7 +27,7 @@ def test_layout536():
    for left in [40,39,38,37,1]:
     out=c(frame,left)[:w*h].reshape(h,w)
     assert np.array_equal(out[t:],a[t:h])
-    yy,xx=np.where(out[:t]<100)
+    yy,xx=np.where(e.canvas538(out[:t].copy())<100)
     assert abs(xx.mean()-w/2)<2 and abs(yy.mean()-t/2)<2
    print(w,'PNG, fine tip, centering, continuous camera OK')
 if __name__=='__main__':test_layout536()

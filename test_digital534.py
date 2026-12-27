@@ -20,14 +20,14 @@ def test_digital():
    assert n==len(frames)==120
    assert frames[0,135,52,0]>215 and frames[0,135,52,2]<30
    assert frames[-1,80,45,0]>210 and frames[-1,80,45,2]<30
-   assert frames[-1,80,2].min()>220 and frames[-1,135,52].min()>220
+   assert frames[-1,80,2].min()>220 and frames[-1,135,52].max()<20
    print(quality,'crop, alpha, framing and duration OK')
   sub=d/'trim';sub.mkdir()
   stats['clock534']['left']=stats['clock534']['left'][:100]
   out,n=e.export([screen],sub,ending=1,frame_plan=[list(range(100))],stats=stats)
   raw=ff('-i',out,'-vf','scale=90:160','-pix_fmt','rgb24','-f','rawvideo','-')
   frames=np.frombuffer(raw,'u1').reshape(-1,160,90,3)
-  assert frames[85,80,45].min()>215 and frames[-1,80,45,2]<30
+  assert frames[85,80,45].max()<25 and frames[85,50,45].min()>215 and frames[-1,80,45,2]<30
   print('trim timing OK')
   a=np.full((72,96),115);a[24:46,35:55]=240
   assert e.interface534(a)

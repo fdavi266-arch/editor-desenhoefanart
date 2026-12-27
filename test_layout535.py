@@ -15,12 +15,13 @@ def test_layout():
    b=sp.check_output([e.FF,'-v','error','-i',str(out),'-pix_fmt','gray','-f','rawvideo','-'])
    h=w*16//9;t=h*13//20
    a=np.frombuffer(b,'u1').reshape(-1,h,w)
-   assert n==len(a)==10 and a[0,:t,0].min()>230 and a[0,t:,0].max()<55
-   for mask,size in [(a[0,:t]<80,w/4),(a[0,t:]>200,(h-t)*200/720)]:
+   assert n==len(a)==10 and a[0,0].max()<10 and a[0,t-1].max()<10 and a[0,t//2,5]>230 and a[0,t:,0].max()<55
+   def strokes(panel):return (panel<80)&(panel>200).any(1)[:,None]&(panel>200).any(0)[None,:]
+   for mask,size in [(strokes(a[0,:t]),w*200/1080),(a[0,t:]>200,(h-t)*200/720)]:
     y,x=np.where(mask)
     assert abs(np.ptp(x)+1-size)<3 and abs(np.ptp(y)+1-size)<3
-   edge=a[-1,:t,:w//3]<80
+   edge=strokes(a[-1,:t])[:,:w//3]
    assert edge.sum()>=(40*w/1280-2)**2
-   assert (a[-1,:t]<80).sum()>0.95*(40**2+200**2)*(w/1280)**2
+   assert strokes(a[-1,:t]).sum()>0.95*(40**2+200**2)*(w/1280)**2
    print(quality,'65/35, square geometry, edge retention OK')
 if __name__=='__main__':test_layout()
