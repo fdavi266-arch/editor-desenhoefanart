@@ -881,9 +881,9 @@ def activate(id):
    inspect(actual)
    if actual!=f:meta[f]=meta.pop(actual)
  state.update(msg='',progress=0)
-def newproject(name,prefs=None):
+def newproject(name,prefs=None,digital=False):
  ident=secrets.token_hex(8)
- projects[ident]=dict(name=name,finished=False,prefs=prefs or defaults,clips=[],**voice_defaults())
+ projects[ident]=dict(name=name,finished=False,digital528=digital,prefs=prefs or defaults,clips=[],**voice_defaults())
  activate(ident)
 def boot():
  try:load_accounts()
@@ -895,6 +895,7 @@ def boot():
    state.update(msg='Biblioteca recuperada da última cópia.')
   projects.update(doc['items'])
   for item in projects.values():
+   item.setdefault('digital528',bool(item.get('signals531') or item.get('capture529')))
    # Keep prior WAVs and scripts usable without requiring another generation.
    if isinstance(item.get('direction518'),list) and len(item['direction518'])==2:
     item['direction518']=['voz',item['direction518'][1]]
@@ -2218,22 +2219,25 @@ def signal531(code,end):
  except Exception:pass
  return None
 
-def detect531(pcm,code,end):
+def detect531(pcm,code,end,cache=None):
  np=engine.np
  a=np.frombuffer(pcm,'<i2')
  keys=notes531(code,end) if code else [1,6,None,None,None,None,None,4,7]
  if len(a)<len(keys)*1600:return None
- # 40 ms Fourier windows every 10 ms. Bound memory even for long takes.
  count=1+(len(a)-320)//80
- frames=np.lib.stride_tricks.as_strided(a,shape=(count,320),strides=(160,2))
- win=np.hanning(320);levels=[]
- for i in range(0,count,512):
-  block=frames[i:i+512]*win
-  spec=np.abs(np.fft.rfft(block,axis=1))**2
-  bins=np.arange(36,93,8)
-  target=spec[:,bins-1]+spec[:,bins]+spec[:,bins+1]
-  levels.append(target/(spec[:,8:].sum(axis=1,keepdims=True)+1e6))
- power=np.vstack(levels)
+ if cache is not None and 'power' in cache:power=cache['power']
+ else:
+  # 40 ms Fourier windows every 10 ms. Bound memory even for long takes.
+  frames=np.lib.stride_tricks.as_strided(a,shape=(count,320),strides=(160,2))
+  win=np.hanning(320);levels=[]
+  for i in range(0,count,512):
+   block=frames[i:i+512]*win
+   spec=np.abs(np.fft.rfft(block,axis=1))**2
+   bins=np.arange(36,93,8)
+   target=spec[:,bins-1]+spec[:,bins]+spec[:,bins+1]
+   levels.append(target/(spec[:,8:].sum(axis=1,keepdims=True)+1e6))
+  power=np.vstack(levels)
+  if cache is not None:cache['power']=power
  n=count-20*(len(keys)-1)-10
  if n<=0:return None
  scores=[]
@@ -2549,13 +2553,45 @@ def match533(f,g,screen,phone,manual,tail):
  visual=measure532(screen,temp)
  if visual is not None:
   pair['delay']=visual;pair['method']+=' + ajuste visual'
+  if sync.get('speed') and method=='Dois sinais' and marks.get('output532'):profile532(marks['output532'],visual)
  else:
   prior=profile532(marks.get('output532'))
   if prior is not None:pair['delay']=prior;pair['method']+=' + perfil salvo'
   pair['method']+=' · confira a prévia'
  return calc533(pair)
 
-def recoveryjob533(rows):
+def automatic540(screens,phones):
+ # Only one-to-one acoustic matches. Never infer a link from the import order.
+ codes={f:timing533(f).get('code') for f in screens}
+ edges=[]
+ for i,g in enumerate(phones):
+  engine.check()
+  state.update(msg=f'Identificando celular {i+1} de {len(phones)}…')
+  path=source(g)
+  if not path:continue
+  matches=set()
+  try:
+   for start in (0,87):
+    pcm=audio533(path,start);cache={}
+    for f,code in codes.items():
+     engine.check()
+     if code and detect531(pcm,code,False,cache) is not None:matches.add(f)
+    if len(pcm)<89*16000:break
+  except (ValueError,OSError,sp.SubprocessError):continue
+  edges.extend((f,g) for f in matches)
+ return [(f,g,None,False) for f,g in edges if sum(x==f for x,_ in edges)==1 and sum(y==g for _,y in edges)==1]
+
+def sync540(screens,phones):
+ try:
+  rows=automatic540(screens,phones)
+  if rows:
+   recoveryjob533(rows,len(phones)-len(rows));return
+  msg='Sem correspondência segura. Confira os pares em Opções avançadas.'
+ except engine.Cancelled:msg='Sincronização cancelada.'
+ except Exception as exc:msg='Confira os pares em Opções avançadas. '+str(exc)
+ with lock:state.update(busy=False,msg=msg,progress=0,taskKind='',taskLabel='')
+
+def recoveryjob533(rows,pending=0):
  global result
  done=0;errors=0
  try:
@@ -2573,6 +2609,7 @@ def recoveryjob533(rows):
      p=projects[current]
      item=dict(signalinfo531(f) or timing533(f))
      item.update(pair=pair,stamp=stamps[f],method532=pair['method'])
+     if p.get('crop540') and g not in cuts:cuts[g]=list(p['crop540'])
      p.setdefault('signals531',{})[str(f)]=item
      p.setdefault('issues533',{}).pop(str(f),None)
      result=None;saveproject()
@@ -2584,6 +2621,7 @@ def recoveryjob533(rows):
      saveproject()
     errors+=1
   msg=f'{done} par(es) recuperado(s). '+(f'{errors} pendente(s). Veja Recuperar pares antes da montagem.' if errors else 'Confira os tempos e gere a prévia.')
+  if pending:msg+=f' Confira {pending} vídeo(s) sem par em Opções avançadas.'
  except engine.Cancelled:msg=f'Cancelado. {done} par(es) salvo(s).'
  except Exception as exc:msg='Falha ao salvar recuperação · '+str(exc)
  finally:
@@ -2740,7 +2778,22 @@ def run528(rect,codec,dest,mic,backend='GDI'):
   if code:reason=problem530(info,code)
  return reason or ('Encerramento inesperado.' if code else '')
 
-def record528(use_mic):
+def select540():
+ msg='Seleção cancelada.'
+ try:
+  for i in range(5,0,-1):
+   state.update(msg=f'Abra o FireAlpaca. Seletor em {i} s…')
+   if screen528.wait(1):return
+  rect=region528()
+  if rect and not screen528.is_set():
+   with lock:
+    projects[current]['area540']=list(rect);saveproject()
+   msg='Área salva. Inicie o celular antes da captura.'
+ except Exception as exc:msg='Não foi possível selecionar a área. '+str(exc)
+ finally:
+  with lock:state.update(busy=False,record528=False,msg=msg,taskKind='',taskLabel='')
+
+def record528(use_mic,area=None):
  global revision,result
  msg='Seleção cancelada.';dest=None
  try:
@@ -2754,11 +2807,13 @@ def record528(use_mic):
 
   codec=encoder528()
   for i in (5,4,3,2,1):
-   state.update(msg=f'Abra o FireAlpaca na tela principal. Seletor em {i} s…')
+   state.update(msg=f'Abra o FireAlpaca. Captura em {i} s…' if area else f'Abra o FireAlpaca. Seletor em {i} s…')
    if screen528.wait(1):return
   state.update(msg='Arraste sobre a área do desenho. Esc cancela.')
-  rect=region528()
+  rect=parse528(','.join(map(str,area))) if area else region528()
   if not rect or screen528.wait(.45):return
+  with lock:
+   projects[current]['area540']=list(rect);saveproject()
   if time.monotonic()-seen528>75 and os.name=='nt':raise ValueError('Abra o editor novamente para gravar.')
   # DXGI output 0 is unambiguous only with a single monitor.
   backends=['GDI']
@@ -2819,9 +2874,10 @@ def act(op,d):
   if state.get('ask530') and d.get('request')==state['ask530'] and type(index)==int and 0<=index<len(state['options530']) and not decision530.is_set():
    state['answer530']=index;decision530.set()
   return
- if op in ('digital528','record528','folder528'):
+ if op in ('digital528','record528','folder528','select540'):
   if state['busy']:return
   if op=='digital528':
+   if not d.get('enabled') and pairs531():raise ValueError('Desvincule os pares antes de mudar para desenho tradicional.')
    projects[current]['digital528']=bool(d.get('enabled'));saveproject();return
   if os.name!='nt':raise ValueError('A captura exige Windows.')
   if op=='folder528':
@@ -2831,7 +2887,9 @@ def act(op,d):
   if projects[current].get('finished'):raise ValueError('Reabra o projeto antes de gravar.')
   screen528.clear();state.pop('report530',None)
   state.update(busy=True,record528=True,live528=False,taskKind='video',taskLabel='Captura',progress=0,msg='Preparando a captura…')
-  threading.Thread(target=record528,args=(bool(d.get('mic')),),daemon=True).start();return
+  if op=='select540':
+   threading.Thread(target=select540,daemon=True).start();return
+  threading.Thread(target=record528,args=(bool(d.get('mic')),projects[current].get('area540')),daemon=True).start();return
  if state['busy']:return
  if op in ('art534','clear534'):
   if op=='art534':
@@ -2883,7 +2941,11 @@ def act(op,d):
  if op in ('new','rename','duplicate'):
   name=d['name'].strip()
   if not name or len(name)>60:raise ValueError('Use de 1 a 60 caracteres.')
-  if op=='new':newproject(name)
+  if op=='new':
+   digital=bool(d.get('digital'))
+   previous=next((q for q in [p,*reversed(list(projects.values()))] if bool(q.get('digital528'))==digital),{})
+   newproject(name,previous.get('prefs'),digital)
+   if digital and previous.get('area540'):projects[current]['area540']=list(previous['area540'])
   elif op=='rename':projects[current]['name']=name;revision+=1
   else:
    ident=secrets.token_hex(8);projects[ident]=json.loads(up.encode(projects[current]));projects[ident].update(name=name,finished=False)
@@ -2919,6 +2981,13 @@ def act(op,d):
    rect=[int(x) for x in d['rect']]
    if len(rect)!=4 or any(x<0 or x>1000 for x in rect) or min(rect[2:])<100 or rect[0]+rect[2]>1000 or rect[1]+rect[3]>1000:raise ValueError('Recorte inválido.')
    cuts[f]=rect
+  cams={Path(v['path']) for v in recovered533().values()}
+  if d.get('all540') and f in cams:
+   p['crop540']=cuts.get(f)
+   for cam in cams:
+    if cam not in files:continue
+    if f in cuts:cuts[cam]=list(cuts[f])
+    else:cuts.pop(cam,None)
   result=None;state.update(msg='');return
  if op=='prefs':
   if up.cfg.get('prefs')!=preferences(d):up.save(prefs=preferences(d))
@@ -2932,17 +3001,30 @@ def act(op,d):
   return
  if op=='show' and result:os.startfile(str(result.parent));return
  if op=='play' and result:os.startfile(str(result));return
- if op in ['add','audio','folder']:
-  chosen=pick(op)
+ if op in ('add','sync540') and d.get('phones540') and (activeJob or up.working):
+  raise ValueError('Pause a transferência ou aguarde o fim da tarefa para sincronizar.')
+ if op in ['add','audio','folder','sync540']:
+  chosen=files[:] if op=='sync540' else pick(op)
   if not chosen:return
-  if op=='add':
-   if any(str(f)==v['path'] for f in chosen for v in pairs531().values()):raise ValueError('A câmera da mesa já está vinculada à tela.')
-   if any(f in files and stamp(f)!=stamps.get(f) for f in chosen):raise ValueError('Há uma gravação diferente com o mesmo caminho. Renomeie o novo arquivo e adicione novamente.')
+  if op in ('add','sync540'):
+   if op=='add' and any(str(f)==v['path'] for f in chosen for v in pairs531().values()):raise ValueError('A câmera da mesa já está vinculada à tela.')
+   if op=='add' and any(f in files and stamp(f)!=stamps.get(f) for f in chosen):raise ValueError('Há uma gravação diferente com o mesmo caminho. Renomeie o novo arquivo e adicione novamente.')
    for f in chosen:
     if f not in files:
      inspect(f);files.append(f);stamps[f]=stamp(f);links.pop(f,None)
      if not meta[f].get('error'):
       if drive_auto():queue_drive(f)
+   if d.get('phones540') and p.get('digital528'):
+    result=None;saveproject()
+    linked=pairs531();taken={Path(v['path']) for v in linked.values()}
+    screens=[f for f in files if screen533(f) and str(f) not in linked]
+    phones=[g for g in files if not screen533(g) and g not in taken]
+    if screens and phones:
+     engine.stop.clear()
+     state.update(busy=True,taskKind='video',taskLabel='Sincronia',progress=0,msg='Procurando sinais…')
+     threading.Thread(target=sync540,args=(screens,phones),daemon=True).start()
+    else:state.update(msg='Adicione as duas gravações de cada parte ou confira os pares existentes.')
+    return
   elif op=='audio':audio=chosen[0]
   else:folder=chosen[0]
  elif op=='mute':audio=None
@@ -3033,7 +3115,7 @@ class Handler(BaseHTTPRequestHandler):
      if op in ('new','rename','deleteproject','finish','duplicate','locate','frame','prefs','add','remove','up','down','mute','audio','folder','run'):saveproject()
    except Exception as e:state.update(msg=str(e))
    pump()
-   res=dict(state,art534=Path(projects[current].get('art534','')).name,recovery533=rows533(),last529=projects[current].get('capture529',''),digital528=projects[current].get('digital528',False),studio=studio_state(),perf=dict(renderGPU=up.cfg.get('render517',False),fastTemp=up.cfg.get('fastTemp514',False),idle=up.cfg.get('idle514',False),gpu=up.cfg.get('gpu514',False),preparing=idleLabel),archive=archive_panel(),sync=dict(active=dict(activeJob),eco=engine.economical()),aiSeconds=int(time.monotonic()-state['aiStarted']) if state.get('aiStarted') else None,keyAccepted=keyAccepted,ai=ai_panel(),current=current,rev=revision,outputID=hashlib.sha256(str(result).encode()).hexdigest()[:20] if result else '',projects=[dict(**summary(p),id=i,cover=cover(p),name=p['name'],finished=p['finished'],count=len(p.get('clips',[]))) for i,p in projects.items()],savedIcon=icon.is_file(),icon=icon.stat().st_mtime_ns if custom_icon() else 0,dark=up.cfg.get("dark",False),window=up.cfg.get("window",False),meta=[dict(meta.get(f,{}),duo531=panel531(f),rect=cuts.get(f),bytes=(stamps.get(f) or [0])[0],driveStatus=drive_status(f),temporary=drive_ready(f) and not source(f),copies='Cópia no PC' if durable(f) else '',missing=not source(f)) for f in files],updates=up.status(),files=[f.name for f in files],audio=audio.name if audio else '',folder=str(target() if files else folder or 'Pasta do primeiro vídeo'),ready=bool(result))
+   res=dict(state,area540=projects[current].get('area540'),art534=Path(projects[current].get('art534','')).name,recovery533=rows533(),last529=projects[current].get('capture529',''),digital528=projects[current].get('digital528',False),studio=studio_state(),perf=dict(renderGPU=up.cfg.get('render517',False),fastTemp=up.cfg.get('fastTemp514',False),idle=up.cfg.get('idle514',False),gpu=up.cfg.get('gpu514',False),preparing=idleLabel),archive=archive_panel(),sync=dict(active=dict(activeJob),eco=engine.economical()),aiSeconds=int(time.monotonic()-state['aiStarted']) if state.get('aiStarted') else None,keyAccepted=keyAccepted,ai=ai_panel(),current=current,rev=revision,outputID=hashlib.sha256(str(result).encode()).hexdigest()[:20] if result else '',projects=[dict(**summary(p),digital=bool(p.get("digital528")),id=i,cover=cover(p),name=p['name'],finished=p['finished'],count=len(p.get('clips',[]))) for i,p in projects.items()],savedIcon=icon.is_file(),icon=icon.stat().st_mtime_ns if custom_icon() else 0,dark=up.cfg.get("dark",False),window=up.cfg.get("window",False),meta=[dict(meta.get(f,{}),duo531=panel531(f),rect=cuts.get(f),bytes=(stamps.get(f) or [0])[0],driveStatus=drive_status(f),temporary=drive_ready(f) and not source(f),copies='Cópia no PC' if durable(f) else '',missing=not source(f)) for f in files],updates=up.status(),files=[f.name for f in files],audio=audio.name if audio else '',folder=str(target() if files else folder or 'Pasta do primeiro vídeo'),ready=bool(result))
    try:self.reply(json.dumps(res).encode(),'application/json')
    finally:
     if res.get('closing'):server.shutdown()
