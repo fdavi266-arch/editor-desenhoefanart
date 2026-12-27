@@ -329,6 +329,10 @@ def work(options):
    if pair.get('recovered533'):continue
    if stamp(Path(pair['path']))!=pair['stamp']:raise ValueError('Vídeo do celular ausente ou alterado. Reconecte a unidade ou vincule o celular novamente.')
   stats={'pairs531':pairs,'tails533':tails,'report':lambda text:state.update(diagnostic522=text)}
+  art=projects[current].get('art534')
+  if art and options.get('ending',4):
+   if not stamp(Path(art)):raise ValueError('Localize o desenho final ou retire a imagem.')
+   stats.update(art534=art,artKey534=(art,stamp(Path(art))))
   if options['quality']=='preview':
    stats.update(partial=partial526,previewCache=Path(scratch.name)/'parts526')
   if options['quality']=='full':options['captions']=caption_sheet(projects[current])
@@ -341,6 +345,7 @@ def work(options):
   saved=projects[current].get('preview') or {}
   if not refresh and saved.get('timeline')==timeline() and saved.get('ids') and not (projects[current].get('manual') and options['quality']=='preview'):
    options['frame_plan']=saved['ids']
+   if saved.get('clock534'):stats['clock534']=saved['clock534']
   with tempfile.TemporaryDirectory(dir=scratch.name) as tmp:
    resolver=MediaResolver(inputs,Path(tmp));resolver.clock=clock
    result,count=engine.export(order,target(),audio=track,notify=notify,stats=stats,resolve=resolver,**options)
@@ -355,7 +360,7 @@ def work(options):
   if options['quality']=='preview':
    with lock:
     projects[current].update(basePreview=None,manual=[])
-    projects[current]['preview']=dict(selection=521,sound=audio_id(track),ids=[row[:n] for row,n in zip(stats['ids'],stats['segments'])],path=str(result),stamp=stamp(result),timeline=timeline(),seconds=count/30,segments=stats.get('segments',[]))
+    projects[current]['preview']=dict(selection=521,clock534=stats.get('clock534'),sound=audio_id(track),ids=[row[:n] for row,n in zip(stats['ids'],stats['segments'])],path=str(result),stamp=stamp(result),timeline=timeline(),seconds=count/30,segments=stats.get('segments',[]))
     saveproject()
   detail=(" · Pausas cortadas: %d (%.1f s das gravações)"%(stats["cuts"],stats["removed"])) if "cuts" in stats else ""
   if stats.get('downloads'):detail+=' · Temporários do Drive liberados'
@@ -1029,7 +1034,9 @@ def style_for(p):
 def timeline():
  data=[up.cfg.get('prefs') or defaults,[[str(f),stamps.get(f),cuts.get(f)] for f in files]]
  pairs=pairs531()
- if pairs:data.append(pairs)
+ if pairs:data.append([534,pairs])
+ art=projects.get(current,{}).get('art534')
+ if art:data.append([art,stamp(Path(art))])
  return hashlib.sha256(up.encode(data)).hexdigest()
 def preview_info():
  p=projects.get(current,{}).get('preview') or {}
@@ -1062,6 +1069,9 @@ def trim_preview(p,base,history):
     rows.append([v for i,v in enumerate(row,offset) if i in mask])
     offset+=len(row)
    prev=dict(base,path=str(out),stamp=stamp(out),seconds=len(keep)/30,segments=list(map(len,rows)),ids=rows)
+   if base.get('clock534'):
+    clock=base['clock534']
+    prev['clock534']=dict(clock,left=[clock['left'][i] for i in keep])
   with lock:
    p.update(preview=prev,manual=history,basePreview=base if history else None)
    result=Path(prev['path']);saveproject()
@@ -2523,6 +2533,47 @@ def recoveryjob533(rows):
 def screen533(f):
  return f.name.lower().startswith('tela_') or bool(signalinfo531(f))
 
+def report534(values):
+ good=[v for v in values if v is not None]
+ label='Início / meio / fim · '+' / '.join('?' if v is None else f'{v:+d} ms' for v in values)
+ if len(good)>=2 and max(good)-min(good)>=135:msg='Possível variação de sincronia'
+ elif any(abs(v)>=135 for v in good):msg='Possível atraso constante' if len(good)==3 else 'Confira o atraso'
+ elif len(good)<3:msg='Movimento insuficiente para confirmar'
+ else:msg='Sem desvio evidente nas amostras'
+ return label+' · '+msg
+
+def verify534(f,pair):
+ g=Path(pair['path'])
+ try:
+  with tempfile.TemporaryDirectory(dir=scratch.name) as tmp:
+   resolver=MediaResolver({v:source(v) for v in (f,g)},Path(tmp))
+   screen=resolver(f);resolver.pin533=f
+   phone=resolver(g)
+   span=pair['end']-pair['begin'];length=min(16,span/3)
+   values=[]
+   for i,off in enumerate((0,(span-length)/2,span-length)):
+    engine.check()
+    state.update(progress=10+30*i,msg='Conferindo movimento da caneta · '+str(i+1)+'/3')
+    start=pair['begin']+off
+    rate=pair['speed'];pos=max(0,pair['shift']-pair['delay']/1000+start*rate)
+    value=None
+    if length>=8:
+     a=movement532(screen,start,length)
+     b=movement532(phone,pos,length*rate+.1,True)
+     if len(b)>150:
+      y=engine.np.interp(engine.np.arange(min(len(a),int(len(b)/rate)))*rate,engine.np.arange(len(b)),b)
+      value=estimate532(votes532(a,y))
+    values.append(value)
+   engine.check()
+   msg=report534(values)
+   with lock:
+    projects[current].setdefault('checks534',{})[str(f)]=[pair,msg]
+    saveproject()
+ except engine.Cancelled:msg='Verificação cancelada.'
+ except Exception as exc:msg='Não foi possível conferir o par. '+str(exc)[:160]
+ finally:
+  with lock:state.update(busy=False,msg=msg,progress=0,taskKind='',taskLabel='')
+
 def rows533():
  out=[]
  for i,f in enumerate(files):
@@ -2531,6 +2582,8 @@ def rows533():
   pair=(signalinfo531(f) or {}).get('pair',{})
   if pair.get('recovered533'):
    cam=Path(pair['path'])
+   saved=projects[current].get('checks534',{}).get(str(f))
+   if saved and saved[0]==pair:row['check534']=saved[1]
    row.update(j=files.index(cam) if cam in files else -1,method=pair['method'],offset=round(pair['shift']-pair['delay']/1000,3),
     drift=round((pair['speed']-1)*pair['screenDuration']*1000),common=pair['end']-pair['begin'],tail=pair['tail'],remaining=max(0,pair['phoneDuration']-pair['tailStart']),missing=max(0,pair['screenDuration']-pair['end']))
   out.append(row)
@@ -2544,6 +2597,12 @@ def action533(op,d):
  if op!='recover533':
   f=files[int(d['index'])];item=signalinfo531(f)
   if not item or not item.get('pair',{}).get('recovered533'):raise ValueError('Recupere o par primeiro.')
+  if op=='verify534':
+   pair=item['pair']
+   if Path(pair['path']) not in files:raise ValueError('Localize o celular antes de conferir.')
+   engine.stop.clear()
+   state.update(busy=True,taskKind='video',taskLabel='Sincronia',progress=0,msg='Abrindo par…')
+   threading.Thread(target=verify534,args=(f,dict(pair)),daemon=True).start();return
   if op=='split533':item.pop('pair');p.get('issues533',{}).pop(str(f),None)
   elif op=='tail533':item['pair']['tail']=bool(d['tail'])
   else:item['pair']=adjust533(item['pair'],d['offset'],d.get('drift',0))
@@ -2715,7 +2774,17 @@ def act(op,d):
   state.update(busy=True,record528=True,live528=False,taskKind='video',taskLabel='Captura',progress=0,msg='Preparando a captura…')
   threading.Thread(target=record528,args=(bool(d.get('mic')),),daemon=True).start();return
  if state['busy']:return
- if op in ('recover533','split533','tail533','align533'):action533(op,d);return
+ if op in ('art534','clear534'):
+  if op=='art534':
+   chosen=pick('icon')
+   if not chosen:return
+   path=chosen[0]
+   if path.suffix.lower() not in ('.png','.jpg','.jpeg','.webp'):raise ValueError('Use PNG, JPG ou WebP.')
+   engine.art534(path,360)
+   projects[current]['art534']=str(path)
+  else:projects[current].pop('art534',None)
+  result=None;saveproject();state.update(msg='Desenho final atualizado. Gere a prévia novamente.');return
+ if op in ('verify534','recover533','split533','tail533','align533'):action533(op,d);return
  if op in ('pair531','delay531','unlink531','calibrate532'):
   if activeJob:raise ValueError('Aguarde a transferência ou pause o Drive.')
   cleanup525.clear();state.pop('review525',None)
@@ -2905,7 +2974,7 @@ class Handler(BaseHTTPRequestHandler):
      if op in ('new','rename','deleteproject','finish','duplicate','locate','frame','prefs','add','remove','up','down','mute','audio','folder','run'):saveproject()
    except Exception as e:state.update(msg=str(e))
    pump()
-   res=dict(state,recovery533=rows533(),last529=projects[current].get('capture529',''),digital528=projects[current].get('digital528',False),studio=studio_state(),perf=dict(renderGPU=up.cfg.get('render517',False),fastTemp=up.cfg.get('fastTemp514',False),idle=up.cfg.get('idle514',False),gpu=up.cfg.get('gpu514',False),preparing=idleLabel),archive=archive_panel(),sync=dict(active=dict(activeJob),eco=engine.economical()),aiSeconds=int(time.monotonic()-state['aiStarted']) if state.get('aiStarted') else None,keyAccepted=keyAccepted,ai=ai_panel(),current=current,rev=revision,outputID=hashlib.sha256(str(result).encode()).hexdigest()[:20] if result else '',projects=[dict(**summary(p),id=i,cover=cover(p),name=p['name'],finished=p['finished'],count=len(p.get('clips',[]))) for i,p in projects.items()],savedIcon=icon.is_file(),icon=icon.stat().st_mtime_ns if custom_icon() else 0,dark=up.cfg.get("dark",False),window=up.cfg.get("window",False),meta=[dict(meta.get(f,{}),duo531=panel531(f),rect=cuts.get(f),bytes=(stamps.get(f) or [0])[0],driveStatus=drive_status(f),temporary=drive_ready(f) and not source(f),copies='Cópia no PC' if durable(f) else '',missing=not source(f)) for f in files],updates=up.status(),files=[f.name for f in files],audio=audio.name if audio else '',folder=str(target() if files else folder or 'Pasta do primeiro vídeo'),ready=bool(result))
+   res=dict(state,art534=Path(projects[current].get('art534','')).name,recovery533=rows533(),last529=projects[current].get('capture529',''),digital528=projects[current].get('digital528',False),studio=studio_state(),perf=dict(renderGPU=up.cfg.get('render517',False),fastTemp=up.cfg.get('fastTemp514',False),idle=up.cfg.get('idle514',False),gpu=up.cfg.get('gpu514',False),preparing=idleLabel),archive=archive_panel(),sync=dict(active=dict(activeJob),eco=engine.economical()),aiSeconds=int(time.monotonic()-state['aiStarted']) if state.get('aiStarted') else None,keyAccepted=keyAccepted,ai=ai_panel(),current=current,rev=revision,outputID=hashlib.sha256(str(result).encode()).hexdigest()[:20] if result else '',projects=[dict(**summary(p),id=i,cover=cover(p),name=p['name'],finished=p['finished'],count=len(p.get('clips',[]))) for i,p in projects.items()],savedIcon=icon.is_file(),icon=icon.stat().st_mtime_ns if custom_icon() else 0,dark=up.cfg.get("dark",False),window=up.cfg.get("window",False),meta=[dict(meta.get(f,{}),duo531=panel531(f),rect=cuts.get(f),bytes=(stamps.get(f) or [0])[0],driveStatus=drive_status(f),temporary=drive_ready(f) and not source(f),copies='Cópia no PC' if durable(f) else '',missing=not source(f)) for f in files],updates=up.status(),files=[f.name for f in files],audio=audio.name if audio else '',folder=str(target() if files else folder or 'Pasta do primeiro vídeo'),ready=bool(result))
    try:self.reply(json.dumps(res).encode(),'application/json')
    finally:
     if res.get('closing'):server.shutdown()

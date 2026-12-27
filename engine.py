@@ -76,7 +76,8 @@ def obstruction(raw):
  warm=(u<119)&(v>129)
  return warm[:14].mean()>.62 or warm.mean()>.54
 
-def analyze(file,progress,fit,strength='off'):
+def analyze(file,progress,fit,strength='off',digital=False):
+ excluded=[]
  clean=strength in ('balanced','strong','focus')
  blocked=[]
  fmt='yuv420p' if clean else 'gray'
@@ -93,6 +94,9 @@ def analyze(file,progress,fit,strength='off'):
      blocked.append(obstruction(b))
      a=(a-16)*(255/219)
     d=0 if prev is None else np.abs(a-prev).mean()
+    if digital:
+     # Avoid workspace controls, rotations and large jumps, retaining sustained close-ups.
+     excluded.append(interface534(a) or (prev is not None and (np.abs(a-prev)>36).mean()>.20))
     if strength!='off':
      normalized=a-a.mean()
      if not ring:ring=[normalized]*4
@@ -126,6 +130,8 @@ def analyze(file,progress,fit,strength='off'):
   # Never discard most of a clip if lighting/paper colour breaks the assumption.
   if clean and sum(blocked)<=len(blocked)*.35:
    smooth[blocked]=0
+  if excluded and 0<sum(excluded)<len(excluded)*.4:
+   smooth[excluded]=0
   return smooth
 def scan_pauses(file,progress,fit):
  crop=framing(fit)
@@ -217,10 +223,12 @@ def expr(ids):
  return 'if(lt(n,%d),%s,%s)'%(ids[j],expr(ids[:j]),expr(ids[j:]))
 def scan_cached(f,note,fit,mode,strength,identity,stats,resolve=None,gpu=False):
  import hashlib
+ digital=str(f) in (stats or {}).get('pairs531',{})
+ if digital:identity=('digital534',identity) if identity is not None else None
  # Cache only small numeric arrays, never decoded video frames.
  def compute():
   path=resolve(f) if resolve else f
-  def scan():return scan_pauses(path,note,fit) if mode=='pauses' else analyze(path,note,fit,strength if mode=='motion' else 'off')
+  def scan():return scan_pauses(path,note,fit) if mode=='pauses' else analyze(path,note,fit,strength if mode=='motion' else 'off',digital)
   device=choose_device(path,stats) if gpu else ''
   if device:
    worker.hardware=hardware(device)
@@ -326,6 +334,97 @@ def samples526(path):
   stream.read(8)
   return int.from_bytes(stream.read(4),'big')
 
+def art534(path,w):
+ # Decode a single still, flatten alpha on white before encoding.
+ h=w*16//9
+ vf=f"scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos,setsar=1,format=rgba,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color=white"
+ try:
+  raw=sp.check_output([FF,'-v','error','-nostdin','-threads','2','-filter_threads','1','-i',str(path),'-vf',vf,'-frames:v','1','-threads:v','1','-f','rawvideo','-'],timeout=25,stderr=sp.DEVNULL,creationflags=getattr(sp,'CREATE_NO_WINDOW',0))
+  rgba=np.frombuffer(raw,'u1').reshape(h,w,4)
+  rgb=255-((255-rgba[:,:,:3]).astype('uint16')*rgba[:,:,3:4]+127)//255
+  return sp.check_output([FF,'-v','error','-f','rawvideo','-pix_fmt','rgb24','-s',f'{w}x{h}','-i','pipe:0','-filter_threads','1','-threads:v','1','-pix_fmt','yuv420p','-f','rawvideo','-'],input=rgb.astype('uint8').tobytes(),timeout=15,stderr=sp.DEVNULL,creationflags=getattr(sp,'CREATE_NO_WINDOW',0))
+ except (OSError,ValueError,sp.SubprocessError) as exc:raise ValueError('Não consegui abrir o desenho final. Importe a imagem novamente.') from exc
+
+def interface534(a):
+ # Tiny canvas on gray workspace or a rectangular panel with repeated text rows.
+ mid=(a>78)&(a<160)
+ if mid.mean()>.68 and (a>202).mean()<.24 and a.std()>9:return True
+ # A rotated canvas leaves sloping, straight boundaries against the gray workspace.
+ if mid.mean()>.12:
+  for m in (a,a.T):
+   for side in (m,m[:,::-1]):
+    starts=(side>193).argmax(axis=1)
+    good=(starts>=2)&(starts<side.shape[1]*.65)&(side[:,0]>78)&(side[:,0]<160)
+    if good.sum()<len(side)*.5:continue
+    x=np.flatnonzero(good);y=starts[good]
+    if np.ptp(y)>4 and abs(np.corrcoef(x,y)[0,1])>.97:return True
+ edges=np.abs(np.diff(a,axis=1))>48
+ lines=np.flatnonzero(edges.mean(axis=0)>.40)
+ for x in lines[:6]:
+  for y in lines:
+   if y-x>=16 and (edges[:,x+1:y].mean(axis=1)>.17).sum()>=7:return True
+ return False
+
+def covered534(y,u,v):
+ # Large warm, textured patches growing from the camera edge. Ignore ordinary hands.
+ brown=(u<125)&(v>130)&(v<162)&(y<176)&(y>28)
+ grain=np.abs(np.diff(y.astype('int16'),axis=1))>9
+ return brown.mean()>.24 and (brown[:,:-1]&grain).mean()>.048 and max(brown[-4:].mean(),brown[:4].mean(),brown[:,-4:].mean(),brown[:,:4].mean())>.35
+
+class Compose534:
+ def __init__(self,w,pair,art,end):
+  self.w=w;self.h=w*16//9;self.top=self.h*7//10
+  self.pair=pair;self.art=art;self.end=end
+  self.hide=0;self.last=None;self.bad=0;self.best=None;self.score=-1
+ def __call__(self,data,left):
+  w,h,t=self.w,self.h,self.top
+  buf=np.frombuffer(data,'u1')
+  if self.pair:
+   n=w*h
+   y=buf[:n].reshape(h,w)
+   u,v=buf[n:].reshape(2,h//2,w//2)
+   k=w//180
+   a=y[:t:k*2,::k*2].astype('int16')
+   active=a[(a>30).mean(axis=1)>.15]
+   if len(active)>4 and interface534(active) and self.last is not None and self.bad<5:
+    self.bad+=1;buf=self.last
+   else:
+    self.bad=0
+    if covered534(y[t::2*k,::2*k],u[t//2::k,::k],v[t//2::k,::k]):self.hide=9
+    if self.hide or (left<=self.end and self.art is None):
+     # Center the screen alone, preserving original pixels and aspect ratio.
+     solo=np.empty_like(buf);solo[:n]=20;solo[n:]=128
+     dy=(h-t)//2
+     solo[:n].reshape(h,w)[dy:dy+t]=y[:t]
+     solo[n:].reshape(2,h//2,w//2)[:,dy//2:(dy+t)//2]=buf[n:].reshape(2,h//2,w//2)[:,:t//2]
+     self.hide=max(0,self.hide-1);buf=solo
+     if left<=self.end and self.art is None:
+      # Prefer a light canvas with clear margins around the final artwork.
+      rows=a[(a>160).mean(axis=1)>.35]
+      if len(rows)>4:
+       score=len(rows)+60*(rows[[0,-1]]>190).mean()+30*(rows[:,[0,-1]]>190).mean()
+       if score>self.score and (rows<110).mean()>.003:self.best=solo;self.score=score
+      if self.best is not None:buf=self.best
+    self.last=buf.copy() if isinstance(data,bytearray) and buf.base is not None else buf
+  if self.art is not None and left<=self.end:
+   step=self.end-left+1
+   if step>=8:return self.art
+   return ((buf.astype('uint16')*(8-step)+np.frombuffer(self.art,'u1').astype('uint16')*step)//8).astype('uint8')
+  return buf
+
+def bridge534(dec,enc,compose,count,left):
+ try:
+  for i in range(count):
+   check()
+   data=dec.stdout.read(360*640*3//2)
+   if len(data)!=360*640*3//2:break
+   enc.stdin.write(compose(data,left-i))
+ except (OSError,Cancelled):pass
+ finally:
+  dec.stdout.close()
+  try:enc.stdin.close()
+  except OSError:pass
+
 def paired531(pair,path,script,ids,crop,width,threads):
  # Normalize both inputs to the same screen clock BEFORE applying the cut list.
  height=width*16//9
@@ -336,8 +435,8 @@ def paired531(pair,path,script,ids,crop,width,threads):
  # Always use the original screen area, optionally cropped by the user.
  graph=("[0:v:0]setpts=PTS-STARTPTS,fps=30,"+sel+crop+
   f"scale={width}:{top}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={width}:{top}:(ow-iw)/2:(oh-ih)/2:color=0x141414,setsar=1,format=yuv420p[s];"+
-  f"[1:v:0]settb=AVTB,setpts=(PTS-STARTPTS-({shift:.8f})/TB)/{speed:.10f},fps=fps=30:start_time=0,"+sel+
-  f"scale={width}:{bottom}:force_original_aspect_ratio=increase:force_divisible_by=2,crop={width}:{bottom},setsar=1,format=yuv420p[c];"+
+  f"[1:v:0]settb=AVTB,setpts=(PTS-STARTPTS-({shift:.8f})/TB)/{speed:.10f},fps=fps=30:start_time=0,"+sel+framing(pair.get('phoneCrop'))+
+  (f"scale={width}:{bottom}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={width}:{bottom}:(ow-iw)/2:(oh-ih)/2:color=0x141414" if pair.get('phoneCrop') else f"scale={width}:{bottom}:force_original_aspect_ratio=increase:force_divisible_by=2,crop={width}:{bottom}")+",setsar=1,format=yuv420p[c];"+
   "[s][c]vstack=inputs=2:shortest=1[split531]")
  script.write_text(graph,encoding='ascii')
  return ['-threads',min(threads,2),'-i',path,'-threads',2,'-i',pair['path'],'-filter_complex_threads',2,'-filter_complex_script',script,'-map','[split531]','-an']
@@ -349,6 +448,8 @@ def preview526(files,seq,folder,fit,cuts,audio,stats,resolve,identities,render_g
  spans=[int(row[-1])+1 if len(row) else 0 for row in seq]
  span=sum(spans)
  total=sum(map(len,seq))
+ end=stats.get('end534',0)
+ art=art534(stats['art534'],360) if end and stats.get('art534') else None
  cache=stats.get('previewCache')
  callback=stats.get('partial')
  last=0;lastTime=0
@@ -425,7 +526,7 @@ def preview526(files,seq,folder,fit,cuts,audio,stats,resolve,identities,render_g
    keys=[]
    for block in blocks:
     identity=identities[j] if identities else None
-    key=hashlib.sha256(repr((identity,crop,block.tolist(),pair)).encode()).hexdigest() if cache and identity else None
+    key=hashlib.sha256(repr((identity,crop,block.tolist(),pair,stats.get("artKey534"),end,total-done if end else 0)).encode()).hexdigest() if cache and identity else None
     keys.append(key)
    def report(label,pending=0):
     cursor=min(len(ids),count+pending)
@@ -456,7 +557,17 @@ def preview526(files,seq,folder,fit,cuts,audio,stats,resolve,identities,render_g
     args=['-v','error','-nostats','-stats_period',1,'-progress',progress,*(hardware(hw) if hw else []),'-threads',threads,'-filter_threads',1,'-i',f,'-map','0:v:0','-an','-filter_script:v',script,'-frames:v',len(rest),'-fps_mode','passthrough','-c:v','libx264','-preset','ultrafast','-crf',22,'-threads:v',2,'-g',120,'-bf',0,'-f','segment','-segment_time',4,'-reset_timestamps',1,'-segment_list_type','csv','-segment_list','pipe:1',root/(prefix+'%04d.mp4')]
     if pair:
      args=args[:args.index('-threads')]+paired531(pair,f,script,rest,crop,360,threads)+args[args.index('-frames:v'):]
-    proc=launch(args,stdout=sp.PIPE,stderr=sp.DEVNULL)
+    decoder=None
+    if pair or (art and total-done-len(rest)<end):
+     cut=args.index('-c:v')
+     decoder=launch(args[:cut]+['-threads:v',1,'-f','rawvideo','-'],stdout=sp.PIPE,stderr=sp.DEVNULL)
+     try:
+      proc=launch(['-v','error','-f','rawvideo','-pix_fmt','yuv420p','-s','360x640','-r',30,'-i','pipe:0',*args[cut:]],stdin=sp.PIPE,stdout=sp.PIPE,stderr=sp.DEVNULL)
+     except Exception:
+      decoder.kill();decoder.wait();raise
+     bridge=threading.Thread(target=bridge534,args=(decoder,proc,Compose534(360,pair,art,end),len(rest),total-done),daemon=True)
+     bridge.start()
+    else:proc=launch(args,stdout=sp.PIPE,stderr=sp.DEVNULL)
     events=queue.Queue()
     def pump(stream,events):
      try:
@@ -489,6 +600,7 @@ def preview526(files,seq,folder,fit,cuts,audio,stats,resolve,identities,render_g
       count+=n;done+=n;report(label)
       if count<len(ids) and n==120:publish()
      rc=proc.wait()
+     if decoder and (decoder.wait() or count!=len(ids)):raise ValueError("Falha na composição digital. Confira os arquivos.")
      if hw and (rc or count!=len(ids)):raise RetryCPU([row.tolist() for row in seq])
      if pair and count!=len(ids):raise ValueError('Confira a duração do vídeo do celular e a sincronia.')
      if rc or not count:raise ValueError('Falha na prévia de '+original.name)
@@ -497,6 +609,9 @@ def preview526(files,seq,folder,fit,cuts,audio,stats,resolve,identities,render_g
       if n!=len(blocks[k]):break
     finally:
      if proc.poll() is None:proc.kill();proc.wait()
+     if decoder:
+      if decoder.poll() is None:decoder.kill();decoder.wait()
+      bridge.join()
      reader.join();proc.stdout.close()
    stats['segments'].append(count);offset+=spans[j]
    if j<len(files)-1 and not complete:publish()
@@ -524,6 +639,7 @@ def _export(files,folder,seconds=59,ending=4,mode='motion',fit='center',audio=No
  if not folder.is_dir():raise ValueError('Escolha uma pasta para o resultado.')
  cuts=cuts or {};durations=durations or [0]*len(files)
  pairs=(stats or {}).get('pairs531',{})
+ for name,pair in list(pairs.items()):pairs[name]=dict(pair,phoneCrop=cuts.get(Path(pair['path'])),version534=1)
  origins=[0]*len(files)
  scores=[None]*len(files)
  # Work backwards in cloud mode so the first clip is still available for rendering.
@@ -566,6 +682,13 @@ def _export(files,folder,seconds=59,ending=4,mode='motion',fit='center',audio=No
  if stats is not None:stats.update(segments=[],ids=[a.tolist() for a in seq])
  del scores
  total=sum(map(len,seq));done=0
+ art=(stats or {}).get('art534')
+ end=min(ending*30,total//3) if art or pairs else 0
+ if stats is not None:
+  if 'clock534' in stats and len(stats['clock534']['left'])==total:end=stats['clock534']['end']
+  elif end:stats['clock534']=dict(end=end,left=list(range(total,0,-1)))
+  stats['end534']=end
+ clock=(stats or {}).get('clock534',{}).get('left')
  # Decode time depends on the distance to the last selected source frame.
  spans=[int(row[-1])+1 if len(row) else 0 for row in seq]
  span=sum(spans);offset=0
@@ -573,6 +696,7 @@ def _export(files,folder,seconds=59,ending=4,mode='motion',fit='center',audio=No
  if quality=='preview':
   return preview526(files,seq,folder,fit,cuts,audio,stats,resolve,identities,render_gpu,timed,notify,base,started)
  W,H=1080,1920
+ still=art534(art,W) if end and art else None
  out=folder/('Desenho_'+('Previa_' if W==720 else '')+time.strftime('%Y%m%d_%H%M%S')+'.mp4')
  with tempfile.TemporaryDirectory(dir=folder) as d:
   tmp=Path(d)/'video.mp4';log=Path(d)/'processo.log'
@@ -614,11 +738,12 @@ def _export(files,folder,seconds=59,ending=4,mode='motion',fit='center',audio=No
      inputs=paired531(pair,f,script,ids,crop,W,threads) if pair else [*(hardware(hw) if hw else []),'-threads',threads,'-filter_threads',2,'-i',f,'-map','0:v:0','-an','-filter_script:v',script]
      dec=launch(['-v','error',*inputs,'-frames:v',len(ids),'-fps_mode','passthrough','-threads:v',1,'-f','rawvideo','-'],stdout=sp.PIPE,stderr=err)
      try:
+      compose=Compose534(W,pair,still,end)
       size=W*H*3//2;count=0
       while True:
        check()
        if dec.stdout.readinto(data)!=size:break
-       enc.stdin.write(data);count+=1;done+=1
+       enc.stdin.write(compose(data,clock[done] if clock else total-done) if pair or still else data);count+=1;done+=1
        if count%6==1:report(offset+int(ids[count-1])+1)
       if stats is not None:stats["segments"].append(count)
       rc=dec.wait()
