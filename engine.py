@@ -441,6 +441,7 @@ def preview526(files,seq,folder,fit,cuts,audio,stats,resolve,identities,render_g
    if count:report('cache')
    if count<len(ids) and not complete:
     f=resolve(original) if resolve else original
+    if pair and hasattr(resolve,'paired533'):pair=resolve.paired533(original,pair)
     hw=choose_device(f,stats) if render_gpu and not pair else ''
     if render_gpu and not hw:stats['renderFallback']=True
     threads=decode_threads();label=hw or f'CPU ({threads})'
@@ -538,6 +539,13 @@ def _export(files,folder,seconds=59,ending=4,mode='motion',fit='center',audio=No
   def note(t):timed(int(40*(elapsed+min(t,durations[j]))/sum(durations)) if min(durations)>0 else int(40*k/len(files)),f'Analisando {k+1}/{len(files)} · {f.name} · {t}s lidos','análise',elapsed+min(t,durations[j]),sum(durations) if min(durations)>0 else 0)
   pair=pairs.get(str(f))
   note(0);scores[j]=scan_cached(f,note,cuts.get(f,'whole' if pair else fit),mode,strength,identities[j] if identities else None,stats,resolve,gpu)
+  tail=(stats or {}).get('tails533',{}).get(str(f))
+  if tail is not None:
+   stride=5 if mode=='pauses' else 15
+   lo=int(np.ceil(tail*30/stride))
+   scores[j]=scores[j][lo:]
+   if len(scores[j])<2:raise ValueError('Trecho exclusivo da mesa muito curto. Desmarque a opção.')
+   origins[j]=lo*stride
   if pair:
    stride=5 if mode=='pauses' else 15
    lo=int(np.ceil(pair['begin']*30/stride));hi=int(pair['end']*30/stride)
@@ -588,7 +596,9 @@ def _export(files,folder,seconds=59,ending=4,mode='motion',fit='center',audio=No
       continue
      pair=pairs.get(str(f))
      crop=framing(cuts.get(f,'whole' if pair else fit))
-     if resolve:f=resolve(f)
+     if resolve:
+      original=f;f=resolve(f)
+      if pair and hasattr(resolve,'paired533'):pair=resolve.paired533(original,pair)
      hw=choose_device(f,stats) if render_gpu and not pair else ''
      if render_gpu and not hw and stats is not None:stats['renderFallback']=True
      # Select on the original timeline before transferring frames or scaling.
