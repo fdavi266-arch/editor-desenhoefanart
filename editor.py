@@ -344,6 +344,7 @@ def work(options):
    if pair.get('recovered533'):continue
    if stamp(Path(pair['path']))!=pair['stamp']:raise ValueError('Vídeo do celular ausente ou alterado. Reconecte a unidade ou vincule o celular novamente.')
   stats={'pairs531':pairs,'tails533':tails,'report':lambda text:state.update(diagnostic522=text)}
+  stats['native545']=Path(scratch.name)/('native545-'+timeline()+'.npy')
   art=projects[current].get('art534')
   if art and options.get('ending',4):
    if not stamp(Path(art)):raise ValueError('Localize o desenho final ou retire a imagem.')
@@ -416,7 +417,9 @@ def preferences(d):
  if d['mode'] not in ('motion','uniform','pauses') or d['fit'] not in ('center','whole'):raise ValueError('Opção inválida.')
  strength=d.get('strength','off') if d['mode']=='motion' else 'off'
  if strength not in ('off','soft','balanced','strong','focus'):raise ValueError('Intensidade inválida.')
- return dict(**({'strength':strength} if strength!='off' else {}),seconds=max(10,min(60,int(d['seconds']))),ending=max(0,min(8,int(d['ending']))),mode=d['mode'],fit=d['fit'])
+ opening=d.get('opening545','legacy')
+ if opening not in ('legacy','off','auto','alt','third'):raise ValueError('Abertura inválida.')
+ return dict(**({'opening545':opening} if opening!='legacy' else {}),**({'strength':strength} if strength!='off' else {}),seconds=max(10,min(60,int(d['seconds']))),ending=max(0,min(8,int(d['ending']))),mode=d['mode'],fit=d['fit'])
 import hashlib,http.client,urllib.parse,shutil,tempfile
 class CloudError(Exception):pass
 # Single persistent upload queue. Keep the renderer and transfer state independent.
@@ -435,7 +438,7 @@ def summary(p):
 import ctypes,struct
 catalog=up.STORE/'projetos.json'
 icon=up.STORE/'icone.png'
-defaults=dict(seconds=59,ending=4,strength='balanced',mode='motion',fit='center')
+defaults=dict(opening545='auto',seconds=59,ending=4,strength='balanced',mode='motion',fit='center')
 projects={};current='';links={};stamps={};revision=0
 scratch=tempfile.TemporaryDirectory(prefix='Fanart_')
 def protect(data,opening=False):
@@ -1407,6 +1410,24 @@ def placements539(p,position):
    events.append([start,stop,lines,y,i])
  return size,events
 
+def impact545(p,position):
+ if p.get('prefs',{}).get('opening545') not in ('auto','alt','third'):return {}
+ result={}
+ geo=geometry539(p) if position=='middle' else []
+ for i,(a,b,text) in enumerate(p.get('cues',[])):
+  if a>=3:break
+  limit=min(92,round(p.get('fontSize',58)*1.28))
+  if geo:
+   spaces=[space for start,stop,y,space in geo[i] if start<3 and space>=120]
+   if spaces:limit=min(limit,max(38,int((min(spaces)-24)/2.7)))
+  font,lines=fit524(text,limit)
+  words=lines.split()
+  if not words:continue
+  key=max(range(len(words)),key=lambda j:(words[j].strip('.,!?').casefold() not in LINKS,len(words[j].strip('.,!?')),j))
+  result[i]=[font,lines,key]
+  if re.search(r'[.!?…]["”]?$',text.strip()):break
+ return result
+
 def caption_sheet(p):
  if not p.get('showCaps'):return None
  if not audio or not p.get('cues') or p.get('cueKey')!=cap_key(p):raise ValueError('Refaça as legendas após alterar a montagem, a voz ou o roteiro, ou desative-as.')
@@ -1430,12 +1451,20 @@ Style: Voz,Arial,{size},{color},&H00FFFFFF,&H00101010,&H70000000,-1,0,0,0,100,10
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
  common,events=placements539(p,position)
- for a,b,lines,y,_ in events:
-  if fmt(a)==fmt(b):continue
-  anchor=r'\an5\pos(540,'+str(y)+')' if y else ''
-  clean=lines.translate(str.maketrans({'{':'(', '}':')',chr(92):'／'}))
-  clean=r'{\fs'+str(common)+anchor+'}'+clean.replace('\n',r'\N')
-  body+=f'Dialogue: 0,{fmt(a)},{fmt(b)},Voz,,0,0,0,,{clean}\n'
+ impact=impact545(p,position)
+ for start,stop,lines,y,i in events:
+  for a,b in ((start,min(3,stop)),(max(3,start),stop)):
+   if b<=a or fmt(a)==fmt(b):continue
+   anchor=r'\an5\pos(540,'+str(y)+')' if y else ''
+   hook=impact.get(i) if a<3 else None
+   font,phrase,key=hook or (common,lines,-1)
+   clean=phrase.translate(str.maketrans({'{':'(', '}':')',chr(92):'／'}))
+   if hook:
+    tokens=re.split(r'(\s+)',clean)
+    tokens[2*key]=r'{\1c&H00E8FF&}'+tokens[2*key]+r'{\1c&HFFFFFF&}'
+    clean=''.join(tokens)
+   clean=r'{\fs'+str(font)+anchor+(r'\1c&HFFFFFF&\bord5' if hook else '')+'}'+clean.replace('\n',r'\N')
+   body+=f'Dialogue: 0,{fmt(a)},{fmt(b)},Voz,,0,0,0,,{clean}\n'
  return body
 
 def studio_state():
@@ -1443,7 +1472,7 @@ def studio_state():
  size=p.get('fontSize',58)
  digital=bool(pairs531())
  center=placements539(p,'middle') if digital and p.get('cues') else None
- return dict(digital=digital,center=center,formatted=[fit524(row[2],size) for row in p.get('cues',[])],captionNote=p.get('captionNote',''),post=p.get('post',{}),show=p.get('showCaps',False),size=p.get('fontSize',58),color=p.get('capColor','white'),position=position539(p),cues=p.get('cues',[]),valid=bool(p.get('cues') and p.get('cueKey')==cap_key(p)),burned=bool(result and str(result)==p.get('burnedPath')))
+ return dict(impact545=impact545(p,position539(p)),digital=digital,center=center,formatted=[fit524(row[2],size) for row in p.get('cues',[])],captionNote=p.get('captionNote',''),post=p.get('post',{}),show=p.get('showCaps',False),size=p.get('fontSize',58),color=p.get('capColor','white'),position=position539(p),cues=p.get('cues',[]),valid=bool(p.get('cues') and p.get('cueKey')==cap_key(p)),burned=bool(result and str(result)==p.get('burnedPath')))
 
 def save_studio(d):
  if d.get('pid')!=current:raise ValueError('Abra o projeto novamente.')
@@ -3010,7 +3039,7 @@ def act(op,d):
   if op=='new':
    digital=bool(d.get('digital'))
    previous=next((q for q in [p,*reversed(list(projects.values()))] if bool(q.get('digital528'))==digital),{})
-   newproject(name,previous.get('prefs'),digital)
+   newproject(name,dict(previous.get('prefs') or defaults,opening545='auto'),digital)
    if digital and previous.get('area540'):projects[current]['area540']=list(previous['area540'])
   elif op=='rename':projects[current]['name']=name;revision+=1
   else:

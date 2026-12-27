@@ -539,13 +539,14 @@ class Compose534:
    return ((buf.astype('uint16')*(8-step)+np.frombuffer(self.art,'u1').astype('uint16')*step)//8).astype('uint8')
   return buf
 
-def bridge534(dec,enc,compose,count,left,extra,selected):
+def bridge534(dec,enc,compose,count,left,extra,selected,frames=None):
  try:
   for i in range(count):
    check()
    data=read537(dec.stdout,compose,extra,i,selected)
    if data is None:break
-   enc.stdin.write(compose(data,left-i))
+   buf=compose(data,left-i)
+   enc.stdin.write(frames.get(left-i,buf) if frames else buf)
  except (OSError,Cancelled):pass
  finally:
   dec.stdout.close()
@@ -574,6 +575,199 @@ def paired531(pair,path,script,ids,crop,width,threads):
  script.write_text(graph,encoding='ascii')
  return ['-threads',min(threads,2),'-i',path,'-threads',2,'-i',pair['path'],'-filter_complex_threads',2,'-filter_complex_script',script,'-map','[split531]','-an']
 
+# Source stills are sampled once per project timeline, never in the recorder.
+def source545(path,at,crop):
+ check()
+ vf=crop+"scale='min(iw,2160)':'min(ih,3000)':force_original_aspect_ratio=decrease:flags=lanczos,format=rgba"
+ cmd=[FF,'-nostdin','-v','error','-threads','2','-filter_threads','1']
+ if at is not None:cmd+=['-ss',f'{at/30:.6f}']
+ raw=sp.check_output(cmd+['-i',str(path),'-an','-frames:v','1','-vf',vf,'-threads:v','1','-c:v','pam','-f','image2pipe','-'],timeout=15,stderr=sp.DEVNULL,creationflags=getattr(sp,'CREATE_NO_WINDOW',0))
+ head,data=raw.split(b'ENDHDR\n',1)
+ w,h=map(int,re.search(rb'WIDTH (\d+)\s+HEIGHT (\d+)',head).groups())
+ rgba=np.frombuffer(data,'u1').reshape(h,w,4)
+ rgb=rgba[:,:,:3].copy()
+ if rgba[:,:,3].min()!=255:
+  for k in range(3):rgb[:,:,k]=255-((255-rgb[:,:,k]).astype('uint16')*rgba[:,:,3]+127)//255
+ return rgb
+
+def assess545(rgb,digital):
+ h,w=rgb.shape[:2]
+ small=rgb[::max(1,h//120),::max(1,w//120)].astype('float32')
+ r,g,b=small.transpose(2,0,1)
+ gray=.299*r+.587*g+.114*b
+ if digital and interface534(gray):return None
+ skin=(r>g+13)&(g>b+4)&(r>b+24)&(r>70)
+ if digital:skin.fill(False)
+ edges=np.maximum(abs(np.diff(gray,axis=0,prepend=gray[:1])),abs(np.diff(gray,axis=1,prepend=gray[:,:1])))
+ energy=np.clip(edges-6,0,95)
+ if energy.mean()<.08 or skin.mean()>.25 or gray.mean()<32:return None
+ # Rank separate regions by line detail, exposure and unobstructed area.
+ scores=[]
+ for iy in range(1,6):
+  for ix in range(1,6):
+   a,b=gray.shape
+   box=np.s_[a*(iy-1)//6:a*(iy+1)//6,b*(ix-1)//6:b*(ix+1)//6]
+   scores.append((float(energy[box].mean()-skin[box].mean()*90),ix,iy))
+ scores.sort(reverse=True)
+ if scores[0][0]<=0:return None
+ return float(energy.mean()+min(1,gray.mean()/170)-skin.mean()*42),scores
+
+def still545(rgb,width):
+ h,w=rgb.shape[:2];height=width*16//9
+ vf=f'scale={width}:{height}:flags=lanczos:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:black,format=yuv420p'
+ out=sp.check_output([FF,'-v','error','-f','rawvideo','-pix_fmt','rgb24','-s',f'{w}x{h}','-i','pipe:0','-filter_threads','1','-vf',vf,'-threads:v','1','-f','rawvideo','-'],input=rgb.tobytes(),timeout=12,stderr=sp.DEVNULL,creationflags=getattr(sp,'CREATE_NO_WINDOW',0))
+ if len(out)!=width*height*3//2:raise ValueError('Imagem incompleta.')
+ return out
+
+def images545(rgb,regions,width,variant):
+ h,w=rgb.shape[:2]
+ # Limit additional enlargement for low resolution video. Use the same crop at both resolutions.
+ cw=max(2,round(w*np.clip(820/w,.38,.78)))
+ ch=max(2,round(h*np.clip(640/h,.42,.62)))
+ boxes=[]
+ for score,x,y in regions:
+  left=min(w-cw,max(0,round(w*x/6-cw/2)))
+  top=min(h-ch,max(0,round(h*y/6-ch/2)))
+  if score>0 and all(abs(top-t)/h+abs(left-l)/w>.12 for l,t in boxes):boxes.append((left,top))
+ if not boxes:return []
+ start=variant%len(boxes)
+ first=boxes[start]
+ second=max(boxes,key=lambda p:abs(p[0]-first[0])/w+abs(p[1]-first[1])/h-.08*boxes.index(p))
+ return [still545(rgb[t:t+ch,l:l+cw],width) for l,t in dict.fromkeys([first,second])]
+
+def moments545(files,seq,cuts,fit,stats,resolve,width,ending,variant):
+ total=sum(map(len,seq))
+ if total<180 and not stats.get('clock534',{}).get('points545'):return
+ clock=stats.setdefault('clock534',dict(end=0,left=list(range(total,0,-1))))
+ length=clock.setdefault('length545',total)
+ tail=clock.setdefault('tail545',stats.get('tail545',min(ending*30,len(seq[-1]),length//3)))
+ pairs=stats.get('pairs531',{})
+ valid=[i for i,f in enumerate(files) if len(seq[i]) and str(f) not in stats.get('tails533',{})]
+ if not valid:return
+ frames={}
+ # Retain the exact source positions through manual cuts and export.
+ points=clock.setdefault('points545',{})
+ for role in ('detail','sketch'):
+  if role=='sketch' and not tail:continue
+  if role in points and points[role] is None:continue
+  art=stats.get('art534') if role=='detail' else None
+  if role in points:
+   j,positions=points[role]
+   candidates=[positions]
+  else:
+   j=valid[-1 if role=='detail' else 0]
+   row=seq[j]
+   if art:candidates=[None]
+   elif role=='detail':
+    last=int(row[-1])
+    candidates=[max(int(row[0]),last-n) for n in (3,24,58,98)]
+   else:
+    candidates=[int(row[min(len(row)-1,round(len(row)*v))]) for v in ((.10,.15,.20),(.06,.10,.14),(.18,.24,.30))[variant]]
+  f=files[j];digital=str(f) in pairs
+  crop='' if art else framing(cuts.get(f,'whole' if digital else fit))
+  remote=not art and hasattr(resolve,'local') and not resolve.local.get(f)
+  cached=stats.get('native545') if remote and role=='detail' else None
+  if cached and cached.is_file():
+   try:
+    with cached.open('rb') as stream:
+     when=int(stream.readline(32))
+     rgb=np.load(stream,allow_pickle=False)
+    if role not in points or when in candidates:
+     candidates=[when]
+     stats['remote545']=(when,rgb)
+   except (ValueError,EOFError,OSError):pass
+  if cached and 'remote545' not in stats and f!=files[0] and f not in resolve.paths and role not in points:
+   # Avoid pulling a second full Drive video solely for an optional detail.
+   candidates=[]
+  best=None
+  for at in dict.fromkeys(candidates):
+   try:
+    if art:rgb=source545(art,None,'')
+    elif cached and 'remote545' in stats:rgb=stats.pop('remote545')[1]
+    else:
+     path=resolve(f) if resolve else f
+     rgb=source545(path,at,crop)
+    info=assess545(rgb, digital or bool(art))
+    if info:
+     priority=info[0]
+     if role=='detail' and not art:priority+=max(0,1-abs(candidates[0]-at-(0,24,58)[variant])/60)
+     if best is None or priority>best[0]:best=(priority,rgb,info[1],at)
+   except (sp.SubprocessError,ValueError,OSError):continue
+  if best is None:
+   points[role]=None
+   continue
+  _,rgb,regions,at=best
+  points[role]=[j,at]
+  if cached and not cached.exists():cache545(cached,at,rgb)
+  try:
+   if role=='detail':
+    shots=images545(rgb,regions,width,variant)
+    if shots:
+     for i in range(54):frames[length-i]=shots[int(i>=24) if len(shots)>1 else 0]
+   else:
+    sketch=still545(rgb,width)
+    for i in range(tail+1,tail+1+min(45,length//8)):frames[i]=sketch
+  except (ValueError,OSError,sp.SubprocessError):points[role]=None
+ if frames:
+  stats['frames545']=frames
+  record(stats,'Abertura e comparação · imagens da montagem')
+ else:record(stats,'Sem detalhes seguros · mantido o processo original')
+
+
+def cache545(path,at,rgb):
+ try:
+  with path.with_suffix('.tmp').open('wb') as stream:
+   stream.write((str(at)+chr(10)).encode())
+   np.save(stream,rgb,allow_pickle=False)
+  path.with_suffix('.tmp').replace(path)
+  for old in path.parent.glob('native545-*.npy'):
+   if old!=path:old.unlink(missing_ok=True)
+ except OSError:pass
+
+def retain545(seq,stats):
+ # Reserve only covered slots. Redistribute selected process frames over
+ # visible slots without moving the original real-time ending or reversing IDs.
+ clock=stats['clock534'];tail=clock['tail545'];total=sum(map(len,seq))
+ frames=stats['frames545']
+ head=54 if total in frames else 0
+ before=sum(1 for key in frames if key<=tail+45)
+ for j in {0,len(seq)-1}:
+  row=seq[j]
+  a=head if j==0 else 0
+  b=before if j==len(seq)-1 else 0
+  stop=len(row)-(tail if j==len(seq)-1 else 0)
+  if stop<=a+b+2:continue
+  # Take a subsequence of the actual smart cuts, leaving space for placeholders.
+  lo=np.searchsorted(row,row[0]+a)
+  hi=np.searchsorted(row,row[stop-1]-b,side='right')-1
+  if hi-lo+1<stop-a-b:continue
+  ids=row[np.linspace(lo,hi,stop-a-b).round().astype(int)]
+  seq[j]=np.r_[np.arange(ids[0]-a,ids[0]),ids,np.arange(ids[-1]+1,ids[-1]+1+b),row[stop:]]
+ stats['ids']=[a.tolist() for a in seq]
+
+def rhythm545(scans,mode):
+ # Keep the selected rhythm. Trim a demonstrably idle lead-in only.
+ q=scans[0]
+ if len(q)<10:return
+ if mode=='pauses':
+  moving=np.flatnonzero(~q)
+  if len(moving) and 7<=moving[0]<len(q)-12:
+   scans[0]=q[moving[0]-1:]
+   return int(moving[0]-1)*5
+ elif mode=='motion':
+  for i,a in enumerate(scans):
+   if len(a)<10:continue
+   noise=np.percentile(a,15)
+   active=a>max(noise*1.35,noise+.018)
+   if not active.any():continue
+   b=a.copy()
+   quiet=np.convolve((~active).astype(int),np.ones(5),'same')==5
+   b[quiet]*=.45
+   first=int(np.argmax(active))
+   if i==0 and 2<=first<len(a)//2:b[:first-1]=0
+   scans[i]=b
+ return 0
+
 def preview526(files,seq,folder,fit,cuts,audio,stats,resolve,identities,render_gpu,timed,notify,base,started):
  import hashlib,queue,secrets
  stats={} if stats is None else stats
@@ -581,6 +775,7 @@ def preview526(files,seq,folder,fit,cuts,audio,stats,resolve,identities,render_g
  spans=[int(row[-1])+1 if len(row) else 0 for row in seq]
  span=sum(spans)
  total=sum(map(len,seq))
+ frames=stats.get('frames545',{})
  end=stats.get('end534',0)
  art=art534(stats['art534'],360) if end and stats.get('art534') else None
  cache=stats.get('previewCache')
@@ -658,10 +853,20 @@ def preview526(files,seq,folder,fit,cuts,audio,stats,resolve,identities,render_g
    blocks=[ids[i:i+120] for i in range(0,len(ids),120)]
    keys=[]
    def cachekey(block,remaining=total-done):
+    if frames:
+     overlay=[(i,frames[remaining-i]) for i in range(len(block)) if remaining-i in frames]
+     if overlay:
+      if not cache or not identities:return None
+      key=hashlib.sha256(repr((identities[j],crop,block.tolist(),pair,545,stats.get('artKey534'),end,remaining)).encode())
+      seen=set()
+      for i,buf in overlay:
+       key.update(bytes([i]))
+       if id(buf) not in seen:key.update(buf);seen.add(id(buf))
+      return key.hexdigest()
     identity=identities[j] if identities else None
     key=hashlib.sha256(repr((identity,crop,block.tolist(),pair,538,stats.get("artKey534"),end,remaining if end else 0)).encode()).hexdigest() if cache and identity else None
     return key
-   for block in blocks:keys.append(cachekey(block))
+   for k,block in enumerate(blocks):keys.append(cachekey(block,total-done-120*k))
    def report(label,pending=0):
     cursor=min(len(ids),count+pending)
     pos=offset+(int(ids[cursor-1])+1 if cursor else 0)
@@ -694,7 +899,7 @@ def preview526(files,seq,folder,fit,cuts,audio,stats,resolve,identities,render_g
     if pair:
      args=args[:args.index('-threads')]+paired531(pair,f,script,expanded,crop,360,threads)+args[args.index('-frames:v'):]
     decoder=None
-    if pair or (art and total-done-len(rest)<end):
+    if pair or (art and total-done-len(rest)<end) or any(total-done-len(rest)<left<=total-done for left in frames):
      cut=args.index('-c:v')
      decode=args[:cut];decode[decode.index('-frames:v')+1]=len(expanded)
      decoder=launch(decode+['-threads:v',1,'-f','rawvideo','-'],stdout=sp.PIPE,stderr=sp.DEVNULL)
@@ -702,7 +907,7 @@ def preview526(files,seq,folder,fit,cuts,audio,stats,resolve,identities,render_g
       proc=launch(['-v','error','-f','rawvideo','-pix_fmt','yuv420p','-s','360x640','-r',30,'-i','pipe:0',*args[cut:]],stdin=sp.PIPE,stdout=sp.PIPE,stderr=sp.DEVNULL)
      except Exception:
       decoder.kill();decoder.wait();raise
-     bridge=threading.Thread(target=bridge534,args=(decoder,proc,Compose534(360,pair,art,end),len(rest),total-done,extra,selected),daemon=True)
+     bridge=threading.Thread(target=bridge534,args=(decoder,proc,Compose534(360,pair,art,end),len(rest),total-done,extra,selected,frames),daemon=True)
      bridge.start()
     else:proc=launch(args,stdout=sp.PIPE,stderr=sp.DEVNULL)
     events=queue.Queue()
@@ -743,7 +948,7 @@ def preview526(files,seq,folder,fit,cuts,audio,stats,resolve,identities,render_g
      if rc or not count:raise ValueError('Falha na prévia de '+original.name)
      if extra is not None:
       stats['ids'][j][first*120:]=selected
-      for k in range(first,len(blocks)):keys[k]=cachekey(np.asarray(selected[(k-first)*120:(k-first+1)*120]))
+      for k in range(first,len(blocks)):keys[k]=cachekey(np.asarray(selected[(k-first)*120:(k-first+1)*120]),total-sum(stats["segments"])-120*k)
      for k,(path,n) in enumerate(new,first):
       store(keys[k],[(path,n)],len(blocks[k]))
       if n!=len(blocks[k]):break
@@ -774,10 +979,13 @@ def export(files,folder,*args,render_gpu=False,**kw):
    kw['frame_plan']=exc.args[0]
  return _export(files,folder,*args,**kw)
 
-def _export(files,folder,seconds=59,ending=4,mode='motion',fit='center',audio=None,quality='full',notify=lambda a,b:None,stats=None,cuts=None,durations=None,strength="off",frame_plan=None,identities=None,resolve=None,gpu=False,captions=None,render_gpu=False):
+def _export(files,folder,seconds=59,ending=4,mode='motion',fit='center',audio=None,quality='full',notify=lambda a,b:None,stats=None,cuts=None,durations=None,strength="off",frame_plan=None,identities=None,resolve=None,gpu=False,captions=None,render_gpu=False,opening545="off"):
  if not files:raise ValueError('Adicione pelo menos um vídeo.')
  if not folder.is_dir():raise ValueError('Escolha uma pasta para o resultado.')
  cuts=cuts or {};durations=durations or [0]*len(files)
+ if stats is None:stats={}
+ stats.pop('frames545',None)
+ smart=opening545 in ('auto','alt','third')
  pairs=(stats or {}).get('pairs531',{})
  for name,pair in list(pairs.items()):pairs[name]=dict(pair,phoneCrop=cuts.get(Path(pair['path'])),version538=1)
  origins=[0]*len(files)
@@ -808,7 +1016,24 @@ def _export(files,folder,seconds=59,ending=4,mode='motion',fit='center',audio=No
    scores[j]=scores[j][lo:hi]
    if len(scores[j])<2:raise ValueError('Gravação muito curta entre os sinais.')
    origins[j]=lo*stride
+  native=stats.get('native545')
+  if (smart and native and not native.exists() and not stats.get('art534') and j==len(files)-1
+      and f in getattr(resolve,'paths',{}) and f!=files[0] and tail is None):
+   # Use the temporary download before the resolver releases it.
+   crop=framing(cuts.get(f,'whole' if pair else fit))
+   last=origins[j]+((len(scores[j])+1)*5 if mode=='pauses' else len(scores[j])*15)-1
+   best=None
+   for at in (last-3,last-24,last-58,last-98):
+    if at<origins[j]:continue
+    try:
+     rgb=source545(resolve.paths[f],at,crop)
+     rank=assess545(rgb,bool(pair))
+     if rank and (not best or rank[0]>best[0]):best=(rank[0],at,rgb)
+    except (OSError,sp.SubprocessError,ValueError):continue
+   if best:cache545(native,best[1],best[2])
+   best=rgb=None
   elapsed+=durations[j]
+ if smart and order:origins[0]+=rhythm545(scores,mode) or 0
  if order:record(stats,f'Análise com acesso aos arquivos {time.monotonic()-started:.1f} s')
  started=time.monotonic()
  if frame_plan is not None:
@@ -820,6 +1045,9 @@ def _export(files,folder,seconds=59,ending=4,mode='motion',fit='center',audio=No
  else:seq=plan(scores,seconds,ending,mode)
  if any(origins):seq=[a+start for a,start in zip(seq,origins)]
  if stats is not None:stats.update(fresh537=frame_plan is None,segments=[],ids=[a.tolist() for a in seq])
+ if smart and order:
+  capacity=(len(scores[-1])+1)*5 if mode=='pauses' else len(scores[-1])*15
+  stats['tail545']=min(ending*30,capacity//2,(seconds*10 if mode=='pauses' else sum(map(len,seq))//3))
  del scores
  total=sum(map(len,seq));done=0
  art=(stats or {}).get('art534')
@@ -828,6 +1056,10 @@ def _export(files,folder,seconds=59,ending=4,mode='motion',fit='center',audio=No
   if 'clock534' in stats and len(stats['clock534']['left'])==total:end=stats['clock534']['end']
   elif end:stats['clock534']=dict(end=end,left=list(range(total,0,-1)))
   stats['end534']=end
+ if smart:
+  moments545(files,seq,cuts,fit,stats,resolve,360 if quality=='preview' else 1080,ending,('auto','alt','third').index(opening545))
+ frames=stats.get('frames545',{})
+ if frames and frame_plan is None:retain545(seq,stats)
  clock=(stats or {}).get('clock534',{}).get('left')
  # Decode time depends on the distance to the last selected source frame.
  spans=[int(row[-1])+1 if len(row) else 0 for row in seq]
@@ -889,7 +1121,9 @@ def _export(files,folder,seconds=59,ending=4,mode='motion',fit='center',audio=No
         if chosen is None:break
        elif dec.stdout.readinto(data)!=size:break
        else:chosen=data
-       enc.stdin.write(compose(chosen,clock[done] if clock else total-done) if pair or still else data);count+=1;done+=1
+       left=clock[done] if clock else total-done
+       buf=compose(chosen,left) if pair or still else data
+       enc.stdin.write(frames.get(left,buf));count+=1;done+=1
        if count%6==1:report(offset+int(ids[count-1])+1)
       if stats is not None:stats["segments"].append(count)
       rc=dec.wait()
