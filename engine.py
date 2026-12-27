@@ -392,12 +392,73 @@ def covered534(y,u,v):
  grain=np.abs(np.diff(y.astype('int16'),axis=1))>9
  return brown.mean()>.24 and (brown[:,:-1]&grain).mean()>.048 and max(brown[-4:].mean(),brown[:4].mean(),brown[:,-4:].mean(),brown[:,:4].mean())>.35
 
+def hair537(y,u,v,prior=None):
+ # Sample at a common resolution. Require both an edge incursion and texture.
+ warm=(u<125)&(v>130)&(y>28)&(y<210)
+ area=warm.mean()
+ if area<.20:return 0.
+ rim=max(warm[-8:].mean(),warm[:8].mean(),warm[:,:8].mean(),warm[:,-8:].mean())
+ if rim<.48:return 0.
+ grain=((np.abs(np.diff(y.astype('i2'),axis=1))>10)&warm[:,1:]).mean()
+ if grain<.055:return 0.
+ motion=0 if prior is None else np.mean(warm&(np.abs(y.astype('i2')-prior)>14))
+ return float(area+grain+motion*.18) if area>.32 or (rim>.60 and grain>.075) else 0.
+
+def workspace537(a):
+ # Uniform gray bands adjacent to a bright canvas, excluding white padding.
+ for b in (a,a.T):
+  rows=((b>72)&(b<176)).mean(1)>.65
+  if rows.any() and (b[rows].std(1)<9).any() and (b>200).mean()>.12:return True
+ return False
+
+def candidates537(ids,enabled):
+ # One alternative within the same time bin. Leave continuous footage untouched.
+ if not enabled:return ids,None
+ delta=np.diff(ids,append=ids[-1])
+ extra=np.where(delta>=15,np.minimum(45,delta//2),0)
+ if not extra.any():return ids,None
+ return np.sort(np.r_[ids,(ids+extra)[extra>0]]),extra
+
+def evaluate537(data,c):
+ w,h,t=c.w,c.h,c.top
+ raw=np.frombuffer(data,'u1');n=w*(h+t);k=w//180
+ y=raw[:n].reshape(h+t,w)
+ u,v=raw[n:].reshape(2,(h+t)//2,w//2)
+ a=y[:t:2*k,::2*k].astype('i2')
+ cam=y[t:h:2*k,::2*k]
+ hair=hair537(cam,u[t//2:h//2:k,::k],v[t//2:h//2:k,::k],c.camera)
+ return a,cam,hair,workspace537(a) or interface534(a)
+
+def choose537(data,other,c):
+ a,y,risk,panel=evaluate537(data,c)
+ keep=True
+ if panel or risk or c.screen is not None and (abs(a-c.screen)>36).mean()>.12:
+  b,z,otherRisk,otherPanel=evaluate537(other,c)
+  def jump(x):return 0 if c.screen is None else (abs(x-c.screen)>36).mean()
+  # Protect isolated marks and new lines even in a badly obscured camera view.
+  ink=(a<175)&(b-a>30)
+  if c.screen is not None:ink&=(c.screen-a>20)
+  if not otherPanel and not (ink & (a<70)).any() and (panel or (not ink.any() and (abs(a-b)>32).mean()<.08 and otherRisk+jump(b)+.055<risk+jump(a))):
+   a,y,keep=b,z,False
+ c.screen=a;c.camera=y.astype('i2')
+ return keep
+
+def read537(stream,c,extra,i,selected):
+ data=stream.read(c.inputSize)
+ if len(data)!=c.inputSize:return None
+ if extra is not None and extra[i]:
+  other=stream.read(c.inputSize)
+  if len(other)!=c.inputSize:return None
+  if not choose537(data,other,c):
+   selected[i]+=int(extra[i]);return other
+ return data
+
 class Compose534:
  def __init__(self,w,pair,art,end):
   self.w=w;self.h=w*16//9;self.top=self.h*13//20
   self.pair=pair;self.art=art;self.end=end
   self.inputSize=w*(self.h+(self.top if pair else 0))*3//2
-  self.cooldown=0
+  self.cooldown=0;self.camera=None;self.screen=None
   self.last=None;self.bad=0;self.offset=None;self.prior=None
  def layout535(self,buf):
   w,h,t=self.w,self.h,self.top
@@ -423,8 +484,8 @@ class Compose534:
    l=int(indices[0]);r=int(indices[-1])
    target=(n-1-l-r)/2
    if prev is not None:
-    step=max(2,w//120)
-    target=prev+np.clip(target-prev,-step,step) if abs(target-prev)>w*.025 else prev
+    step=max(2,w//180)
+    target=prev+np.clip(target-prev,-step,step) if abs(target-prev)>w*.04 else prev
    return 2*round(np.clip(target,-max(0,l-4),max(0,n-5-r))/2)
   prev=self.offset if self.offset and self.offset[2]==start else (None,None)
   dx,dy=shift(0,w,prev[0]),shift(1,t,prev[1])
@@ -446,11 +507,11 @@ class Compose534:
    k=w//180
    a=y[:t:k*2,::k*2].astype('int16')
    active=a[(a>30).mean(axis=1)>.15]
-   panel=len(active)>4 and interface534(active)
+   panel=workspace537(a) or (len(active)>4 and interface534(active))
    # Suppress at most two redundant pairs. Never hide one track or shift its clock.
    redundant=self.prior is not None and np.max(np.abs(a-self.prior))<10
-   covered=redundant and covered534(y[t::2*k,::2*k],u[t//2::k,::k],v[t//2::k,::k])
-   if self.last is not None and ((panel and self.bad<5) or (covered and self.bad<2)):
+   covered=redundant and hair537(y[t::2*k,::2*k],u[t//2::k,::k],v[t//2::k,::k])
+   if self.last is not None and ((panel and self.bad<5 and not ((a<70)&(self.prior-a>30)).any()) or (covered and self.bad<2)):
     self.bad+=1;buf=self.last
    else:
     self.bad=0;self.last=buf;self.prior=a
@@ -460,12 +521,12 @@ class Compose534:
    return ((buf.astype('uint16')*(8-step)+np.frombuffer(self.art,'u1').astype('uint16')*step)//8).astype('uint8')
   return buf
 
-def bridge534(dec,enc,compose,count,left):
+def bridge534(dec,enc,compose,count,left,extra,selected):
  try:
   for i in range(count):
    check()
-   data=dec.stdout.read(compose.inputSize)
-   if len(data)!=compose.inputSize:break
+   data=read537(dec.stdout,compose,extra,i,selected)
+   if data is None:break
    enc.stdin.write(compose(data,left-i))
  except (OSError,Cancelled):pass
  finally:
@@ -576,10 +637,11 @@ def preview526(files,seq,folder,fit,cuts,audio,stats,resolve,identities,render_g
    # Reuse the matching prefix only. The remainder still uses source frame IDs.
    blocks=[ids[i:i+120] for i in range(0,len(ids),120)]
    keys=[]
-   for block in blocks:
+   def cachekey(block,remaining=total-done):
     identity=identities[j] if identities else None
-    key=hashlib.sha256(repr((identity,crop,block.tolist(),pair,536,stats.get("artKey534"),end,total-done if end else 0)).encode()).hexdigest() if cache and identity else None
-    keys.append(key)
+    key=hashlib.sha256(repr((identity,crop,block.tolist(),pair,537,stats.get("artKey534"),end,remaining if end else 0)).encode()).hexdigest() if cache and identity else None
+    return key
+   for block in blocks:keys.append(cachekey(block))
    def report(label,pending=0):
     cursor=min(len(ids),count+pending)
     pos=offset+(int(ids[cursor-1])+1 if cursor else 0)
@@ -607,17 +669,20 @@ def preview526(files,seq,folder,fit,cuts,audio,stats,resolve,identities,render_g
     script.write_text(vf,encoding='ascii')
     progress=root/(prefix+'progress.txt')
     args=['-v','error','-nostats','-stats_period',1,'-progress',progress,*(hardware(hw) if hw else []),'-threads',threads,'-filter_threads',1,'-i',f,'-map','0:v:0','-an','-filter_script:v',script,'-frames:v',len(rest),'-fps_mode','passthrough','-c:v','libx264','-preset','ultrafast','-crf',22,'-threads:v',2,'-g',120,'-bf',0,'-f','segment','-segment_time',4,'-reset_timestamps',1,'-segment_list_type','csv','-segment_list','pipe:1',root/(prefix+'%04d.mp4')]
+    selected=stats["ids"][j][count:] if pair else None
+    expanded,extra=candidates537(rest,pair and stats['fresh537'])
     if pair:
-     args=args[:args.index('-threads')]+paired531(pair,f,script,rest,crop,360,threads)+args[args.index('-frames:v'):]
+     args=args[:args.index('-threads')]+paired531(pair,f,script,expanded,crop,360,threads)+args[args.index('-frames:v'):]
     decoder=None
     if pair or (art and total-done-len(rest)<end):
      cut=args.index('-c:v')
-     decoder=launch(args[:cut]+['-threads:v',1,'-f','rawvideo','-'],stdout=sp.PIPE,stderr=sp.DEVNULL)
+     decode=args[:cut];decode[decode.index('-frames:v')+1]=len(expanded)
+     decoder=launch(decode+['-threads:v',1,'-f','rawvideo','-'],stdout=sp.PIPE,stderr=sp.DEVNULL)
      try:
       proc=launch(['-v','error','-f','rawvideo','-pix_fmt','yuv420p','-s','360x640','-r',30,'-i','pipe:0',*args[cut:]],stdin=sp.PIPE,stdout=sp.PIPE,stderr=sp.DEVNULL)
      except Exception:
       decoder.kill();decoder.wait();raise
-     bridge=threading.Thread(target=bridge534,args=(decoder,proc,Compose534(360,pair,art,end),len(rest),total-done),daemon=True)
+     bridge=threading.Thread(target=bridge534,args=(decoder,proc,Compose534(360,pair,art,end),len(rest),total-done,extra,selected),daemon=True)
      bridge.start()
     else:proc=launch(args,stdout=sp.PIPE,stderr=sp.DEVNULL)
     events=queue.Queue()
@@ -656,6 +721,9 @@ def preview526(files,seq,folder,fit,cuts,audio,stats,resolve,identities,render_g
      if hw and (rc or count!=len(ids)):raise RetryCPU([row.tolist() for row in seq])
      if pair and count!=len(ids):raise ValueError('Confira a duração do vídeo do celular e a sincronia.')
      if rc or not count:raise ValueError('Falha na prévia de '+original.name)
+     if extra is not None:
+      stats['ids'][j][first*120:]=selected
+      for k in range(first,len(blocks)):keys[k]=cachekey(np.asarray(selected[(k-first)*120:(k-first+1)*120]))
      for k,(path,n) in enumerate(new,first):
       store(keys[k],[(path,n)],len(blocks[k]))
       if n!=len(blocks[k]):break
@@ -691,7 +759,7 @@ def _export(files,folder,seconds=59,ending=4,mode='motion',fit='center',audio=No
  if not folder.is_dir():raise ValueError('Escolha uma pasta para o resultado.')
  cuts=cuts or {};durations=durations or [0]*len(files)
  pairs=(stats or {}).get('pairs531',{})
- for name,pair in list(pairs.items()):pairs[name]=dict(pair,phoneCrop=cuts.get(Path(pair['path'])),version536=1)
+ for name,pair in list(pairs.items()):pairs[name]=dict(pair,phoneCrop=cuts.get(Path(pair['path'])),version537=1)
  origins=[0]*len(files)
  scores=[None]*len(files)
  # Work backwards in cloud mode so the first clip is still available for rendering.
@@ -731,7 +799,7 @@ def _export(files,folder,seconds=59,ending=4,mode='motion',fit='center',audio=No
   if stats is not None:stats.update(cuts=ncuts,removed=removed/30)
  else:seq=plan(scores,seconds,ending,mode)
  if any(origins):seq=[a+start for a,start in zip(seq,origins)]
- if stats is not None:stats.update(segments=[],ids=[a.tolist() for a in seq])
+ if stats is not None:stats.update(fresh537=frame_plan is None,segments=[],ids=[a.tolist() for a in seq])
  del scores
  total=sum(map(len,seq));done=0
  art=(stats or {}).get('art534')
@@ -787,16 +855,21 @@ def _export(files,folder,seconds=59,ending=4,mode='motion',fit='center',audio=No
      def report(pos):
       timed(base+int((98-base)*pos/span),f'Montando vídeo {j+1}/{len(files)} · {done/30:.1f}s prontos · '+label,'montagem',pos,span)
      report(offset)
-     inputs=paired531(pair,f,script,ids,crop,W,threads) if pair else [*(hardware(hw) if hw else []),'-threads',threads,'-filter_threads',2,'-i',f,'-map','0:v:0','-an','-filter_script:v',script]
-     dec=launch(['-v','error',*inputs,'-frames:v',len(ids),'-fps_mode','passthrough','-threads:v',1,'-f','rawvideo','-'],stdout=sp.PIPE,stderr=err)
+     expanded,extra=candidates537(ids,pair and frame_plan is None)
+     inputs=paired531(pair,f,script,expanded,crop,W,threads) if pair else [*(hardware(hw) if hw else []),'-threads',threads,'-filter_threads',2,'-i',f,'-map','0:v:0','-an','-filter_script:v',script]
+     dec=launch(['-v','error',*inputs,'-frames:v',len(expanded),'-fps_mode','passthrough','-threads:v',1,'-f','rawvideo','-'],stdout=sp.PIPE,stderr=err)
      try:
       compose=Compose534(W,pair,still,end)
       size=compose.inputSize;count=0
       if len(data)!=size:data=bytearray(size)
-      while True:
+      while count<len(ids):
        check()
-       if dec.stdout.readinto(data)!=size:break
-       enc.stdin.write(compose(data,clock[done] if clock else total-done) if pair or still else data);count+=1;done+=1
+       if extra is not None:
+        chosen=read537(dec.stdout,compose,extra,count,stats['ids'][j])
+        if chosen is None:break
+       elif dec.stdout.readinto(data)!=size:break
+       else:chosen=data
+       enc.stdin.write(compose(chosen,clock[done] if clock else total-done) if pair or still else data);count+=1;done+=1
        if count%6==1:report(offset+int(ids[count-1])+1)
       if stats is not None:stats["segments"].append(count)
       rc=dec.wait()
