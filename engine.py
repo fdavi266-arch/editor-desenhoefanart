@@ -373,13 +373,42 @@ def covered534(y,u,v):
 
 class Compose534:
  def __init__(self,w,pair,art,end):
-  self.w=w;self.h=w*16//9;self.top=self.h*7//10
+  self.w=w;self.h=w*16//9;self.top=self.h*13//20
   self.pair=pair;self.art=art;self.end=end
+  self.inputSize=w*(self.h+(self.top if pair else 0))*3//2
+  self.cooldown=0
   self.hide=0;self.last=None;self.bad=0;self.best=None;self.score=-1
+ def layout535(self,buf):
+  # Two proportional candidates from one decode. Never enlarge the preview for export.
+  w,h,t=self.w,self.h,self.top
+  height=h+t
+  y=buf[:w*height].reshape(height,w)
+  uv=buf[w*height:].reshape(2,height//2,w//2)
+  # The 1.6x candidate can trim at most 18.75% per side. Check a wider
+  # safety area on both sides, including faint ink and saturated colours.
+  margin=w*22//100
+  safe=True
+  for side in (slice(0,margin),slice(-margin,None)):
+   a=y[:t,side]
+   if a.min()<198 or (a<218).sum()>a.size*.001:
+    safe=False;break
+  if safe:
+   for side in (slice(0,margin//2),slice(-margin//2,None)):
+    c=uv[:,:t//2,side]
+    if c.min()<117 or c.max()>139:safe=False;break
+  if not safe:self.cooldown=24
+  elif self.cooldown:self.cooldown-=1
+  start=0 if self.cooldown else h
+  out=np.empty(w*h*3//2,'u1')
+  luma=out[:w*h].reshape(h,w);chroma=out[w*h:].reshape(2,h//2,w//2)
+  luma[:t]=y[start:start+t];luma[t:]=y[t:h]
+  chroma[:,:t//2]=uv[:,start//2:(start+t)//2];chroma[:,t//2:]=uv[:,t//2:h//2]
+  return out
  def __call__(self,data,left):
   w,h,t=self.w,self.h,self.top
   buf=np.frombuffer(data,'u1')
   if self.pair:
+   buf=self.layout535(buf)
    n=w*h
    y=buf[:n].reshape(h,w)
    u,v=buf[n:].reshape(2,h//2,w//2)
@@ -393,7 +422,7 @@ class Compose534:
     if covered534(y[t::2*k,::2*k],u[t//2::k,::k],v[t//2::k,::k]):self.hide=9
     if self.hide or (left<=self.end and self.art is None):
      # Center the screen alone, preserving original pixels and aspect ratio.
-     solo=np.empty_like(buf);solo[:n]=20;solo[n:]=128
+     solo=np.empty_like(buf);solo[:n]=235;solo[n:]=128
      dy=(h-t)//2
      solo[:n].reshape(h,w)[dy:dy+t]=y[:t]
      solo[n:].reshape(2,h//2,w//2)[:,dy//2:(dy+t)//2]=buf[n:].reshape(2,h//2,w//2)[:,:t//2]
@@ -405,7 +434,7 @@ class Compose534:
        score=len(rows)+60*(rows[[0,-1]]>190).mean()+30*(rows[:,[0,-1]]>190).mean()
        if score>self.score and (rows<110).mean()>.003:self.best=solo;self.score=score
       if self.best is not None:buf=self.best
-    self.last=buf.copy() if isinstance(data,bytearray) and buf.base is not None else buf
+    self.last=buf
   if self.art is not None and left<=self.end:
    step=self.end-left+1
    if step>=8:return self.art
@@ -416,8 +445,8 @@ def bridge534(dec,enc,compose,count,left):
  try:
   for i in range(count):
    check()
-   data=dec.stdout.read(360*640*3//2)
-   if len(data)!=360*640*3//2:break
+   data=dec.stdout.read(compose.inputSize)
+   if len(data)!=compose.inputSize:break
    enc.stdin.write(compose(data,left-i))
  except (OSError,Cancelled):pass
  finally:
@@ -428,16 +457,20 @@ def bridge534(dec,enc,compose,count,left):
 def paired531(pair,path,script,ids,crop,width,threads):
  # Normalize both inputs to the same screen clock BEFORE applying the cut list.
  height=width*16//9
- top=height*7//10;bottom=height-top
+ top=height*13//20;bottom=height-top
  speed=float(pair['speed']);shift=float(pair['shift'])-int(pair.get('delay',0))/1000
  if not .95<=speed<=1.05 or not -10<shift<200:raise ValueError('Confira a sincronia do celular.')
  sel="select='"+expr(ids)+"',settb=1/30,setpts=N,"
- # Always use the original screen area, optionally cropped by the user.
- graph=("[0:v:0]setpts=PTS-STARTPTS,fps=30,"+sel+crop+
-  f"scale={width}:{top}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={width}:{top}:(ow-iw)/2:(oh-ih)/2:color=0x141414,setsar=1,format=yuv420p[s];"+
+ # Only selected frames enter these filters. Scale from original pixels.
+ flags='lanczos' if width==1080 else 'bilinear'
+ def screen(bound):
+  return (f"scale={bound}:{top}:flags={flags}:force_original_aspect_ratio=decrease:force_divisible_by=2,"
+          f"pad={bound}:{top}:(ow-iw)/2:(oh-ih)/2:white,crop={width}:{top},setsar=1,format=yuv420p")
+ graph=("[0:v:0]setpts=PTS-STARTPTS,fps=30,"+sel+crop+"split=2[wide][detail];"+
+  "[wide]"+screen(width)+"[s];[detail]"+screen(width*8//5)+"[z];"+
   f"[1:v:0]settb=AVTB,setpts=(PTS-STARTPTS-({shift:.8f})/TB)/{speed:.10f},fps=fps=30:start_time=0,"+sel+framing(pair.get('phoneCrop'))+
-  (f"scale={width}:{bottom}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={width}:{bottom}:(ow-iw)/2:(oh-ih)/2:color=0x141414" if pair.get('phoneCrop') else f"scale={width}:{bottom}:force_original_aspect_ratio=increase:force_divisible_by=2,crop={width}:{bottom}")+",setsar=1,format=yuv420p[c];"+
-  "[s][c]vstack=inputs=2:shortest=1[split531]")
+  f"scale={width}:{bottom}:flags={flags}:force_original_aspect_ratio=increase:force_divisible_by=2,crop={width}:{bottom},setsar=1,format=yuv420p[c];"+
+  "[s][c][z]vstack=inputs=3:shortest=1[split531]")
  script.write_text(graph,encoding='ascii')
  return ['-threads',min(threads,2),'-i',path,'-threads',2,'-i',pair['path'],'-filter_complex_threads',2,'-filter_complex_script',script,'-map','[split531]','-an']
 
@@ -639,7 +672,7 @@ def _export(files,folder,seconds=59,ending=4,mode='motion',fit='center',audio=No
  if not folder.is_dir():raise ValueError('Escolha uma pasta para o resultado.')
  cuts=cuts or {};durations=durations or [0]*len(files)
  pairs=(stats or {}).get('pairs531',{})
- for name,pair in list(pairs.items()):pairs[name]=dict(pair,phoneCrop=cuts.get(Path(pair['path'])),version534=1)
+ for name,pair in list(pairs.items()):pairs[name]=dict(pair,phoneCrop=cuts.get(Path(pair['path'])),version535=1)
  origins=[0]*len(files)
  scores=[None]*len(files)
  # Work backwards in cloud mode so the first clip is still available for rendering.
@@ -739,7 +772,8 @@ def _export(files,folder,seconds=59,ending=4,mode='motion',fit='center',audio=No
      dec=launch(['-v','error',*inputs,'-frames:v',len(ids),'-fps_mode','passthrough','-threads:v',1,'-f','rawvideo','-'],stdout=sp.PIPE,stderr=err)
      try:
       compose=Compose534(W,pair,still,end)
-      size=W*H*3//2;count=0
+      size=compose.inputSize;count=0
+      if len(data)!=size:data=bytearray(size)
       while True:
        check()
        if dec.stdout.readinto(data)!=size:break
