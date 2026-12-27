@@ -448,6 +448,16 @@ video::cue(.h89){font-size:var(--hook89)}
 video::cue(.h90){font-size:var(--hook90)}
 video::cue(.h91){font-size:var(--hook91)}
 video::cue(.h92){font-size:var(--hook92)}
+
+.intro546{margin:14px 0;gap:8px;flex-wrap:wrap;font-size:14px}
+#selected546{display:block;color:var(--soft)}
+#compareDialog546{width:min(880px,94vw);max-height:90vh;overflow:auto;padding:20px}
+#compareDialog546 .row{gap:8px;flex-wrap:wrap;margin-top:16px}
+#options546{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+#options546 article{display:grid;gap:9px;text-align:center;min-width:0}
+#options546 video{display:block;width:100%;height:min(50vh,45vw);background:#000;object-fit:contain;border-radius:10px;margin:0}
+#options546 button{white-space:normal}
+@media(max-width:620px){#options546{grid-template-columns:1fr}#options546 video{height:48vh}}
 </style>
 <div id="hint544" hidden aria-hidden="true"></div><main id="home"><header><div id="brand">@desenhoefanart</div><nav id="rail"><button id="collapse" aria-expanded="true" title="Menu" aria-label="Menu" onclick="toggleRail()"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H21M3 12H17M3 18H21"/></svg><span>Menu</span></button><button  title="Projetos" aria-label="Projetos" onclick="el('library').showModal()"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M2 6Q2 4 4 4H9L12 7H20Q22 7 22 9V18Q22 20 20 20H4Q2 20 2 18Z M2 10H22"/></svg><span>Projetos</span></button><button class="selected" aria-current="location" aria-controls="home" title="Edição" aria-label="Edição" onclick="jump('home')"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M3 4H21V20H3ZM7 4V20M17 4V20M3 9H7M17 9H21M3 15H7M17 15H21M7 12H17"/></svg><span>Edição</span></button><button  title="Narração" aria-controls="studio" aria-label="Narração" onclick="jump('studio')"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M9 5A3 3 0 0 1 15 5V12A3 3 0 0 1 9 12ZM5 11V12A7 7 0 0 0 19 12V11M12 19V22M9 22H15"/></svg><span>Narração</span></button><button title="Legendas da narração" aria-label="Legendas da narração" aria-controls="subPanel" onclick="jump('subPanel')"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M5 4H19Q22 4 22 7V17Q22 20 19 20H5Q2 20 2 17V7Q2 4 5 4ZM5.5 12H10M13 12H18.5M5.5 16H7.5M10.5 16H18.5"/></svg><span>Legendas</span></button><button title="Preparar para o TikTok" aria-label="Preparar para o TikTok" aria-controls="posts" onclick="jump('posts')"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M14 3H17Q17.5 7 22 7.5V11Q19 11 17 9.5V16A6 6 0 1 1 10 10V13.5A2.65 2.65 0 1 0 14 16Z"/></svg><span>TikTok</span></button><button  title="Armazenamento" aria-label="Armazenamento" onclick="el('archiveDialog').showModal()"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M6 19A5 5 0 0 1 5 9A7 7 0 0 1 18.5 10A4.5 4.5 0 0 1 18 19Z"/></svg><span>Arquivos</span></button><div id="tasks" hidden aria-label="Processos em andamento"></div><button id="gear" title="Ajustes" aria-label="Ajustes" onclick="el('settings').showModal()"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M9.7 2H14.3L15 5L17 6L20 5.5L22 9L20 11V13L22 15L20 18.5L17 18L15 19L14.3 22H9.7L9 19L7 18L4 18.5L2 15L4 13V11L2 9L4 5.5L7 6L9 5Z M15.5 12A3.5 3.5 0 1 1 8.5 12A3.5 3.5 0 1 1 15.5 12"/></svg><span>Ajustes</span></button></nav><div class="actions542"><button onclick="el('archiveDialog').showModal()"><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M6 19a5 5 0 0 1-1-10 7 7 0 0 1 13-1 5.5 5.5 0 0 1 0 11Z"/></svg><span id="drive542">Drive</span></button><button aria-label="Alternar tema" title="Alternar tema" onclick="el('dark').checked=!el('dark').checked;stylePrefs()"><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9 9 9 0 0 1 9 9M12 3v18M15 4v16M18 6v12"/></svg></button></div></header>
 <dialog id="settings" aria-label="Configurações"><div class="top"><h2><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M9.7 2H14.3L15 5L17 6L20 5.5L22 9L20 11V13L22 15L20 18.5L17 18L15 19L14.3 22H9.7L9 19L7 18L4 18.5L2 15L4 13V11L2 9L4 5.5L7 6L9 5Z M15.5 12A3.5 3.5 0 1 1 8.5 12A3.5 3.5 0 1 1 15.5 12"/></svg>Configurações</h2><button onclick="el('settings').close()">Fechar</button></div>
@@ -470,7 +480,7 @@ video::cue(.h92){font-size:var(--hook92)}
 <p>Suas preferências ficam neste computador. Apenas o editor é atualizado.</p>
 <div class="row"><button class="primary" id="check" onclick="send('check')">Verificar agora</button>
 <button id="undo" onclick="if(confirm('Restaurar a versão anterior e pausar a busca automática?'))send('undo')">Voltar à versão anterior</button></div>
-<details><summary>Histórico de versões</summary><p>0.5.45 · Abertura inteligente, destaque da primeira frase e comparação do esboço com o final. Dicas apenas na barra recolhida.</p><p>0.5.44 · Avisos breves, editor mais compacto, ilustração no monitor vazio e dicas nos atalhos laterais.</p><p>0.5.43 · Janela em A3 horizontal, monitor sem sobreposição no modo digital e novos ícones da Hornet. A imagem personalizada anterior continua disponível em Usar imagem salva.</p><p>0.5.42 · Hornet, janela maximizada e limpeza opcional de capturas e prévias do PC junto com o Drive.</p><p>0.5.41 · Editor padrão ao abrir projetos. Use Modo digital ao lado de Novo projeto para mostrar ou recolher as ferramentas da mesa.</p><p>0.5.40 · Projetos tradicionais e digitais, sincronização por sinal, nova barra lateral e campos ampliados para o TikTok.</p><p>0.5.39 · Legendas na faixa preta entre o desenho e a mesa, com reposicionamento na arte final.</p><p>0.5.38 · Bordas pretas e enquadramento proporcional com ampliação limitada pela resolução da captura.</p><p>0.5.37 · Seleção de pares próximos para reduzir obstruções e ajustes de tela, com proteção de traços.</p><p>0.5.36 · Mesa sempre visível nos pares, centralização dos traços e ajuste das margens do PNG final.</p><p>0.5.35 · Desenho em fundo branco com ampliação proporcional e mesa de ponta a ponta.</p><p>0.5.34 · Enquadramento da mesa, limpeza digital, conferência por trechos e imagem final.</p><p>0.5.33 · Recuperar pares interrompidos, sinal inicial salvo e captura independente da interface.</p><p>0.5.32 · Calibração visual da latência da mesa e compensação salva por saída de som reconhecida.</p><p>0.5.31 · Tela dividida 70/30 e sincronização por sinais sonoros nas novas capturas digitais.</p><p>0.5.30 · Medição após iniciar a captura, diagnóstico por teste e escolha antes de gravar sem áudio ou abaixo de 24 FPS.</p><p>0.5.29 · Teste de FPS na área selecionada, captura DXGI quando disponível e aviso de lentidão.</p><p>0.5.28 · Modo digital com captura de área no Windows, microfone opcional e gravação no projeto.</p><p>0.5.27 · Atalhos para Legendas da narração e Preparar para o TikTok na barra lateral.</p><p>0.5.26 · Amostras do início, meio e fim e prévia rápida progressiva em 360p. A exportação Full HD usa os originais.</p><p>0.5.25 · Finalização com revisão das cópias locais e do Drive.</p><p>0.5.24 · Alinhamento acústico local e legendas dentro do vídeo vertical.</p><p>0.5.23 · Legendas por frases e visualização em tela cheia.</p><p>0.5.22 · Diagnóstico de desempenho, ajuste pela memória livre e teste de Quick Sync e D3D11VA.</p><p>0.5.21 · Cortes automáticos de gestos passageiros.</p><p>0.5.20 · Narração simplificada com estimativa de duração, reprodução de voz e ajustes na engrenagem.</p><p>0.5.15 · Central com Drive e PC e narração clássica simplificada.</p><p>0.5.14 · Temporários e desempenho.</p><p>0.5.13 · Várias contas do Google Drive.</p><p>0.5.3 · Mais tempo para a voz, indicação da etapa e retomada da sincronização.</p><p>0.5.2 · Nova área de edição e reprodução independente de cada amostra de voz.</p><p>0.5.1 · Compatibilidade com chaves do Gemini e confirmação de salvamento.</p><p>0.5.0 · Narração opcional com Gemini a partir da prévia editada.</p><p>0.4.8 · Temas em preto, branco e cinza e guia de enquadramento com contorno duplo.</p><p>0.4.7 · Dragão transparente com ícones ajustados ao tamanho e cabeçalho de 48 px.</p><p>0.4.6 · Atalho na Área de Trabalho sem terminal e novo enquadramento do dragão.</p><p>0.4.4 · Dragão transparente como ícone padrão.</p><p>0.4.3 · Projetos locais e ícone personalizado.</p><p><b>0.3.1</b> · Enquadramento manual, miniaturas, informações, estimativas, player, tema escuro, janela e cópias verificadas.</p><p>0.3.0 · Atualizações assinadas e restauração.<br>0.2 · Ritmo uniforme sem pausas.<br>0.1 · Primeira montagem vertical.</p></details><details><summary>Instalar pacote local</summary>
+<details><summary>Histórico de versões</summary><p>0.5.46 · Compare três aberturas de 3 segundos antes de gerar a prévia. Há mais três sugestões na segunda rodada.</p><p>0.5.45 · Abertura inteligente, destaque da primeira frase e comparação do esboço com o final. Dicas apenas na barra recolhida.</p><p>0.5.44 · Avisos breves, editor mais compacto, ilustração no monitor vazio e dicas nos atalhos laterais.</p><p>0.5.43 · Janela em A3 horizontal, monitor sem sobreposição no modo digital e novos ícones da Hornet. A imagem personalizada anterior continua disponível em Usar imagem salva.</p><p>0.5.42 · Hornet, janela maximizada e limpeza opcional de capturas e prévias do PC junto com o Drive.</p><p>0.5.41 · Editor padrão ao abrir projetos. Use Modo digital ao lado de Novo projeto para mostrar ou recolher as ferramentas da mesa.</p><p>0.5.40 · Projetos tradicionais e digitais, sincronização por sinal, nova barra lateral e campos ampliados para o TikTok.</p><p>0.5.39 · Legendas na faixa preta entre o desenho e a mesa, com reposicionamento na arte final.</p><p>0.5.38 · Bordas pretas e enquadramento proporcional com ampliação limitada pela resolução da captura.</p><p>0.5.37 · Seleção de pares próximos para reduzir obstruções e ajustes de tela, com proteção de traços.</p><p>0.5.36 · Mesa sempre visível nos pares, centralização dos traços e ajuste das margens do PNG final.</p><p>0.5.35 · Desenho em fundo branco com ampliação proporcional e mesa de ponta a ponta.</p><p>0.5.34 · Enquadramento da mesa, limpeza digital, conferência por trechos e imagem final.</p><p>0.5.33 · Recuperar pares interrompidos, sinal inicial salvo e captura independente da interface.</p><p>0.5.32 · Calibração visual da latência da mesa e compensação salva por saída de som reconhecida.</p><p>0.5.31 · Tela dividida 70/30 e sincronização por sinais sonoros nas novas capturas digitais.</p><p>0.5.30 · Medição após iniciar a captura, diagnóstico por teste e escolha antes de gravar sem áudio ou abaixo de 24 FPS.</p><p>0.5.29 · Teste de FPS na área selecionada, captura DXGI quando disponível e aviso de lentidão.</p><p>0.5.28 · Modo digital com captura de área no Windows, microfone opcional e gravação no projeto.</p><p>0.5.27 · Atalhos para Legendas da narração e Preparar para o TikTok na barra lateral.</p><p>0.5.26 · Amostras do início, meio e fim e prévia rápida progressiva em 360p. A exportação Full HD usa os originais.</p><p>0.5.25 · Finalização com revisão das cópias locais e do Drive.</p><p>0.5.24 · Alinhamento acústico local e legendas dentro do vídeo vertical.</p><p>0.5.23 · Legendas por frases e visualização em tela cheia.</p><p>0.5.22 · Diagnóstico de desempenho, ajuste pela memória livre e teste de Quick Sync e D3D11VA.</p><p>0.5.21 · Cortes automáticos de gestos passageiros.</p><p>0.5.20 · Narração simplificada com estimativa de duração, reprodução de voz e ajustes na engrenagem.</p><p>0.5.15 · Central com Drive e PC e narração clássica simplificada.</p><p>0.5.14 · Temporários e desempenho.</p><p>0.5.13 · Várias contas do Google Drive.</p><p>0.5.3 · Mais tempo para a voz, indicação da etapa e retomada da sincronização.</p><p>0.5.2 · Nova área de edição e reprodução independente de cada amostra de voz.</p><p>0.5.1 · Compatibilidade com chaves do Gemini e confirmação de salvamento.</p><p>0.5.0 · Narração opcional com Gemini a partir da prévia editada.</p><p>0.4.8 · Temas em preto, branco e cinza e guia de enquadramento com contorno duplo.</p><p>0.4.7 · Dragão transparente com ícones ajustados ao tamanho e cabeçalho de 48 px.</p><p>0.4.6 · Atalho na Área de Trabalho sem terminal e novo enquadramento do dragão.</p><p>0.4.4 · Dragão transparente como ícone padrão.</p><p>0.4.3 · Projetos locais e ícone personalizado.</p><p><b>0.3.1</b> · Enquadramento manual, miniaturas, informações, estimativas, player, tema escuro, janela e cópias verificadas.</p><p>0.3.0 · Atualizações assinadas e restauração.<br>0.2 · Ritmo uniforme sem pausas.<br>0.1 · Primeira montagem vertical.</p></details><details><summary>Instalar pacote local</summary>
 <small>Use apenas atualizações de uma fonte confiável. Cole o código enviado com o pacote e selecione o ZIP pequeno, sem extrair.</small>
 <label>SHA-256 da atualização<input autocomplete="off" id="sha" maxlength="64" placeholder="64 caracteres"></label>
 <button id="zip" onclick="send('zip',{sha:el('sha').value.trim()})">Selecionar ZIP e instalar</button></details>
@@ -597,8 +607,9 @@ video::cue(.h92){font-size:var(--hook92)}
 
 <label>Ritmo<select id="mode"><option value="pauses" selected>Uniforme sem pausas</option><option value="motion">Priorizar movimento</option><option value="uniform">Velocidade uniforme</option></select></label>
 <label id="paperControl" hidden>Priorizar traços que ficam na folha<select id="strength"><option value="off">Desligado · movimento original</option><option value="soft">Leve</option><option value="balanced" selected>Equilibrado</option><option value="strong">Forte · menos movimentos passageiros</option><option value="focus">Foco no desenho · reduzir gestos passageiros</option></select></label>
-<details class="extra542"><summary>Opções avançadas</summary><label>Abertura inteligente<select id="opening545"><option value="auto">Automática</option><option value="alt">Sugestão 2</option><option value="third">Sugestão 3</option><option value="off">Desligada</option><option value="legacy" hidden>Desligada · projeto anterior</option></select></label>
-<small>Detalhes, processo e destaque da primeira frase em até 3 s. Com tempo final, o esboço volta antes do resultado. Escolha outra sugestão e gere a prévia antes de narrar.</small>
+<div class="top intro546"><div><b>Abertura inteligente</b><small id="selected546"></small></div><button onclick="compare546(0)">Comparar aberturas</button></div>
+<select hidden aria-label="Abertura inteligente" id="opening545"><option value="auto">Automática</option><option value="alt">Sugestão 2</option><option value="third">Sugestão 3</option><option value="more1">Sugestão 4</option><option value="more2">Sugestão 5</option><option value="more3">Sugestão 6</option><option value="off">Desligada</option><option value="legacy">Desligada · projeto anterior</option></select>
+<details class="extra542"><summary>Opções avançadas</summary>
 <label>Enquadramento<select id="fit"><option value="center">Centro da folha · recorta as laterais</option><option value="whole">Imagem inteira · sem recorte</option></select></label>
 <label>Salvar em</label><small id="dir"></small><button onclick="send('folder')">Escolher pasta</button></details><div class="exports542"><button onclick="run('preview')"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M6 3L20 12L6 21Z"/></svg>Prévia rápida</button> <button class="primary" onclick="run('full')"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M12 16V3M6 9L12 3L18 9M3 16V21H21V16"/></svg>Exportar 1080p</button></div></section></article><section id="trackBox" hidden><div class="top"><h2>Linha do tempo</h2><small id="trackNote"></small></div><div id="strip"></div>
 <small id="cutHint"></small>
@@ -678,6 +689,13 @@ video::cue(.h92){font-size:var(--hook92)}
 <div><canvas id="portrait" width="270" height="480"></canvas><small id="cropLabel540">Saída vertical</small></div></div>
 <p>O recorte fica fixo neste vídeo e tem prioridade sobre o enquadramento geral. As margens escuras aparecem na exportação.</p>
 <label id="cropGroup540" hidden><input type="checkbox" id="all540"> Aplicar a todas as gravações da mesa deste projeto, inclusive as próximas</label><div class="row"><button onclick="applyFrame(true)">Usar padrão geral</button><button class="primary" onclick="applyFrame(false)">Aplicar ao vídeo</button></div>
+</dialog>
+<dialog id="compareDialog546" aria-label="Comparar aberturas">
+<div class="top"><h2>Comparar aberturas</h2><button onclick="el('compareDialog546').close()">Fechar</button></div>
+<p id="compareNote546" role="status"></p>
+<progress hidden id="progress546" max="100"></progress>
+<div id="options546"></div>
+<div class="row"><button id="stop546" hidden onclick="send('cancel')">Cancelar</button><button id="more546" hidden></button><button id="auto546" onclick="choose546('auto')">Usar automática</button><button id="off546" onclick="choose546('off')">Desligar abertura</button></div>
 </dialog>
 <dialog id="peekDialog" aria-label="Amostras da gravação" style="width:min(470px,94vw)">
 <div class="top"><h2>Amostras da gravação</h2><button onclick="el('peekDialog').close()">Fechar</button></div>
@@ -1476,6 +1494,68 @@ function peekLoad(){
  send('peek526',{index,pid:peekData.current,download:!!m.temporary})
 }
 peekSelect.onchange=peekLoad
+const names546=['auto','alt','third','more1','more2','more3']
+let batch546=0,waiting546=false
+const dialog546=el('compareDialog546')
+function clear546(){
+ for(const v of el('options546').querySelectorAll('video')){v.pause();v.removeAttribute('src');v.load()}
+ el('options546').replaceChildren()
+}
+dialog546.onclose=()=>{clear546();waiting546=false}
+function label546(){
+ el('selected546').textContent=el('opening545').selectedOptions[0]?.textContent||'Automática'
+}
+function choose546(value){
+ if(waiting546||pending)return
+ if(el('opening545').value!==value){
+  if((aiState.manual||capValid||peekData?.audio)&&!confirm('Trocar a abertura exige uma nova prévia e pode exigir refazer cortes, voz e legendas. Continuar?'))return
+  el('opening545').value=value;label546();dirty=false;send('save')
+ }
+ dialog546.close()
+}
+function compare546(batch){
+ if(pending||waiting546)return
+ if(!dialog546.open)dialog546.showModal()
+ const setNote=msg=>el('compareNote546').textContent=msg
+ if(!peekData?.files.length){setNote('Adicione os vídeos para comparar. Você também pode escolher o modo automático ou desligar a abertura.');return}
+ for(const k of ['seconds','ending']){
+  if(!el(k).checkValidity()||!el(k).value){dialog546.close();el(k).reportValidity();return}
+ }
+ const download=peekData.meta.some(m=>m.temporary||m.missing)
+ if(download&&!confirm('A comparação pode baixar gravações temporárias do Drive. Continuar?')){if(!el('options546').childElementCount)dialog546.close();return}
+ screenPlayer.pause();el('voiceSample').pause();el('result520').pause()
+ clear546();batch546=batch;waiting546=true;dirty=false
+ el('more546').hidden=true;setNote('Preparando amostras de 3 segundos…')
+ send('compare546',{batch,pid:activeId,download})
+}
+function update546(d,op){
+ label546()
+ if(!waiting546||!dialog546.open)return
+ const busy=d.busy
+ el('stop546').hidden=el('progress546').hidden=!busy
+ el('progress546').value=d.progress||0
+ el('compareNote546').textContent=d.msg
+ if(busy)return
+ waiting546=false
+ if(!d.compare546||d.taskLabel!=='Aberturas')return
+ el('compareNote546').textContent='3 segundos por opção · Sem áudio ou legendas. Escolha uma e gere a prévia completa.'
+ const list=el('options546')
+ for(let i=0;i<3;i++){
+  const k=batch546*3+i,choice=names546[k],card=document.createElement('article')
+  const v=document.createElement('video'),b=document.createElement('button'),title=document.createElement('b')
+  title.textContent=k?'Sugestão '+(k+1):'Automática'
+  v.src=location.pathname+'/open546/'+d.compare546+'/'+i;v.controls=true;v.playsInline=true;v.muted=true;v.preload='metadata'
+  v.setAttribute('aria-label',title.textContent)
+  v.onplay=()=>{for(const other of list.querySelectorAll('video'))if(other!==v)other.pause()}
+  const selected=el('opening545').value===choice
+  b.textContent=selected?'Selecionada':'Usar esta';b.className=selected?'primary':''
+  b.onclick=()=>choose546(choice)
+  card.append(title,v,b);list.append(card)
+ }
+ const more=el('more546');more.hidden=false
+ more.textContent=batch546?'Voltar às primeiras':'Gerar outras sugestões'
+ more.onclick=()=>compare546(1-batch546)
+}
 function openPeek(){
  if(!peekData?.files.length)return
  screenPlayer.pause();el('voiceSample').pause();el('result520').pause()
@@ -1689,7 +1769,7 @@ async function send(op,more={}){
  panel540(d,op);el('tools528').hidden=!d.digital528
  el('cancel').textContent=d.record528?'Parar captura':'Cancelar'
  status544(d,op);el('progress').value=d.progress;el('cancel').hidden=!d.busy;el('show').hidden=el('play').hidden=!d.ready;
- taskProgress(d);syncPanel(d);document.querySelectorAll('button,input,select').forEach(b=>b.disabled=d.busy&&!b.classList.contains('answer530')&&!['stop540','cancel','stopCloud','stopAI','stop525','peekStop'].includes(b.id)&&b.textContent!=='Fechar');drawUpdate(d.updates,d.busy);renderAI(d,op);studioPanel(d,op);el('paperControl').hidden=el('mode').value!=='motion';speed();if(d.sync.active.drive)document.querySelectorAll('#drives button:not(#drivePause),#driveAuto').forEach(b=>b.disabled=true);if(d.partial526)el('bigScreen').disabled=false;show525(d);updatePeek(d,op);poll=d.busy||!!d.sync.active.id||d.updates.working;
- }catch(e){if(op==='aiKey')el('keyFeedback').textContent='Falha de comunicação com o editor. Tente novamente.';poll=false;el('msg').hidden=false;el('status').hidden=false;el('msg').textContent='Conexão local interrompida. Abra o editor novamente.'}finally{pending=false}}
+ taskProgress(d);syncPanel(d);document.querySelectorAll('button,input,select').forEach(b=>b.disabled=d.busy&&!b.classList.contains('answer530')&&!['stop540','cancel','stopCloud','stopAI','stop525','peekStop','stop546'].includes(b.id)&&b.textContent!=='Fechar');drawUpdate(d.updates,d.busy);renderAI(d,op);studioPanel(d,op);el('paperControl').hidden=el('mode').value!=='motion';speed();if(d.sync.active.drive)document.querySelectorAll('#drives button:not(#drivePause),#driveAuto').forEach(b=>b.disabled=true);if(d.partial526)el('bigScreen').disabled=false;show525(d);updatePeek(d,op);update546(d,op);poll=d.busy||!!d.sync.active.id||d.updates.working;
+ }catch(e){if(waiting546){waiting546=false;el('compareNote546').textContent='Comunicação interrompida. Feche e tente novamente.'}if(op==='aiKey')el('keyFeedback').textContent='Falha de comunicação com o editor. Tente novamente.';poll=false;el('msg').hidden=false;el('status').hidden=false;el('msg').textContent='Conexão local interrompida. Abra o editor novamente.'}finally{pending=false}}
 send('state')
 </script></html>

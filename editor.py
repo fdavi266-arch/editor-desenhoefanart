@@ -344,7 +344,7 @@ def work(options):
    if pair.get('recovered533'):continue
    if stamp(Path(pair['path']))!=pair['stamp']:raise ValueError('Vídeo do celular ausente ou alterado. Reconecte a unidade ou vincule o celular novamente.')
   stats={'pairs531':pairs,'tails533':tails,'report':lambda text:state.update(diagnostic522=text)}
-  stats['native545']=Path(scratch.name)/('native545-'+timeline()+'.npy')
+  stats['native545']=Path(scratch.name)/('native545-'+timeline(True)+'.npy')
   art=projects[current].get('art534')
   if art and options.get('ending',4):
    if not stamp(Path(art)):raise ValueError('Localize o desenho final ou retire a imagem.')
@@ -418,7 +418,7 @@ def preferences(d):
  strength=d.get('strength','off') if d['mode']=='motion' else 'off'
  if strength not in ('off','soft','balanced','strong','focus'):raise ValueError('Intensidade inválida.')
  opening=d.get('opening545','legacy')
- if opening not in ('legacy','off','auto','alt','third'):raise ValueError('Abertura inválida.')
+ if opening not in ('legacy','off',*engine.OPENINGS546):raise ValueError('Abertura inválida.')
  return dict(**({'opening545':opening} if opening!='legacy' else {}),**({'strength':strength} if strength!='off' else {}),seconds=max(10,min(60,int(d['seconds']))),ending=max(0,min(8,int(d['ending']))),mode=d['mode'],fit=d['fit'])
 import hashlib,http.client,urllib.parse,shutil,tempfile
 class CloudError(Exception):pass
@@ -1054,8 +1054,10 @@ def style_for(p):
  _,feel=delivery(p)
  emphasis={'Sutil':'Pouca variação de tom, quase confidencial.','Equilibrada':'Varie a entonação como numa conversa.','Marcante':'Destaque palavras importantes com emoção, sem teatralizar.'}
  return 'Português brasileiro coloquial. Fala fluida, conecte as frases, sem pausas longas ou cadência de locutor. '+emphasis[feel]
-def timeline():
- data=[up.cfg.get('prefs') or defaults,[[str(f),stamps.get(f),cuts.get(f)] for f in files]]
+def timeline(shared546=False):
+ prefs=up.cfg.get('prefs') or defaults
+ if shared546:prefs={k:v for k,v in prefs.items() if k!='opening545'}
+ data=[prefs,[[str(f),stamps.get(f),cuts.get(f)] for f in files]]
  pairs=pairs531()
  if pairs:data.append([538,pairs])
  art=projects.get(current,{}).get('art534')
@@ -1411,7 +1413,7 @@ def placements539(p,position):
  return size,events
 
 def impact545(p,position):
- if p.get('prefs',{}).get('opening545') not in ('auto','alt','third'):return {}
+ if p.get('prefs',{}).get('opening545') not in engine.OPENINGS546:return {}
  result={}
  geo=geometry539(p) if position=='middle' else []
  for i,(a,b,text) in enumerate(p.get('cues',[])):
@@ -2011,6 +2013,58 @@ def peek_job526(f,local,fit,duration,key):
   state.update(peek526=key,msg='Amostras prontas · '+f.name,progress=100)
  except engine.Cancelled:state.update(msg='Amostras canceladas.',progress=0)
  except Exception as exc:state.update(msg='Amostras indisponíveis · '+str(exc),progress=0)
+ finally:
+  with lock:state.update(busy=False)
+
+def start546(d):
+ state.pop('compare546',None)
+ if current!=d.get('pid') or not files:raise ValueError('Adicione as gravações do projeto.')
+ if activeJob or up.working:raise ValueError('Pause o envio ou aguarde a tarefa atual.')
+ batch=d.get('batch',0)
+ if type(batch)!=int or batch not in (0,1):raise ValueError('Escolha novamente.')
+ inputs={f:source(f) for f in files}
+ if any(not path and not drive_ready(f) for f,path in inputs.items()):raise ValueError('Localize os vídeos ou reconecte o Drive.')
+ if not all(inputs.values()) and not d.get('download'):raise ValueError('Confirme o uso temporário do Drive.')
+ opts=preferences(up.cfg.get('prefs') or defaults)
+ signature=timeline(True)
+ key=hashlib.sha256(up.encode([current,signature,batch,546])).hexdigest()[:32]
+ engine.stop.clear()
+ state.update(busy=True,taskKind='video',taskLabel='Aberturas',progress=0,msg='Preparando comparação…')
+ threading.Thread(target=compare546,args=(inputs,opts,signature,key,batch),daemon=True).start()
+
+def compare546(inputs,opts,signature,key,batch):
+ root=Path(scratch.name)/'compare546'
+ dest=root/key
+ try:
+  if not all((dest/(str(i)+'.mp4')).is_file() for i in range(3)):
+   root.mkdir(exist_ok=True)
+   for old in root.iterdir():
+    if old.name!=key and old.is_dir() and old.stat().st_mtime<time.time()-900:shutil.rmtree(old,ignore_errors=True)
+   pairs=pairs531();order,tails=render533(pairs)
+   art=projects[current].get('art534') if opts.get('ending') else None
+   if art and not stamp(Path(art)):raise ValueError('Localize o desenho final ou retire a imagem.')
+   for pair in pairs.values():
+    if not pair.get('recovered533') and stamp(Path(pair['path']))!=pair['stamp']:raise ValueError('Confira o vídeo vinculado do celular.')
+   shared=dict(scans={},process={})
+   with tempfile.TemporaryDirectory(dir=root) as tmp:
+    folder=Path(tmp);resolver=MediaResolver(inputs,folder)
+    outputs=[]
+    for i,choice in enumerate(engine.OPENINGS546[3*batch:3*batch+3]):
+     engine.check()
+     def notify(n,msg):state.update(progress=min(99,int((100*i+n)/3)),msg=f'Abertura {i+1}/3 · '+msg)
+     opts['opening545']=choice
+     stats=dict(pairs531=dict(pairs),tails533=tails,compare546=shared,art534=art,native545=Path(scratch.name)/('native545-'+signature+'.npy'))
+     out,n=engine.export(order,folder,quality='preview',stats=stats,resolve=resolver,cuts=dict(cuts),
+         identities=[(str(f),stamps.get(f)) for f in order],durations=[meta.get(f,{}).get('duration',0) for f in order],
+         gpu=up.cfg.get('gpu514',False),notify=notify,**opts)
+     outputs.append(out)
+    engine.check()
+    if timeline(True)!=signature:raise ValueError('A montagem mudou. Compare novamente.')
+    dest.mkdir(exist_ok=True)
+    for i,out in enumerate(outputs):out.replace(dest/(str(i)+'.mp4'))
+  state.update(compare546=key,msg='Aberturas prontas · 3 s cada',progress=100)
+ except engine.Cancelled:state.update(msg='Comparação cancelada.',progress=0)
+ except Exception as exc:state.update(msg='Não foi possível comparar. '+str(exc),progress=0)
  finally:
   with lock:state.update(busy=False)
 
@@ -3001,6 +3055,7 @@ def act(op,d):
   if activeJob:raise ValueError('Aguarde a transferência ou pause o Drive.')
   cleanup525.clear();state.pop('review525',None)
   pairaction531(op,d);return
+ if op=='compare546':start546(d);return
  if op=='peek526':start_peek526(d);return
  if op in ('review525','locate525','erase525'):cleanup_start525(op,d);return
  if op in ('open','new','duplicate','deleteproject','rename','add','remove','run','locate','driveAuth','driveForget'):
@@ -3178,6 +3233,9 @@ class Handler(BaseHTTPRequestHandler):
    pr=preview_info()
    if not pr or self.path.split('/')[-1]!=hashlib.sha256(up.encode(pr)).hexdigest()[:20]:return self.send_error(404)
    return media(self,video=Path(pr['path']))
+  sample=re.fullmatch('/'+re.escape(token)+'/open546/([a-f0-9]{32})/([012])',self.path)
+  if sample and sample[1]==state.get('compare546'):
+   return media(self,video=Path(scratch.name)/'compare546'/sample[1]/(sample[2]+'.mp4'))
   peek=re.fullmatch('/'+re.escape(token)+'/amostra526/([a-f0-9]{32})/([012])',self.path)
   if peek and peek[1]==state.get('peek526'):
    return media(self,video=Path(scratch.name)/'amostras526'/peek[1]/(peek[2]+'.mp4'))

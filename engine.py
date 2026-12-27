@@ -619,11 +619,15 @@ def still545(rgb,width):
  if len(out)!=width*height*3//2:raise ValueError('Imagem incompleta.')
  return out
 
+OPENINGS546=('auto','alt','third','more1','more2','more3')
+
 def images545(rgb,regions,width,variant):
  h,w=rgb.shape[:2]
  # Limit additional enlargement for low resolution video. Use the same crop at both resolutions.
  cw=max(2,round(w*np.clip(820/w,.38,.78)))
  ch=max(2,round(h*np.clip(640/h,.42,.62)))
+ if variant>=3:
+  cw=min(w,round(cw*1.12));ch=min(h,round(ch*1.12))
  boxes=[]
  for score,x,y in regions:
   left=min(w-cw,max(0,round(w*x/6-cw/2)))
@@ -662,7 +666,7 @@ def moments545(files,seq,cuts,fit,stats,resolve,width,ending,variant):
     last=int(row[-1])
     candidates=[max(int(row[0]),last-n) for n in (3,24,58,98)]
    else:
-    candidates=[int(row[min(len(row)-1,round(len(row)*v))]) for v in ((.10,.15,.20),(.06,.10,.14),(.18,.24,.30))[variant]]
+    candidates=[int(row[min(len(row)-1,round(len(row)*v))]) for v in ((.10,.15,.20),(.06,.10,.14),(.18,.24,.30))[variant%3]]
   f=files[j];digital=str(f) in pairs
   crop='' if art else framing(cuts.get(f,'whole' if digital else fit))
   remote=not art and hasattr(resolve,'local') and not resolve.local.get(f)
@@ -676,7 +680,7 @@ def moments545(files,seq,cuts,fit,stats,resolve,width,ending,variant):
      candidates=[when]
      stats['remote545']=(when,rgb)
    except (ValueError,EOFError,OSError):pass
-  if cached and 'remote545' not in stats and f!=files[0] and f not in resolve.paths and role not in points:
+  if cached and 'compare546' not in stats and 'remote545' not in stats and f!=files[0] and f not in resolve.paths and role not in points:
    # Avoid pulling a second full Drive video solely for an optional detail.
    candidates=[]
   best=None
@@ -690,7 +694,7 @@ def moments545(files,seq,cuts,fit,stats,resolve,width,ending,variant):
     info=assess545(rgb, digital or bool(art))
     if info:
      priority=info[0]
-     if role=='detail' and not art:priority+=max(0,1-abs(candidates[0]-at-(0,24,58)[variant])/60)
+     if role=='detail' and not art:priority+=max(0,1-abs(candidates[0]-at-(0,24,58)[variant%3])/60)
      if best is None or priority>best[0]:best=(priority,rgb,info[1],at)
    except (sp.SubprocessError,ValueError,OSError):continue
   if best is None:
@@ -985,7 +989,7 @@ def _export(files,folder,seconds=59,ending=4,mode='motion',fit='center',audio=No
  cuts=cuts or {};durations=durations or [0]*len(files)
  if stats is None:stats={}
  stats.pop('frames545',None)
- smart=opening545 in ('auto','alt','third')
+ smart=opening545 in OPENINGS546
  pairs=(stats or {}).get('pairs531',{})
  for name,pair in list(pairs.items()):pairs[name]=dict(pair,phoneCrop=cuts.get(Path(pair['path'])),version538=1)
  origins=[0]*len(files)
@@ -1002,7 +1006,11 @@ def _export(files,folder,seconds=59,ending=4,mode='motion',fit='center',audio=No
   f=files[j]
   def note(t):timed(int(40*(elapsed+min(t,durations[j]))/sum(durations)) if min(durations)>0 else int(40*k/len(files)),f'Analisando {k+1}/{len(files)} · {f.name} · {t}s lidos','análise',elapsed+min(t,durations[j]),sum(durations) if min(durations)>0 else 0)
   pair=pairs.get(str(f))
-  note(0);scores[j]=scan_cached(f,note,cuts.get(f,'whole' if pair else fit),mode,strength,identities[j] if identities else None,stats,resolve,gpu)
+  note(0)
+  shared=stats.get('compare546')
+  if shared is not None and j in shared['scans']:scores[j]=shared['scans'][j]
+  else:scores[j]=scan_cached(f,note,cuts.get(f,'whole' if pair else fit),mode,strength,identities[j] if identities else None,stats,resolve,gpu)
+  if shared is not None:shared['scans'][j]=scores[j]
   tail=(stats or {}).get('tails533',{}).get(str(f))
   if tail is not None:
    stride=5 if mode=='pauses' else 15
@@ -1057,7 +1065,7 @@ def _export(files,folder,seconds=59,ending=4,mode='motion',fit='center',audio=No
   elif end:stats['clock534']=dict(end=end,left=list(range(total,0,-1)))
   stats['end534']=end
  if smart:
-  moments545(files,seq,cuts,fit,stats,resolve,360 if quality=='preview' else 1080,ending,('auto','alt','third').index(opening545))
+  moments545(files,seq,cuts,fit,stats,resolve,360 if quality=='preview' else 1080,ending,OPENINGS546.index(opening545))
  frames=stats.get('frames545',{})
  if frames and frame_plan is None:retain545(seq,stats)
  clock=(stats or {}).get('clock534',{}).get('left')
@@ -1065,6 +1073,22 @@ def _export(files,folder,seconds=59,ending=4,mode='motion',fit='center',audio=No
  spans=[int(row[-1])+1 if len(row) else 0 for row in seq]
  span=sum(spans);offset=0
  base=0 if frame_plan is not None else 40
+ if 'compare546' in stats:
+  if total<180 or total not in frames:
+   raise ValueError('Sem detalhes seguros para comparar. Confira o enquadramento e use ao menos 6 s de montagem.')
+  # Keep the full cut plan until now. Only the first 90 frames enter the decoder.
+  prefix=[];left=90
+  for row in seq:
+   prefix.append(row[:left]);left-=len(prefix[-1])
+  shared=stats['compare546']
+  prefixKey=tuple(tuple(row) for row in prefix)
+  if prefixKey in shared['process']:
+   return replace546(shared['process'][prefixKey],folder,frames,total)
+  stats.update(frames545={90-i:frames[total-i] for i in range(54)},end534=0)
+  out,count=preview526(files,prefix,folder,fit,cuts,None,stats,resolve,identities,False,timed,notify,base,started)
+  if count!=90:raise ValueError('Não foi possível completar os três segundos da amostra.')
+  shared['process'][prefixKey]=out
+  return out,count
  if quality=='preview':
   return preview526(files,seq,folder,fit,cuts,audio,stats,resolve,identities,render_gpu,timed,notify,base,started)
  W,H=1080,1920
@@ -1143,3 +1167,21 @@ def _export(files,folder,seconds=59,ending=4,mode='motion',fit='center',audio=No
   tmp.rename(out)
  record(stats,f'Montagem com acesso aos arquivos {time.monotonic()-started:.1f} s')
  return out,done
+
+
+def replace546(base,folder,frames,total):
+ # The process already has the same frame IDs and synchronized camera.
+ import secrets
+ dest=folder/(secrets.token_hex(10)+'.mp4')
+ args=['-v','error','-f','rawvideo','-pix_fmt','yuv420p','-s','360x640','-r',30,'-i','pipe:0','-threads',1,'-i',base,
+       '-filter_complex_threads',1,'-filter_complex','[0:v]setsar=1[a];[1:v]trim=start_frame=54,setpts=PTS-STARTPTS,setsar=1[b];[a][b]concat=n=2:v=1:a=0',
+       '-an','-frames:v',90,'-r',30,'-c:v','libx264','-threads:v',2,'-preset','ultrafast','-crf',20,'-movflags','+faststart',dest]
+ proc=launch(args,stdin=sp.PIPE,stderr=sp.DEVNULL)
+ try:
+  for i in range(54):
+   check();proc.stdin.write(frames[total-i])
+  proc.stdin.close()
+  if proc.wait(timeout=20) or samples526(dest)!=90:raise ValueError('Amostra incompleta. Tente novamente.')
+ finally:
+  if proc.poll() is None:proc.kill();proc.wait()
+ return dest,90
