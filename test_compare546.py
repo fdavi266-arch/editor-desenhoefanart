@@ -27,7 +27,7 @@ def run():
    with patch.object(ed,'pairs531',return_value=pair),patch.object(e,'scan_cached',wraps=e.scan_cached) as scans:
     sig=ed.timeline(True)
     key='b'*32 if digital else 'a'*32
-    folder=Path(ed.scratch.name)/'compare546'/key
+    folder=ed.session549()/'compare546'/key
     for rep in range(2):
      ed.compare546({f:f},dict(opts),sig,key,int(digital))
      assert ed.state.get('compare546')==key,ed.state

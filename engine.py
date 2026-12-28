@@ -245,6 +245,7 @@ def scan_cached(f,note,fit,mode,strength,identity,stats,resolve=None,gpu=False):
  key=hashlib.sha256(repr((('gesture521'+str(gpu)) if mode=='motion' and strength in ('balanced','strong','focus') else ('qsv514' if gpu else 'scan58'),identity,fit,mode=='pauses',strength if mode=='motion' else 'off')).encode()).hexdigest()
  folder=__import__('updates').STORE/'analises58'
  path=folder/(key+'.npy')
+ if stats is not None and 'analysis549' in stats:stats['analysis549'].add(key)
  try:
   if path.stat().st_size<8*1024**2:
    arr=np.load(path,allow_pickle=False)
@@ -621,6 +622,52 @@ def still545(rgb,width):
 
 OPENINGS546=('auto','alt','third','more1','more2','more3')
 
+def subject549(rgb):
+ # Estimate the ink envelope on light paper. Ignore the desk and edge fingers.
+ h,w=rgb.shape[:2]
+ step=max(1,max(h,w)//400)
+ small=rgb[::step,::step].astype('float32')
+ gray=small.mean(2)
+ H,W=gray.shape
+ if min(H,W)<48 or np.median(gray)<102:return None
+ y,x=np.ogrid[:H,:W]
+ paper=(gray>60)&(small[:,:,0]-small[:,:,2]<22)
+ inner=(y>H*.045)&(y<H*.95)&(x>W*.075)&(x<W*.925)
+ edge=np.minimum(np.maximum(np.roll(gray,2,0),np.roll(gray,-2,0)),np.maximum(np.roll(gray,2,1),np.roll(gray,-2,1)))-gray
+ ink=(edge>8)&inner&((small[:,:,0]-small[:,:,2])<22)
+ for axis in (0,1):
+  for delta in (-4,4):ink&=np.roll(paper,delta,axis)
+ ys,xs=np.where(ink)
+ if len(xs)<max(40,H*W*.0006) or len(xs)>H*W*.15:return None
+ l,r=np.percentile(xs,[.8,99.2])/W
+ # Discard isolated specks only if separated from the body of the drawing.
+ a,z=np.percentile(xs,[2.5,97.5])/W
+ if a-l>.11:l=a-.04
+ if r-z>.11:r=z+.04
+ t,b=np.percentile(ys,[.5,99.5])/H
+ if r-l<.07 or b-t<.12:return None
+ return l,t,r,b
+
+def focus549(rgb,box,variant,width):
+ h,w=rgb.shape[:2]
+ l,t,r,b=box
+ def crop(x,y,cw,ch):
+  cw=min(w,max(2,round(cw)));ch=min(h,max(2,round(ch)))
+  i=min(w-cw,max(0,round(w*x-cw/2)))
+  j=min(h-ch,max(0,round(h*y-ch/2)))
+  return rgb[j:j+ch,i:i+cw]
+ cx=(l+r)/2;cy=(t+b)/2
+ full=crop(cx,cy,max((r-l+.12)*w,(b-t)*h*.66,w*.55),max((b-t+.13)*h,h*.62))
+ # Fixed source crops only. Never stretch, track or animate a magnification.
+ ratios=((.17,.49),(.65,.22),(.32,.14,.54),(.21,.73),(.48,.16),(.7,.42,.19))[variant]
+ shots=[]
+ for i,ratio in enumerate(ratios):
+  size=(.47,.58,.39,.56,.50,.44)[variant]+.08*(i%2)
+  cw=max(min(540,w*.44),size*max((b-t)*h,(r-l)*w))
+  ch=max(min(520,h*.44,w*.46),cw*1.08)
+  shots.append(still545(crop(cx,t+ratio*(b-t),cw,ch),width))
+ return shots,full
+
 def images545(rgb,regions,width,variant):
  h,w=rgb.shape[:2]
  # Limit additional enlargement for low resolution video. Use the same crop at both resolutions.
@@ -657,72 +704,70 @@ def moments545(files,seq,cuts,fit,stats,resolve,width,ending,variant):
  frames={}
  # Retain the exact source positions through manual cuts and export.
  points=clock.setdefault('points545',{})
- for role in ('detail','sketch'):
-  if role=='sketch' and not tail:continue
-  if role in points and points[role] is None:continue
-  art=stats.get('art534') if role=='detail' else None
-  if role in points:
-   j,positions=points[role]
-   candidates=[positions]
+ role='detail'
+ if role in points and points[role] is None:return
+ art=stats.get('art534')
+ if role in points:
+  j,positions=points[role]
+  candidates=[positions]
+ else:
+  j=valid[-1]
+  row=seq[j]
+  if art:candidates=[None]
   else:
-   j=valid[-1 if role=='detail' else 0]
-   row=seq[j]
-   if art:candidates=[None]
-   elif role=='detail':
-    last=int(row[-1])
-    candidates=[max(int(row[0]),last-n) for n in (3,24,58,98)]
-   else:
-    candidates=[int(row[min(len(row)-1,round(len(row)*v))]) for v in ((.10,.15,.20),(.06,.10,.14),(.18,.24,.30))[variant%3]]
-  f=files[j];digital=str(f) in pairs
-  crop='' if art else framing(cuts.get(f,'whole' if digital else fit))
-  remote=not art and hasattr(resolve,'local') and not resolve.local.get(f)
-  cached=stats.get('native545') if remote and role=='detail' else None
-  if cached and cached.is_file():
-   try:
-    with cached.open('rb') as stream:
-     when=int(stream.readline(32))
-     rgb=np.load(stream,allow_pickle=False)
-    if role not in points or when in candidates:
-     candidates=[when]
-     stats['remote545']=(when,rgb)
-   except (ValueError,EOFError,OSError):pass
-  if cached and 'compare546' not in stats and 'remote545' not in stats and f!=files[0] and f not in resolve.paths and role not in points:
-   # Avoid pulling a second full Drive video solely for an optional detail.
-   candidates=[]
-  best=None
-  for at in dict.fromkeys(candidates):
-   try:
-    if art:rgb=source545(art,None,'')
-    elif cached and 'remote545' in stats:rgb=stats.pop('remote545')[1]
-    else:
-     path=resolve(f) if resolve else f
-     rgb=source545(path,at,crop)
-    info=assess545(rgb, digital or bool(art))
-    if info:
-     priority=info[0]
-     if role=='detail' and not art:priority+=max(0,1-abs(candidates[0]-at-(0,24,58)[variant%3])/60)
-     if best is None or priority>best[0]:best=(priority,rgb,info[1],at)
-   except (sp.SubprocessError,ValueError,OSError):continue
-  if best is None:
-   points[role]=None
-   continue
-  _,rgb,regions,at=best
-  points[role]=[j,at]
-  if cached and not cached.exists():cache545(cached,at,rgb)
+   last=int(row[-1])
+   candidates=[max(int(row[0]),last-n) for n in (3,24,58,98)]
+ f=files[j];digital=str(f) in pairs
+ crop='' if art else framing(cuts.get(f,'whole' if digital else fit))
+ remote=not art and hasattr(resolve,'local') and not resolve.local.get(f)
+ cached=stats.get('native545') if remote else None
+ if cached and cached.is_file():
   try:
-   if role=='detail':
-    shots=images545(rgb,regions,width,variant)
-    if shots:
-     for i in range(54):
-      index=i//18 if len(shots)==3 else int(i>=(24 if variant%3==0 else 30))
-      frames[length-i]=shots[index]
+   with cached.open('rb') as stream:
+    when=int(stream.readline(32))
+    rgb=np.load(stream,allow_pickle=False)
+   if role not in points or when in candidates:
+    candidates=[when]
+    stats['remote545']=(when,rgb)
+  except (ValueError,EOFError,OSError):pass
+ if cached and 'compare546' not in stats and 'remote545' not in stats and f!=files[0] and f not in resolve.paths and role not in points:
+  # Avoid pulling a second full Drive video solely for an optional detail.
+  candidates=[]
+ best=None
+ for at in dict.fromkeys(candidates):
+  try:
+   if art:rgb=source545(art,None,'')
+   elif cached and 'remote545' in stats:rgb=stats.pop('remote545')[1]
    else:
-    sketch=still545(rgb,width)
-    for i in range(tail+1,tail+1+min(45,length//8)):frames[i]=sketch
-  except (ValueError,OSError,sp.SubprocessError):points[role]=None
+    path=resolve(f) if resolve else f
+    rgb=source545(path,at,crop)
+   info=assess545(rgb, digital or bool(art))
+   if info:
+    priority=info[0]
+    if not art:priority+=max(0,1-(candidates[0]-at)/60)
+    if best is None or priority>best[0]:best=(priority,rgb,info[1],at)
+  except (sp.SubprocessError,ValueError,OSError):continue
+ if best is None:
+  points[role]=None
+  return
+ _,rgb,regions,at=best
+ points[role]=[j,at]
+ if cached and not cached.exists():cache545(cached,at,rgb)
+ try:
+  box=subject549(rgb)
+  if box:shots,full=focus549(rgb,box,variant,width)
+  else:shots=images545(rgb,regions,width,variant)
+  if box and not digital and not art and tail and 'compare546' not in stats and not stats.get('pairs531'):
+   finished=still545(full,width)
+   for i in range(1,tail+1):frames[i]=finished
+  if shots:
+   for i in range(54):
+    index=i//18 if len(shots)==3 else int(i>=(24 if variant%3==0 else 30))
+    frames[length-i]=shots[index]
+ except (ValueError,OSError,sp.SubprocessError):points[role]=None
  if frames:
   stats['frames545']=frames
-  record(stats,'Abertura e comparação · imagens da montagem')
+  record(stats,'Abertura · detalhes da arte sem retorno ao esboço')
  else:record(stats,'Sem detalhes seguros · mantido o processo original')
 
 
@@ -742,19 +787,13 @@ def retain545(seq,stats):
  clock=stats['clock534'];tail=clock['tail545'];total=sum(map(len,seq))
  frames=stats['frames545']
  head=54 if total in frames else 0
- before=sum(1 for key in frames if key<=tail+45)
- for j in {0,len(seq)-1}:
-  row=seq[j]
-  a=head if j==0 else 0
-  b=before if j==len(seq)-1 else 0
-  stop=len(row)-(tail if j==len(seq)-1 else 0)
-  if stop<=a+b+2:continue
-  # Take a subsequence of the actual smart cuts, leaving space for placeholders.
-  lo=np.searchsorted(row,row[0]+a)
-  hi=np.searchsorted(row,row[stop-1]-b,side='right')-1
-  if hi-lo+1<stop-a-b:continue
-  ids=row[np.linspace(lo,hi,stop-a-b).round().astype(int)]
-  seq[j]=np.r_[np.arange(ids[0]-a,ids[0]),ids,np.arange(ids[-1]+1,ids[-1]+1+b),row[stop:]]
+ row=seq[0]
+ stop=len(row)-(tail if len(seq)==1 else 0)
+ if head and stop>head+2:
+  lo=np.searchsorted(row,row[0]+head)
+  if stop-lo>=stop-head:
+   ids=row[np.linspace(lo,stop-1,stop-head).round().astype(int)]
+   seq[0]=np.r_[np.arange(ids[0]-head,ids[0]),ids,row[stop:]]
  stats['ids']=[a.tolist() for a in seq]
 
 def rhythm545(scans,mode):

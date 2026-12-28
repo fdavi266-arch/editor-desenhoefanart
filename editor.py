@@ -311,14 +311,14 @@ class StageClock:
 # At most two recent snapshots in the private session directory.
 def partial526(path,count):
  key=secrets.token_hex(10)
- dst=Path(scratch.name)/('live-'+key+'.mp4')
+ dst=session549()/('live-'+key+'.mp4')
  shutil.copyfile(path,dst)
  state.update(partial526=dict(key=key,seconds=round(count/30,1)))
  clean_live526(2)
 
 def clean_live526(keep=0):
  try:
-  for path in sorted(Path(scratch.name).glob('live-*.mp4'),key=lambda x:x.stat().st_mtime_ns,reverse=True)[keep:]:
+  for path in sorted(session549().glob('live-*.mp4'),key=lambda x:x.stat().st_mtime_ns,reverse=True)[keep:]:
    try:path.unlink()
    except OSError:pass
  except OSError:pass
@@ -335,6 +335,8 @@ def work(options):
            and options.get('strength') in ('balanced','strong','focus')
            and (prev or {}).get('selection')!=521
            and all(source(f) or drive_ready(f) for f in files))
+  if (options['quality']=='preview' and prev and not prev.get('layout549') and not projects[current].get('manual')
+      and options.get('opening545') in engine.OPENINGS546 and all(source(f) or drive_ready(f) for f in files)):refresh=True
   if options['quality']=='preview' and not refresh and reuse_preview(prev,track):return
   if any(not source(f) and not drive_ready(f) for f in files):
    raise ValueError('Localize os vídeos ausentes ou reconecte o Drive.')
@@ -344,14 +346,14 @@ def work(options):
   for pair in pairs.values():
    if pair.get('recovered533'):continue
    if stamp(Path(pair['path']))!=pair['stamp']:raise ValueError('Vídeo do celular ausente ou alterado. Reconecte a unidade ou vincule o celular novamente.')
-  stats={'pairs531':pairs,'tails533':tails,'report':lambda text:state.update(diagnostic522=text)}
-  stats['native545']=Path(scratch.name)/('native545-'+timeline(True)+'.npy')
+  stats={'analysis549':set(),'pairs531':pairs,'tails533':tails,'report':lambda text:state.update(diagnostic522=text)}
+  stats['native545']=session549()/('native545-'+timeline(True)+'.npy')
   art=projects[current].get('art534')
   if art and options.get('ending',4):
    if not stamp(Path(art)):raise ValueError('Localize o desenho final ou retire a imagem.')
    stats.update(art534=art,artKey534=(art,stamp(Path(art))))
   if options['quality']=='preview':
-   stats.update(partial=partial526,previewCache=Path(scratch.name)/'parts526')
+   stats.update(partial=partial526,previewCache=session549()/'parts526')
   if options['quality']=='full':options['captions']=caption_sheet(projects[current])
   inputs={f:source(f) for f in files}
   options['cuts']=dict(cuts)
@@ -366,6 +368,9 @@ def work(options):
   with tempfile.TemporaryDirectory(dir=scratch.name) as tmp:
    resolver=MediaResolver(inputs,Path(tmp));resolver.clock=clock
    result,count=engine.export(order,target(),audio=track,notify=notify,stats=stats,resolve=resolver,**options)
+  with lock:
+   p=projects[current]
+   p['analysis549']=sorted(set(p.get('analysis549',[]))|stats['analysis549'])
   if options['quality']=='full':
    with lock:
     projects[current].update(final525=str(result),finalStamp525=stamp(result))
@@ -377,7 +382,9 @@ def work(options):
   if options['quality']=='preview':
    with lock:
     projects[current].update(basePreview=None,manual=[])
-    projects[current]['preview']=dict(selection=521,clock534=stats.get('clock534'),sound=audio_id(track),ids=[row[:n] for row,n in zip(stats['ids'],stats['segments'])],path=str(result),stamp=stamp(result),timeline=timeline(),seconds=count/30,segments=stats.get('segments',[]))
+    # A rebuilt preview has its own audio and replaces the previous visual mix.
+    projects[current].pop('mix',None)
+    projects[current]['preview']=dict(layout549=True,selection=521,clock534=stats.get('clock534'),sound=audio_id(track),ids=[row[:n] for row,n in zip(stats['ids'],stats['segments'])],path=str(result),stamp=stamp(result),timeline=timeline(),seconds=count/30,segments=stats.get('segments',[]))
     saveproject()
   detail=(" · Pausas cortadas: %d (%.1f s das gravações)"%(stats["cuts"],stats["removed"])) if "cuts" in stats else ""
   if stats.get('downloads'):detail+=' · Temporários do Drive liberados'
@@ -869,9 +876,24 @@ def cache_thumb(raw):
  except OSError:return ''
 def cover(pr):
  return next((c['thumb'] for c in reversed(pr.get('clips',[])) if c.get('thumb')),'')
+def voice_files549(p):
+ known=dict(p.get('voices549',{}))
+ for field in ('mixTrack','originalSpeech','mix'):
+  path=Path(p.get(field) or '')
+  if path.parent==up.STORE/'narracoes' and re.fullmatch(r'Voz_[a-f0-9]{16}(?:\.original\.wav|\.wav|\.mp4)',path.name):
+   if str(path) not in known and (sig:=stamp(path)):known[str(path)]=sig
+ return known
+
+def pending549(pid):
+ return up.STORE/'narracoes'/('pendente-'+hashlib.sha256(str(pid).encode()).hexdigest()[:24]+'.bin')
+
 def saveproject():
  if not current:return
  p=projects[current]
+ for name in (str(audio or ''),p.get('art534')):
+  if name and Path(name).parent!=up.STORE/'narracoes' and (sig:=stamp(Path(name))):
+   p.setdefault('imports549',{}).setdefault(name,sig)
+ if voices:=voice_files549(p):p['voices549']=voices
  for key in ('preview','basePreview'):
   prev=p.get(key) or {}
   if prev.get('path') and prev.get('stamp'):
@@ -1591,10 +1613,8 @@ def voice_length(raw):
 
 def pending_voice(p):
  # One recoverable audio per project. Match the exact text, voice and WAV bytes.
- folder=up.STORE/'narracoes'
- filename=hashlib.sha256(str(current).encode()).hexdigest()[:24]
  key=hashlib.sha256(up.encode([p['voice'],p['script'],delivery(p)])).digest()
- return folder/('pendente-'+filename+'.bin'),key
+ return pending549(current),key
 
 def narrate(prev,p):
  pending,key=pending_voice(p)
@@ -1693,6 +1713,7 @@ def ai_job(op,prev,p):
     src=track.with_suffix('.original.wav')
     up.atomic(src,pending_voice(p)[0].read_bytes()[64:])
    with lock:
+    p['voices549']=voice_files549(p)
     audio=track;result=mix
     p.update(direction518=delivery(p),timing518=treatment(p),mix=str(mix),mixTrack=str(track),originalSpeech=str(src),mixTreatment=[],mixTail=p['tail'],mixTimeline=edit_signature(),spoken=p['script'],speaker=p['voice'])
     saveproject()
@@ -1813,9 +1834,21 @@ def local542(path,final,sig,kind):
  elif kind=='Prévia':
   if (projects[current].get('previews542',{}).get(str(path))!=sig
       or not re.fullmatch(r'Desenho_(Previa_\d{8}_\d{6}(_[a-f0-9]{6})?|Corte_[a-f0-9]{12})\.mp4',path.name)):return False
+ elif kind=='Narração':
+  if path.parent!=up.STORE/'narracoes':return False
+  if path!=pending549(current):
+   if not re.fullmatch(r'Voz_[a-f0-9]{16}(?:\.original\.wav|\.wav|\.mp4)',path.name):return False
+   if voice_files549(projects[current]).get(str(path))!=sig:return False
  else:return False
  for pid,p in projects.items():
-  refs=[p.get(k) for k in ('final525','burnedPath','art534','audio','mix','mixTrack','originalSpeech')]
+  refs=[p.get(k) for k in ('final525','burnedPath','art534')]
+  if pid!=current or kind!='Narração':
+   refs.extend(p.get(k) for k in ('audio','mix','mixTrack','originalSpeech'))
+   refs.extend(p.get('voices549',{}))
+   refs.extend(p.get('imports549',{}))
+  if kind=='Narração':
+   refs.extend((p.get(k) or {}).get('path') for k in ('preview','basePreview'))
+   refs.extend(p.get('previews542',{}))
   refs.extend(r.get('pc') for r in p.get('copies',{}).values())
   refs.extend((r.get('pair') or {}).get('path') for r in p.get('signals531',{}).values())
   if pid!=current or kind!='Captura original':
@@ -1826,6 +1859,60 @@ def local542(path,final,sig,kind):
    refs.extend((p.get(k) or {}).get('path') for k in ('preview','basePreview'))
    refs.extend(p.get('previews542',{}))
   if any(x and Path(x).resolve()==path for x in refs):return False
+ return True
+
+def session549():
+ path=Path(scratch.name)/hashlib.sha256(str(current).encode()).hexdigest()
+ path.mkdir(exist_ok=True)
+ return path
+
+def inputs549(p):
+ inputs={}
+ for clip in p.get('clips',[]):
+  f=Path(clip['path'])
+  if f.suffix.lower() in ('.mp4','.mov','.mkv','.m4v','.avi','.webm'):
+   inputs[f]=('Vídeo original',clip.get('stamp'))
+ for item in p.get('signals531',{}).values():
+  q=item.get('pair') or {}
+  if q.get('path') and Path(q['path']).suffix.lower() in ('.mp4','.mov','.mkv','.m4v','.avi','.webm'):
+   inputs[Path(q['path'])]=('Vídeo original',q.get('stamp'))
+ for key,label,ext in [('audio','Áudio importado',('.wav','.aac','.flac','.mp3','.m4a')),('art534','Arte original',('.png','.webp','.jpg','.jpeg'))]:
+  f=Path(p.get(key) or '')
+  if f.suffix.lower() in ext and f.parent!=up.STORE/'narracoes':
+   inputs[f]=(label,p.get('imports549',{}).get(str(f)) or stamp(f))
+ for name,sig in p.get('imports549',{}).items():
+  f=Path(name)
+  if f.suffix.lower() in ('.wav','.aac','.flac','.mp3','.m4a','.png','.webp','.jpg','.jpeg') and f.parent!=up.STORE/'narracoes':
+   inputs[f]=('Importação anterior',sig) if f not in inputs else inputs[f]
+ return inputs
+
+def caches549(p):
+ for c in p.get('clips',[]):
+  key=c.get('thumb') or ''
+  if re.fullmatch('[0-9a-f]{64}',key):yield up.STORE/'miniaturas'/(key+'.jpg')
+ for key in p.get('analysis549',[]):
+  if re.fullmatch('[0-9a-f]{64}',key):yield up.STORE/'analises58'/(key+'.npy')
+
+def extra549(path,final,sig,kind):
+ if not sig or not path.is_absolute() or not path.is_file() or path.is_symlink() or path.resolve()!=path:return False
+ if path.stat().st_nlink!=1 or stamp(path)!=sig or path.samefile(final):return False
+ if os.name=='nt' and ctypes.windll.kernel32.GetDriveTypeW(str(path.anchor)) not in (2,3):return False
+ if kind=='Cache':
+  if path not in caches549(projects[current]) and not session549() in path.parents:return False
+  if path.suffix not in ('.mp4','.npy','.jpg','.ts','.mkv'):return False
+ elif inputs549(projects[current]).get(path)!=(kind,sig):return False
+ for pid,p in projects.items():
+  refs=[p.get(k) for k in ('final525','burnedPath')]
+  refs.extend(r.get('pc') for r in p.get('copies',{}).values())
+  if pid!=current:
+   refs.extend(inputs549(p))
+   refs.extend(caches549(p))
+   refs.extend(p.get(k) for k in ('audio','mix','mixTrack','originalSpeech','art534'))
+   refs.extend(p.get('voices549',{}))
+   refs.extend(p.get('previews542',{}))
+   refs.extend(p.get('copies',{}))
+   refs.extend((p.get(k) or {}).get('path') for k in ('preview','basePreview'))
+  if any(v and Path(v).resolve()==path for v in refs):return False
  return True
 
 def candidates525(final,pool):
@@ -1854,15 +1941,28 @@ def candidates525(final,pool):
    rows.append(dict(kind=kind,name=path.name,where=str(path.parent),size=sig[0],src=str(f),path=str(path),sig=sig))
  local=[('Captura original',f,stamps.get(f)) for f in files if f.parent==capture_dir528() and f.name.startswith('Tela_')]
  local.extend(('Prévia',Path(x),sig) for x,sig in projects[current].get('previews542',{}).items())
+ local.extend(('Narração',Path(x),sig) for x,sig in voice_files549(projects[current]).items())
+ pending=pending549(current)
+ if pending.is_file():local.append(('Narração',pending,stamp(pending)))
  for kind,path,sig in local:
   if not path.exists():continue
   if not local542(path,final,sig,kind):
    kept.append(path.name+' · protegido ou alterado');continue
   rows.append(dict(kind=kind,name=path.name,where=str(path.parent),size=sig[0],src=str(path),path=str(path),sig=sig))
+ p=projects[current]
+ extras=inputs549(p)
+ for path in [*caches549(p),*session549().rglob('*')]:
+  if path.is_file():extras[path]=('Cache',stamp(path))
+ seen={f for _,f,_ in local}
+ for path,(kind,sig) in extras.items():
+  if path in seen or not path.exists():continue
+  if not extra549(path,final,sig,kind):
+   kept.append(path.name+' · protegido ou alterado');continue
+  rows.append(dict(kind=kind,name=path.name,where=str(path.parent),size=sig[0],src=str(path),path=str(path),sig=sig,extra=True))
  return rows,kept
 
 def cleanjob525(op,plan,selection):
- global cleanup525,result
+ global cleanup525,result,audio
  done=[];p=projects[current]
  try:
   if op!='erase525':
@@ -1906,14 +2006,31 @@ def cleanjob525(op,plan,selection):
   for i,item in enumerate(selection):
    engine.check()
    state.update(msg='Removendo '+item['name'],progress=50+int(49*i/len(selection)))
-   f=Path(item['src']);r=archive_record(f) if item['kind']!='Prévia' else None
+   f=Path(item['src']);r=archive_record(f) if item['kind'] not in ('Prévia','Narração') else None
    if stamp(final)!=sig:raise ValueError('O MP4 final foi movido ou alterado.')
-   if item['kind'] in ('Captura original','Prévia'):
+   if item.get('extra'):
+    if not extra549(f,final,item['sig'],item['kind']):raise ValueError('Arquivo alterado ou compartilhado.')
+    f.unlink()
+    with lock:
+     if result==f:result=None
+     if audio==f:audio=None
+     if p.get('art534')==str(f):p.pop('art534',None)
+     p.get('imports549',{}).pop(str(f),None)
+     if f in files and not source(f):meta[f]=dict(error=True,thumb=meta.get(f,{}).get('thumb',''))
+     if item['kind']=='Cache':
+      for m in meta.values():
+       if m.get('thumb')==f.stem:m['thumb']=''
+   elif item['kind'] in ('Captura original','Prévia','Narração'):
     if not local542(f,final,item['sig'],item['kind']):raise ValueError('Arquivo local alterado ou compartilhado.')
     f.unlink()
     with lock:
      if result==f:result=None
-     if item['kind']=='Prévia':
+     if item['kind']=='Narração':
+      p.get('voices549',{}).pop(str(f),None)
+      if audio==f:audio=None
+      for k in ('mix','mixTrack','originalSpeech'):
+       if p.get(k)==str(f):p.pop(k,None)
+     elif item['kind']=='Prévia':
       p['previews542'].pop(str(f),None)
       for k in ('preview','basePreview'):
        if (p.get(k) or {}).get('path')==str(f):p.pop(k,None)
@@ -1941,6 +2058,9 @@ def cleanjob525(op,plan,selection):
    done.append(item)
    with lock:saveproject()
   with lock:
+   if len(selection)==len(rows) and not kept:
+    for k in ('cues','cueKey','captionNote','manual','preview','basePreview','analysis549','signals531','showCaps'):
+     p.pop(k,None)
    p['finished']=True;saveproject()
   for aid in {item['aid'] for item in done if item['kind']=='Drive'}:
    try:
@@ -2004,7 +2124,7 @@ def glimpses526(src,duration,fit,root):
 
 def peek_job526(f,local,fit,duration,key):
  try:
-  cache=Path(scratch.name)/'amostras526';cache.mkdir(exist_ok=True)
+  cache=session549()/'amostras526';cache.mkdir(exist_ok=True)
   dest=cache/key
   if not all((dest/f'{i}.mp4').is_file() for i in range(3)):
    with tempfile.TemporaryDirectory(dir=scratch.name) as temp:
@@ -2041,7 +2161,7 @@ def start546(d):
  threading.Thread(target=compare546,args=(inputs,opts,signature,key,batch),daemon=True).start()
 
 def compare546(inputs,opts,signature,key,batch):
- root=Path(scratch.name)/'compare546'
+ root=session549()/'compare546'
  dest=root/key
  track=audio if audio and audio.is_file() else None
  try:
@@ -2062,7 +2182,7 @@ def compare546(inputs,opts,signature,key,batch):
      engine.check()
      def notify(n,msg):state.update(progress=min(99,int((100*i+n)/3)),msg=f'Abertura {i+1}/3 · '+msg)
      opts['opening545']=choice
-     stats=dict(pairs531=dict(pairs),tails533=tails,compare546=shared,art534=art,native545=Path(scratch.name)/('native545-'+signature+'.npy'))
+     stats=dict(analysis549=shared.setdefault('analysis549',set()),pairs531=dict(pairs),tails533=tails,compare546=shared,art534=art,native545=session549()/('native545-'+signature+'.npy'))
      out,n=engine.export(order,folder,quality='preview',stats=stats,resolve=resolver,cuts=dict(cuts),
          identities=[(str(f),stamps.get(f)) for f in order],durations=[meta.get(f,{}).get('duration',0) for f in order],
          gpu=up.cfg.get('gpu514',False),notify=notify,**opts)
@@ -2073,6 +2193,10 @@ def compare546(inputs,opts,signature,key,batch):
      outputs.append(out)
     engine.check()
     if timeline(True)!=signature:raise ValueError('A montagem mudou. Compare novamente.')
+    with lock:
+     p=projects[current]
+     p['analysis549']=sorted(set(p.get('analysis549',[]))|shared['analysis549'])
+     saveproject()
     dest.mkdir(exist_ok=True)
     for i,out in enumerate(outputs):out.replace(dest/(str(i)+'.mp4'))
   state.update(compare546=key,sound546=bool(track),msg='Aberturas prontas · 3 s cada',progress=100)
@@ -3061,6 +3185,7 @@ def act(op,d):
    if path.suffix.lower() not in ('.png','.jpg','.jpeg','.webp'):raise ValueError('Use PNG, JPG ou WebP.')
    engine.art534(path,360)
    projects[current]['art534']=str(path)
+   projects[current].setdefault('imports549',{})[str(path)]=stamp(path)
   else:projects[current].pop('art534',None)
   result=None;saveproject();state.update(msg='Desenho final atualizado. Gere a prévia novamente.');return
  if op in ('verify534','recover533','split533','tail533','align533'):action533(op,d);return
@@ -3188,7 +3313,9 @@ def act(op,d):
      threading.Thread(target=sync540,args=(screens,phones),daemon=True).start()
     else:state.update(msg='Adicione as duas gravações de cada parte ou confira os pares existentes.')
     return
-  elif op=='audio':audio=chosen[0]
+  elif op=='audio':
+   audio=chosen[0]
+   if audio.parent!=up.STORE/'narracoes':projects[current].setdefault('imports549',{})[str(audio)]=stamp(audio)
   else:folder=chosen[0]
  elif op=='mute':audio=None
  elif op=='move':
@@ -3250,14 +3377,14 @@ class Handler(BaseHTTPRequestHandler):
    return media(self,video=current_mix(projects[current]) or Path(pr['path']))
   sample=re.fullmatch('/'+re.escape(token)+'/open546/([a-f0-9]{32})/([012])',self.path)
   if sample and sample[1]==state.get('compare546'):
-   return media(self,video=Path(scratch.name)/'compare546'/sample[1]/(sample[2]+'.mp4'))
+   return media(self,video=session549()/'compare546'/sample[1]/(sample[2]+'.mp4'))
   peek=re.fullmatch('/'+re.escape(token)+'/amostra526/([a-f0-9]{32})/([012])',self.path)
   if peek and peek[1]==state.get('peek526'):
-   return media(self,video=Path(scratch.name)/'amostras526'/peek[1]/(peek[2]+'.mp4'))
+   return media(self,video=session549()/'amostras526'/peek[1]/(peek[2]+'.mp4'))
   if self.path.startswith('/'+token+'/live526/'):
    key=self.path.split('/')[-1]
    if not re.fullmatch('[a-f0-9]{20}',key):return self.send_error(404)
-   return media(self,video=Path(scratch.name)/('live-'+key+'.mp4'))
+   return media(self,video=session549()/('live-'+key+'.mp4'))
   if self.path.split('?')[0]=='/'+token+'/video':return media(self)
   if self.path.startswith('/'+token+'/img/') and self.path.split('/')[-1] in images:return self.reply(images[self.path.split('/')[-1]],'image/jpeg')
   if self.path!='/'+token or self.headers.get('Host')!=host:return self.send_error(404)

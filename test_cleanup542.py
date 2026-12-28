@@ -20,17 +20,65 @@ def test_cleanup():
    p.update(preview=dict(path=str(preview),stamp=e.stamp(preview)),final525=str(final))
    e.saveproject()
    e.projects['other']=dict(clips=[dict(path=str(screen))])
-   assert [i['kind'] for i in e.candidates525(final,{})[0]]==['Prévia']
+   assert [i['kind'] for i in e.candidates525(final,{})[0]]==['Prévia','Vídeo original']
    del e.projects['other']
    assert not e.local542(preview,preview,e.stamp(preview),'Prévia')
    e.cleanjob525('review525',{},[])
    plan=e.cleanup525
-   assert [r['kind'] for r in plan['rows']]==['Captura original','Prévia'],e.state
+   assert [r['kind'] for r in plan['rows']]==['Captura original','Prévia','Vídeo original'],e.state
    preview.write_bytes(b'changed')
    e.cleanjob525('erase525',plan,plan['rows'])
    assert all(f.exists() for f in [preview,phone,screen,final])
    e.cleanjob525('erase525',plan,plan['rows'][:1])
    assert not screen.exists() and final.exists() and preview.exists() and phone.exists(),e.state
    assert p['finished'] and e.appicon(True)!=e.appicon(False)
+   folder=root/'narracoes';folder.mkdir()
+   pending=e.pending549(e.current);pending.write_bytes(b'pending')
+   old=folder/'Voz_0000000000000000.wav';old.write_bytes(b'old')
+   p.update(mixTrack=str(old));e.saveproject()
+   raw,track,mix=[folder/('Voz_abcdef0123456789'+ext) for ext in ('.original.wav','.wav','.mp4')]
+   for path in (raw,track,mix):path.write_bytes(b'voice')
+   e.audio=track;e.result=mix
+   p.update(mixTrack=str(track),mix=str(mix),originalSpeech=str(raw))
+   e.saveproject()
+   e.projects['other']=dict(audio=str(old))
+   e.cleanjob525('review525',{},[])
+   plan=e.cleanup525
+   selection=[i for i in plan['rows'] if i['kind']=='Narração']
+   assert {Path(i['path']) for i in selection}=={pending,raw,track,mix}
+   raw.write_bytes(b'modified')
+   e.cleanjob525('erase525',plan,selection)
+   assert all(i.exists() for i in (pending,raw,track,mix))
+   e.cleanjob525('erase525',plan,[i for i in selection if i['path']!=str(raw)])
+   assert all(i.exists() for i in (final,phone,old,raw))
+   assert not any(i.exists() for i in (pending,track,mix)),e.state
+   assert e.audio is None and e.result is None
+   graphic=root/'drawing.png';sound=root/'audio.wav';cache=e.session549()/'live-abc.mp4'
+   for path in (graphic,sound,cache):path.write_bytes(b'original')
+   p.update(art534=str(graphic),cues=[[0,2,'hello']])
+   e.audio=sound
+   e.saveproject()
+   e.cleanjob525('review525',{},[])
+   plan=e.cleanup525
+   selected=[row for row in plan['rows'] if row.get('extra')]
+   assert {Path(row['src']) for row in selected}=={phone,graphic,sound,cache}
+   e.projects['other']['clips']=[dict(path=str(phone))]
+   e.cleanjob525('erase525',plan,selected)
+   assert all(x.exists() for x in (graphic,phone,sound,cache))
+   e.projects['other']['clips']=[]
+   e.cleanjob525('erase525',plan,selected)
+   assert not any(x.exists() for x in (graphic,phone,sound,cache)),e.state
+   assert final.exists() and old.exists() and raw.exists()
+   e.newproject('Tradicional')
+   project=e.projects[e.current]
+   original=root/'camera.mp4';original.write_bytes(b'camera')
+   e.files.append(original);e.stamps[original]=e.stamp(original)
+   project.update(final525=str(final),cues=[[0,1,'teste']])
+   e.saveproject()
+   e.cleanjob525('review525',{},[])
+   plan=e.cleanup525
+   assert [r['kind'] for r in plan['rows']]==['Vídeo original']
+   e.cleanjob525('erase525',plan,plan['rows'])
+   assert final.exists() and not original.exists() and not project.get('cues')
    print('Cleanup protection and selective erase OK')
 if __name__=='__main__':test_cleanup()

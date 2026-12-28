@@ -512,12 +512,14 @@ video::cue(.h92){font-size:var(--hook92)}
 <p id="cleanStatus" role="status"></p>
 <div id="cleanReview" hidden>
 <strong>Manter o MP4 final</strong><p id="cleanFinal"></p>
-<small>O MP4 final, a arte, a voz e os originais do celular no PC ficam guardados. Uma captura de tela pode ser o único original. Excluir a captura e sua cópia do Drive pode impedir a reedição. A exclusão é permanente, sem lixeira.</small>
+<small>O MP4 final e os arquivos usados em outros projetos ficam protegidos. A limpeza completa inclui os originais do celular no PC, capturas, arte, voz, legendas e arquivos temporários. Pode ser a única cópia. A exclusão é permanente, sem lixeira.</small>
 <h3>Selecione o que excluir</h3>
+<button type="button" onclick="toggleAll549(true)">Selecionar tudo, inclusive originais</button>
+<button type="button" onclick="toggleAll549(false)">Desmarcar tudo</button>
 <div id="cleanRows" style="max-height:32vh;overflow:auto"></div>
 <p id="cleanKept"></p>
 <strong id="cleanTotal"></strong>
-<p><label><input type="checkbox" id="cleanAck"> Conferi o MP4 final e aceito excluir os arquivos selecionados, inclusive capturas originais marcadas.</label></p>
+<p><label><input type="checkbox" id="cleanAck"> Conferi o MP4 final e aceito excluir os arquivos selecionados, inclusive os originais marcados.</label></p>
 <button id="cleanApply" class="primary" onclick="erase525()">Excluir selecionados e finalizar</button>
 </div>
 <div class="tools"><button onclick="begin525(true)">Escolher MP4 final</button><button onclick="begin525(false)">Revisar novamente</button><button id="stop525" hidden onclick="send('cancel')">Interromper</button></div>
@@ -608,7 +610,7 @@ video::cue(.h92){font-size:var(--hook92)}
 <label>Ritmo<select id="mode"><option value="pauses" selected>Uniforme sem pausas</option><option value="motion">Priorizar movimento</option><option value="uniform">Velocidade uniforme</option></select></label>
 <label id="paperControl" hidden>Priorizar traços que ficam na folha<select id="strength"><option value="off">Desligado · movimento original</option><option value="soft">Leve</option><option value="balanced" selected>Equilibrado</option><option value="strong">Forte · menos movimentos passageiros</option><option value="focus">Foco no desenho · reduzir gestos passageiros</option></select></label>
 <div class="top intro546"><div><b>Abertura inteligente</b><small id="selected546"></small></div><button onclick="compare546(0)">Comparar aberturas</button></div>
-<select hidden aria-label="Abertura inteligente" id="opening545"><option value="auto">Automática</option><option value="alt">Sugestão 2</option><option value="third">Sugestão 3</option><option value="more1">Sugestão 4</option><option value="more2">Sugestão 5</option><option value="more3">Sugestão 6</option><option value="off">Desligada</option><option value="legacy">Desligada · projeto anterior</option></select>
+<select hidden aria-label="Abertura inteligente" id="opening545"><option value="auto">Automática</option><option value="alt">De baixo para cima</option><option value="third">Três cortes</option><option value="more1">Sugestão 4</option><option value="more2">Sugestão 5</option><option value="more3">Sugestão 6</option><option value="off">Desligada</option><option value="legacy">Desligada · projeto anterior</option></select>
 <details class="extra542"><summary>Opções avançadas</summary>
 <label>Enquadramento<select id="fit"><option value="center">Centro da folha · recorta as laterais</option><option value="whole">Imagem inteira · sem recorte</option></select></label>
 <label>Salvar em</label><small id="dir"></small><button onclick="send('folder')">Escolher pasta</button></details><div class="exports542"><button onclick="run('preview')"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M6 3L20 12L6 21Z"/></svg>Prévia rápida</button> <button class="primary" onclick="run('full')"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M12 16V3M6 9L12 3L18 9M3 16V21H21V16"/></svg>Exportar 1080p</button></div></section></article><section id="trackBox" hidden><div class="top"><h2>Linha do tempo</h2><small id="trackNote"></small></div><div id="strip"></div>
@@ -1417,6 +1419,10 @@ function begin525(locate){
  if(!el('cleanup525').open)el('cleanup525').showModal()
  send(locate?'locate525':'review525',{pid:activeId})
 }
+function toggleAll549(on){
+ for(const cb of el('cleanRows').querySelectorAll('input'))cb.checked=on
+ el('cleanAck').checked=false;totals525()
+}
 function choices525(){
  return Array.from(el('cleanRows').querySelectorAll('input:checked'),x=>Number(x.value))
 }
@@ -1435,7 +1441,7 @@ el('cleanAck').onchange=totals525
 function erase525(){
  const r=reviewed525,items=choices525()
  if(!r||!items.length||!el('cleanAck').checked)return
- const names=items.map(i=>r.rows[i].kind+' · '+r.rows[i].name)
+ const names=items.filter(i=>r.rows[i].kind!=='Cache').map(i=>r.rows[i].kind+' · '+r.rows[i].name)
  if(!confirm('Excluir definitivamente '+items.length+' arquivo(s) de '+activeName+'?\n'+names.join('\n')+'\n'+el('cleanTotal').textContent+'\nEsta ação não pode ser desfeita.'))return
  el('cleanReview').hidden=true;reviewed525=null
  send('erase525',{pid:r.pid,nonce:r.nonce,items,confirmed:true})
@@ -1454,7 +1460,7 @@ function show525(d){
   const list=el('cleanRows');list.replaceChildren()
   r.rows.forEach((row,i)=>{
    const label=document.createElement('label'),cb=document.createElement('input'),where=document.createElement('small')
-   cb.type='checkbox';cb.value=i
+   cb.type='checkbox';cb.value=i;cb.checked=['Narração','Cache'].includes(row.kind)
    where.textContent=row.where
    label.style.cssText='display:block;padding:9px 0;border-bottom:1px solid var(--line)'
    label.append(cb,' '+row.kind+' · '+units(row.size)+' · '+row.name,document.createElement('br'),where)
@@ -1545,7 +1551,7 @@ function update546(d,op){
  for(let i=0;i<3;i++){
   const k=batch546*3+i,choice=names546[k],card=document.createElement('article')
   const v=document.createElement('video'),b=document.createElement('button'),title=document.createElement('b')
-  title.textContent=['Dois detalhes','Do todo ao detalhe','Três cortes'][i]
+  title.textContent=['Do alto ao centro','De baixo para cima','Três cortes'][i]
   v.src=location.pathname+'/open546/'+d.compare546+'/'+i;v.controls=true;v.playsInline=true;v.muted=!d.sound546;v.preload='auto'
   v.onloadedmetadata=()=>showCaption();v.onended=()=>{v.currentTime=0}
   v.setAttribute('aria-label',title.textContent)

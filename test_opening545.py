@@ -19,7 +19,7 @@ def test():
    if digital:st.update(art534=str(art),pairs531={str(f):dict(path=str(f),begin=0,end=15,speed=1,shift=0)})
    out,n=e.export([f],root,seconds=10,ending=2,mode='motion',quality='preview',stats=st,opening545='auto')
    print(digital,n,st.get('clock534',{}).get('points545'))
-   assert n==300 and len(st['frames545'])==91 and st['frames545'][300]!=st['frames545'][270]
+   assert n==300 and not any(60<k<=105 for k in st['frames545']) and st['frames545'][300]!=st['frames545'][270]
    def read(path):
     return np.frombuffer(ff('-i',path,'-vf','scale=90:160,format=gray','-threads','1','-f','rawvideo','-'),'u1').reshape(-1,160,90)
    prev=read(out)
