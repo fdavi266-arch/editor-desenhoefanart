@@ -706,8 +706,11 @@ video::cue(.h92){font-size:var(--hook92)}
 <dialog id="compareDialog546" aria-label="Comparar aberturas">
 <div class="top"><h2>Comparar aberturas</h2><button onclick="el('compareDialog546').close()">Fechar</button></div>
 <div class="fields">
-<label>Duração<select id="length601" onchange="compare546(batch546)"><option value="1">1 segundo</option><option value="2">2 segundos</option><option value="3" selected>3 segundos</option></select></label>
+<label>Duração<select id="length601" onchange="change603()"><option value="sync">Sincronizar com a narração</option><option value="1">1 segundo</option><option value="2">2 segundos</option><option value="3" selected>3 segundos</option><option value="manual">Ajuste manual</option></select></label>
 <label>Região do desenho<select id="zone601" onchange="compare546(batch546)"><option value="auto">Automática</option><option value="top">Parte superior</option><option value="middle">Centro</option><option value="left">Esquerda</option><option value="right">Direita</option><option value="lower">Parte inferior</option></select></label></div>
+<label id="adjust603" hidden>Início do timelapse em segundos (0,5 a 12)
+<input id="time603" type="number" min="0.5" max="12" step="0.01" value="3" onchange="compare546(batch546)"></label>
+<small id="hint603"></small>
 <small>Detalhes das gravações · O desenho completo fica para o encerramento. As regiões são aproximadas.</small>
 <p id="compareNote546"  role="status"></p>
 <progress hidden id="progress546" max="100"></progress>
@@ -1572,8 +1575,17 @@ function clear546(){
  for(const v of el('options546').querySelectorAll('video')){v.pause();v.removeAttribute('src');v.load()}
  el('options546').replaceChildren()
 }
-dialog546.onclose=()=>{clear546();waiting546=false}
-function intro601(){return {seconds:Number(el('length601').value)||3,region:el('zone601').value||'auto'}}
+dialog546.onclose=()=>{clear546();waiting546=false;for(const id of ['length601','time603','zone601'])el(id).disabled=false}
+function intro601(){
+ const mode=el('length601').value,region=el('zone601').value||'auto'
+ if(mode==='sync')return {...(aiState.sync603||{seconds:3,mode:'sync',fallback:true}),region}
+ if(mode==='manual')return {seconds:Math.round(Number(el('time603').value)*30)/30,region,mode}
+ return {seconds:Number(mode)||3,region}
+}
+function change603(){
+ if(el('length601').value==='manual')el('time603').value=(aiState.sync603?.seconds||3).toFixed(2)
+ compare546(batch546)
+}
 function label546(){
  el('selected546').textContent=el('opening545').selectedOptions[0]?.textContent||'Automática'
 }
@@ -1587,11 +1599,16 @@ function choose546(value){
 function compare546(batch){
  if(pending||waiting546)return
  if(!dialog546.open){
-  el('length601').value=String(aiState.intro601?.seconds||3)
+  el('length601').value=aiState.intro601?.mode||String(aiState.intro601?.seconds||3)
+  el('time603').value=(aiState.intro601?.seconds||3).toFixed(2)
   el('zone601').value=aiState.intro601?.region||'auto'
   dialog546.showModal()
  }
  const setNote=msg=>el('compareNote546').textContent=msg
+ const h=intro601()
+ el('adjust603').hidden=h.mode!=='manual'
+ el('hint603').textContent=h.mode==='sync'?(h.fallback?'Sem apresentação identificada nos primeiros 12 s. Gere legendas sincronizadas ou ajuste manualmente. Usando 3 s.':'Início estimado pelas legendas em '+h.seconds.toFixed(2)+' s. Para refinar, use Ajuste manual.'):''
+ if(h.mode==='manual'&&(!el('time603').checkValidity()||!el('time603').value)){clear546();el('time603').reportValidity();return}
  if(!peekData?.files.length){setNote('Adicione os vídeos para comparar. Você também pode escolher o modo automático ou desligar a abertura.');return}
  for(const k of ['seconds','ending']){
   if(!el(k).checkValidity()||!el(k).value){dialog546.close();el(k).reportValidity();return}
@@ -1610,10 +1627,11 @@ function update546(d,op){
  el('stop546').hidden=el('progress546').hidden=!busy
  el('progress546').value=d.progress||0
  el('compareNote546').textContent=d.msg
+ for(const id of ['length601','time603','zone601'])el(id).disabled=!!busy
  if(busy)return
  waiting546=false
  if(!d.compare546||d.taskLabel!=='Aberturas')return
- el('compareNote546').textContent=intro601().seconds+' s por opção · '+(d.sound546?'Com áudio':'Sem áudio')+(capValid&&el('capOn').checked?' e legendas':'')+' · Clique para reproduzir.'
+ el('compareNote546').textContent=Number((d.time603||intro601().seconds).toFixed(2))+' s por opção · '+(d.sound546?'Com áudio':'Sem áudio')+(capValid&&el('capOn').checked?' e legendas':'')+' · Clique para reproduzir.'
  const list=el('options546')
  for(let i=0;i<3;i++){
   const k=batch546*3+i,choice=names546[k],card=document.createElement('article')

@@ -945,12 +945,27 @@ def plan601(files,seq,cuts,fit,stats,resolve,variant,focus):
   stages.sort(key=lambda box:box[:2])
  if unused():action.append(pick(unused(),True))
  if unused():mystery.append(pick(unused()))
- return (mystery,action,stages)[variant%3]
+ selected=(mystery,action,stages)[variant%3]
+ seconds=stats.get('seconds601',3)
+ if seconds>3:
+  minimum=int(np.ceil(seconds/3))
+  desired=int(np.ceil(seconds/2))
+  while len(selected)<desired:
+   pool=[v for v in options if all(v[2][0]!=j or abs(v[2][1]-at)>=90 for j,at,*_ in selected)]
+   if not pool:break
+   selected.append(pick(pool,variant%3==1))
+  if len(selected)<minimum:
+   raise ValueError('Poucos detalhes diferentes para o gancho. Escolha outra região ou reduza a duração.')
+  if variant%3==2:selected.sort(key=lambda box:box[:2])
+ return selected
 
 class Head601(dict):
  # Store full-resolution inserts on disk, never a 280 MB queue in RAM.
  def __init__(self,frames,stream,size):
   super().__init__(frames);self.stream=stream;self.size=size
+ def __getitem__(self,key):
+  if key not in self:raise KeyError(key)
+  return self.get(key)
  def get(self,key,default=None):
   v=super().get(key,default)
   if type(v)!=int:return v
@@ -963,7 +978,9 @@ def motion601(files,seq,cuts,fit,stats,resolve,width,variant):
  frames=stats.setdefault('frames545',{})
  # Never retain a whole-art fallback in the opening.
  for k in range(length-53,length+1):frames.pop(k,None)
- n=stats.get('seconds601',3)*30
+ n=round(stats.get('seconds601',3)*30)
+ if n>length-max(clock.get('tail545',0),stats.get('end534',0))-30:
+  raise ValueError('Reduza a abertura para deixar espaço para o processo e o encerramento.')
  stats['head601']=n
  focus=stats.get('focus601')
  label=[variant,n,focus,602]
@@ -1339,7 +1356,7 @@ class RetryCPU(Exception):pass
 
 def export(files,folder,*args,render_gpu=False,**kw):
  stats=kw.get('stats')
- if stats and stats.get('auto600') and kw.get('quality','full')=='full' and kw.get('opening545') in OPENINGS546:
+ if stats and stats.get('auto600') and (kw.get('quality','full')=='full' or stats.get('seconds601',3)>3) and kw.get('opening545') in OPENINGS546:
   with tempfile.TemporaryFile() as stream:
    stats['_headFile601']=stream
    try:return render601(files,folder,*args,render_gpu=render_gpu,**kw)
@@ -1366,7 +1383,7 @@ def _export(files,folder,seconds=59,ending=4,mode='motion',fit='center',audio=No
  if stats is None:stats={}
  stats.pop('frames545',None)
  smart=opening545 in OPENINGS546
- pairs=(stats or {}).get('pairs531',{})
+ pairs=stats['pairs531']=dict(stats.get('pairs531',{}))
  for name,pair in list(pairs.items()):pairs[name]=dict(pair,phoneCrop=cuts.get(Path(pair['path'])),version538=1)
  origins=[0]*len(files)
  scores=[None]*len(files)
@@ -1455,6 +1472,13 @@ def _export(files,folder,seconds=59,ending=4,mode='motion',fit='center',audio=No
    overlay.update(zip(lefts,values))
  frames=stats.get('frames545',{})
  if frames and frame_plan is None:retain545(seq,stats)
+ elif frames and stats.get('head601',0)>90 and not stats.get('noDetail601') and 'compare546' not in stats:
+  # Rebuild from the same selected frames, keeping the ending and the voice clock.
+  clock=stats['clock534']
+  if clock.get('reserved603')!=stats['head601']:
+   retain545(seq,stats)
+ if frames and stats.get('head601') and not stats.get('noDetail601'):
+  stats['clock534']['reserved603']=stats['head601']
  if stats.get('auto600') or stats.get('clock534',{}).get('crop600'):
   cuts=prepare600(files,seq,stats,cuts,fit,resolve,frame_plan)
  clock=(stats or {}).get('clock534',{}).get('left')

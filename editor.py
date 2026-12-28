@@ -354,7 +354,7 @@ def review600(prev,path,track,stats=None):
   data=stats or {}
   report.update(crops=len((prev.get('clock534') or {}).get('crop600',{})),
                 filtered=data.get('filtered600',0),digital=bool(pairs531() or p.get('digital528')))
-  if stats is not None and (p.get('prefs') or {}).get('opening545') in engine.OPENINGS546 and (data.get('noDetail601') or not data.get('frames545')):
+  if stats is not None and (p.get('prefs') or {}).get('opening545') in engine.OPENINGS546 and (data.get('noDetail601') or not (data.get('frames545') or data.get('head601'))):
    report['warnings'].append('Sem detalhe seguro para abrir. Mantive a gravação.')
  if track:
   report['voiceEnd']=sound600(path)
@@ -416,7 +416,7 @@ def work(options):
            and all(source(f) or drive_ready(f) for f in files))
   if (options['quality']=='preview' and prev and not prev.get('layout600') and not projects[current].get('manual')
       and options.get('opening545') in engine.OPENINGS546 and all(source(f) or drive_ready(f) for f in files)):refresh=True
-  rebuilding=bool(prev and prev.get('ids') and (prev.get('pending601') or not prev.get('layout602')) and all(source(f) or drive_ready(f) for f in files))
+  rebuilding=bool(prev and prev.get('ids') and pending603(projects[current],prev) and all(source(f) or drive_ready(f) for f in files))
   if rebuilding:refresh=False
   if options['quality']=='preview' and not rebuilding and not refresh and reuse_preview(prev,track):
    review600(prev,result,track)
@@ -434,7 +434,7 @@ def work(options):
    if pair.get('recovered533'):continue
    if stamp(Path(pair['path']))!=pair['stamp']:raise ValueError('Vídeo do celular ausente ou alterado. Reconecte a unidade ou vincule o celular novamente.')
   stats={'auto600':True,'digital600':projects[current].get('digital528',False),'analysis549':set(),'pairs531':pairs,'tails533':tails,'report':lambda text:state.update(diagnostic522=text)}
-  stats.update(spec601(intro601(projects[current].get('intro601',{}))))
+  stats.update(spec601(resolved603(projects[current])))
   stats['native545']=session549()/('native545-'+timeline(True)+'.npy')
   art=projects[current].get('art534')
   if art and options.get('ending',4):
@@ -474,7 +474,7 @@ def work(options):
     if not rebuilding:projects[current].update(basePreview=None,manual=[])
     # A rebuilt preview has its own audio and replaces the previous visual mix.
     projects[current].pop('mix',None)
-    projects[current]['preview']=dict(layout602=True,layout600=True,layout549=True,selection=521,clock534=stats.get('clock534'),sound=audio_id(track),ids=[row[:n] for row,n in zip(stats['ids'],stats['segments'])],path=str(result),stamp=stamp(result),timeline=timeline(),seconds=count/30,segments=stats.get('segments',[]))
+    projects[current]['preview']=dict(frames603=round(stats["seconds601"]*30),layout602=True,layout600=True,layout549=True,selection=521,clock534=stats.get('clock534'),sound=audio_id(track),ids=[row[:n] for row,n in zip(stats['ids'],stats['segments'])],path=str(result),stamp=stamp(result),timeline=timeline(),seconds=count/30,segments=stats.get('segments',[]))
     saveproject()
    state.update(msg='Conferindo a montagem e o áudio…')
    review600(projects[current]['preview'],result,track,stats)
@@ -1552,11 +1552,12 @@ def impact545(p,position):
  if p.get('prefs',{}).get('opening545') not in engine.OPENINGS546:return {}
  result={}
  geo=geometry539(p) if position=='middle' else []
+ duration=resolved603(p)['seconds']
  for i,(a,b,text) in enumerate(p.get('cues',[])):
-  if a>=p.get('intro601',{}).get('seconds',3):break
+  if a>=duration:break
   limit=min(92,round(p.get('fontSize',58)*1.28))
   if geo:
-   spaces=[space for start,stop,y,space in geo[i] if start<3 and space>=120]
+   spaces=[space for start,stop,y,space in geo[i] if start<duration and space>=120]
    if spaces:limit=min(limit,max(38,int((min(spaces)-24)/2.7)))
   font,lines=fit524(text,limit)
   words=lines.split()
@@ -1590,7 +1591,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
  common,events=placements539(p,position)
  impact=impact545(p,position)
- duration=p.get('intro601',{}).get('seconds',3)
+ duration=resolved603(p)['seconds']
  for start,stop,lines,y,i in events:
   for a,b in ((start,min(duration,stop)),(max(duration,start),stop)):
    if b<=a or fmt(a)==fmt(b):continue
@@ -1649,7 +1650,7 @@ def current_mix(p):
 def ai_panel():
  p=projects.get(current,{})
  prev=preview_info()
- return dict(intro601=intro601(p.get('intro601',{})),pending601=bool(prev and (prev.get('pending601') or not prev.get('layout602'))),review600=report600(p,prev),canTrim=bool(prev and prev.get('ids')),manual=len(p.get('manual',[])),tail=p.get('tail',2),reuse=bool(p.get('mixTrack')),segments=prev.get('segments',[]) if prev and not recovered533() else [],previewID=hashlib.sha256(up.encode(prev)).hexdigest()[:20] if prev else '',key=bool(ai_key),saved=ai_vault.exists(),length=prev['seconds'] if prev else 0,
+ return dict(sync603=resolved603(p,{'mode':'sync'}),intro601=resolved603(p),pending601=bool(pending603(p,prev)),review600=report600(p,prev),canTrim=bool(prev and prev.get('ids')),manual=len(p.get('manual',[])),tail=p.get('tail',2),reuse=bool(p.get('mixTrack')),segments=prev.get('segments',[]) if prev and not recovered533() else [],previewID=hashlib.sha256(up.encode(prev)).hexdigest()[:20] if prev else '',key=bool(ai_key),saved=ai_vault.exists(),length=prev['seconds'] if prev else 0,
   script=p.get('script',''),voice=p.get('voice',up.cfg.get('favorite','Puck')),
   director=profile(p.get('director')),sample=ai_sample.name if ai_sample else '',
   spoken=p.get('spoken','') if p.get('mixTrack') else '',speaker=p.get('speaker'),savedFeel=p.get('direction518',delivery(p))[-1],
@@ -2260,7 +2261,44 @@ def peek_job526(f,local,fit,duration,key):
  finally:
   with lock:state.update(busy=False)
 
+def transition603(cues):
+ import unicodedata
+ words=[];times=[]
+ for a,b,line in cues:
+  tokens=re.findall('[a-z0-9]+',unicodedata.normalize('NFD',line.casefold()).encode('ascii','ignore').decode())
+  weights=[1+len(w) for w in tokens]
+  elapsed=0
+  for w,size in zip(tokens,weights):
+   words.append(w);times.append(a+(b-a)*elapsed/sum(weights))
+   elapsed+=size
+ phrase=re.compile(r'(?:(?:e )?(?:hoje |agora |nesse video |neste video )?(?:eu )?(?:(?:vou |vim |quero |decidi )(?:te mostrar como )?desenhar|(?:estou|to) desenhando)|(?:o |a )?(?:personagem|desenho|arte) (?:de hoje|que (?:eu )?(?:(?:estou|to) desenhando|vou desenhar|desenho)))\b')
+ for i,t in enumerate(times):
+  if t>12:break
+  if phrase.match(' '.join(words[i:i+12])):
+   return round(t*30)/30 if t>=.5 else None
+
+def resolved603(p,d=None):
+ head=intro601(p.get('intro601',{}) if d is None else d)
+ if head.get('mode')!='sync':return head
+ t=None
+ if audio and p.get('cues') and p.get('cueKey')==cap_key(p):
+  t=transition603(p['cues'])
+ return dict(head,seconds=t or 3,fallback=not t)
+
+def pending603(p,prev):
+ if not prev:return False
+ if prev.get('pending601') or not prev.get('layout602'):return True
+ if (p.get('prefs') or {}).get('opening545') not in engine.OPENINGS546:return False
+ head=resolved603(p)
+ return head.get('mode')=='sync' and prev.get('frames603')!=round(head['seconds']*30)
+
 def intro601(d):
+ mode=d.get('mode')
+ if mode in ('sync','manual'):
+  t=3 if mode=='sync' else float(d.get('seconds',3))
+  if not .5<=t<=12:raise ValueError('Escolha um tempo entre 0,5 e 12 segundos.')
+  fixed=intro601(dict(seconds=3,region=d.get('region','auto')))
+  return dict(fixed,seconds=round(t*30)/30,mode=mode)
  seconds=int(d.get('seconds',3))
  region=d.get('region','auto')
  if seconds not in (1,2,3) or region not in ('auto','top','middle','lower','left','right'):
@@ -2308,10 +2346,10 @@ def start546(d):
  if not all(inputs.values()) and not d.get('download'):raise ValueError('Confirme o uso temporário do Drive.')
  opts=preferences(up.cfg.get('prefs') or defaults)
  signature=timeline(True)
- key=hashlib.sha256(up.encode([current,signature,batch,602,intro601(d.get('intro601',{})),audio_id(audio),edit_signature()])).hexdigest()[:32]
+ key=hashlib.sha256(up.encode([current,signature,batch,603,resolved603(projects[current],d.get('intro601',{})),audio_id(audio),edit_signature()])).hexdigest()[:32]
  engine.stop.clear()
  state.update(busy=True,taskKind='video',taskLabel='Aberturas',progress=0,msg='Preparando comparação…')
- threading.Thread(target=compare546,args=(inputs,opts,signature,key,batch,intro601(d.get('intro601',{}))),daemon=True).start()
+ threading.Thread(target=compare546,args=(inputs,opts,signature,key,batch,resolved603(projects[current],d.get('intro601',{}))),daemon=True).start()
 
 def compare546(inputs,opts,signature,key,batch,head=None):
  head=head or intro601({})
@@ -2358,7 +2396,7 @@ def compare546(inputs,opts,signature,key,batch,head=None):
      saveproject()
     dest.mkdir(exist_ok=True)
     for i,out in enumerate(outputs):out.replace(dest/(str(i)+'.mp4'))
-  state.update(compare546=key,sound546=bool(track),msg=f'''Aberturas prontas · {head['seconds']} s cada''',progress=100)
+  state.update(compare546=key,sound546=bool(track),time603=head['seconds'],fallback603=head.get('fallback',False),msg=f'''Aberturas prontas · {head['seconds']} s cada''',progress=100)
  except engine.Cancelled:state.update(msg='Comparação cancelada.',progress=0)
  except Exception as exc:state.update(msg='Não foi possível comparar. '+str(exc),progress=0)
  finally:
