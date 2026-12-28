@@ -972,6 +972,121 @@ class Head601(dict):
   self.stream.seek(v)
   return self.stream.read(self.size)
 
+def photo608(path,variant,focus):
+ # Detect contrast on a thumbnail, but crop the original after EXIF rotation.
+ p=sp.run([FF,'-hide_banner','-threads','2','-filter_threads','1','-i',str(path),
+  '-vf','showinfo=checksum=0,scale=240:240:flags=area,format=rgba','-frames:v','1','-threads:v','1','-f','rawvideo','-'],
+  capture_output=True,timeout=25,check=True,creationflags=getattr(sp,'CREATE_NO_WINDOW',0))
+ m=re.search(rb'Parsed_showinfo[^\n]*\bs:(\d+)x(\d+)',p.stderr)
+ if not m:return []
+ sw,sh=map(int,m.groups())
+ a=np.frombuffer(p.stdout,'u1').reshape(240,240,4).astype('float32')
+ g=255-(255-a[:,:,:3].mean(2))*a[:,:,3]/255
+ edge=np.maximum(abs(np.diff(g,axis=0,prepend=g[:1])),abs(np.diff(g,axis=1,prepend=g[:,:1])))
+ edge[:10]=edge[-10:]=0;edge[:,:10]=edge[:,-10:]=0
+ edge=np.clip(edge-12,0,90)
+ if (edge>0).sum()<40 or min(sw,sh)<360:return []
+ w=min(1080,sw//4*2);h=min(1920,sh//4*2)
+ ww=max(2,round(240*w/sw));hh=max(2,round(240*h/sh))
+ total=edge.sum()
+ boxes=[]
+ for y in range(0,241-hh,5):
+  for x in range(0,241-ww,5):
+   area=edge[y:y+hh,x:x+ww]
+   if not .015*total<=area.sum()<=.78*total:continue
+   cx=(x+ww/2)/240;cy=(y+hh/2)/240
+   fx,fy=(focus[0]/1000,focus[1]/1000) if focus else (.5,.6 if variant else .36)
+   score=area.mean()*(1+area[hh//4:3*hh//4,ww//4:3*ww//4].mean()/50)/(1+(8 if focus else 2)*((cx-fx)**2+(cy-fy)**2))
+   boxes.append((score,2*int(min(sw-w,x*sw/240)/2),2*int(min(sh-h,y*sh/240)/2)))
+ result=[]
+ for _,x,y in sorted(boxes,reverse=True):
+  if any(abs(x-X)<w*.62 and abs(y-Y)<h*.62 for _,_,X,Y,_,_ in result):continue
+  result.append([-1,0,x,y,w,h])
+  if len(result)==3:break
+ return result
+
+def still608(path,box,width):
+ x,y,w,h=box
+ # Never enlarge a photo detail, even when its height cannot fill 9:16.
+ dw=max(2,w*width//2160*2);dh=max(2,h*width//2160*2)
+ vf=f'format=rgba,crop={w}:{h}:{x}:{y},scale={dw}:{dh}:flags=lanczos,format=rgba'
+ raw=sp.check_output([FF,'-v','error','-threads','2','-filter_threads','1','-i',str(path),'-vf',vf,'-frames:v','1','-threads:v','1','-f','rawvideo','-'],timeout=30,creationflags=getattr(sp,'CREATE_NO_WINDOW',0))
+ a=np.frombuffer(raw,'u1').reshape(dh,dw,4)
+ height=width*16//9
+ canvas=np.zeros((height,width,3),'u1')
+ j=(height-dh)//2;i=(width-dw)//2
+ canvas[j:j+dh,i:i+dw]=255-((255-a[:,:,:3]).astype('uint16')*a[:,:,3:4]+127)//255
+ return still545(canvas,width)
+
+def track608(gray,anchor,digital):
+ # Estimate the contact point from newly dark pixels near persistent strokes.
+ # Reject global changes, track locally, ease back on lost contact.
+ a=gray.astype('int16')
+ home=np.clip(np.asarray(anchor,float),.44,.56)
+ pos=home.copy();last=np.asarray(anchor,float)
+ trail=[];lost=0
+ for k,frame in enumerate(a):
+  prev=a[max(0,k-1)]
+  after=a[min(len(a)-1,k+1)]
+  delta=prev-frame
+  mask=(delta>16)&(frame<190)
+  if not digital:mask&=(frame<130)|(after<180)
+  y,x=np.where(mask)
+  target=home
+  if 1<=len(x)<.065*frame.size:
+   pts=np.stack((x,y),axis=1)/160
+   distance=np.linalg.norm(pts-last,axis=1)
+   scores=(1+(after[y,x]<165)*2)*np.minimum(delta[y,x],100)/(1+120*distance**2)
+   if distance.min()<min(.38,.19+.04*lost):
+    best=pts[scores.argmax()]
+    near=np.linalg.norm(pts-best,axis=1)<.04
+    last=np.average(pts[near],axis=0,weights=scores[near])
+    target=np.clip(last,.44,.56);lost=0
+   else:lost+=1
+  else:lost+=1
+  if lost in (1,2):target=pos
+  if lost>4:last=np.asarray(anchor,float)
+  pos+=np.clip((target-pos)*.42,-.012,.012)
+  trail.append(pos.copy())
+ return np.asarray(trail)
+
+def camera608(path,at,crop,take,anchor,digital):
+ vf=crop+'fps=10,scale=160:160:flags=area,format=gray'
+ try:
+  raw=sp.check_output([FF,'-v','error','-threads','2','-filter_threads','1','-ss',str(at/30),'-i',str(path),'-an','-vf',vf,'-frames:v',str((take+2)//3),'-threads:v','1','-f','rawvideo','-'],timeout=15,stderr=sp.DEVNULL,creationflags=getattr(sp,'CREATE_NO_WINDOW',0))
+  return track608(np.frombuffer(raw,'u1').reshape(-1,160,160),anchor,digital)
+ except (sp.SubprocessError,OSError,ValueError):return []
+
+def pan608(values,axis):
+ # Interpolate between the 10 Hz samples at render time.
+ s=f'{values[0]:.6f}'
+ for k,d in enumerate(np.diff(values)):
+  if abs(d)>.00005:s+=f'{d:+.6f}*clip(n/3-{k},0,1)'
+ return f"'clip(({s})*i{axis}-o{axis}/2,0,i{axis}-o{axis})'"
+
+def video608(path,at,crop,take,width,pair,anchor,mode):
+ height=width*16//9
+ top=height*13//20 if pair else height
+ track=camera608(path,at,crop,take,anchor,bool(pair)) if mode==1 else []
+ if not len(track):track=np.array([anchor])
+ x=pan608(track[:,0],'w');y=pan608(track[:,1],'h')
+ # 88% of the user crop = 1.136x. Mystery hides rows without enlarging further.
+ fraction=.44 if mode==0 else .88
+ scale='fast_bilinear' if width==270 else 'lanczos'
+ vf=crop+f'fps=30,crop=ceil(iw*.44)*2:ceil(ih*{fraction/2})*2:{x}:{y},'
+ vf+=f'scale={width}:{top}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags={scale},pad={width}:{top}:(ow-iw)/2:(oh-ih)/2:black,setsar=1,format=yuv420p'
+ args=['-v','error','-threads',2,'-filter_threads',1,'-ss',f'{at/30:.6f}','-i',path]
+ if pair:
+  speed=float(pair['speed']);shift=float(pair['shift'])-int(pair.get('delay',0))/1000
+  if not .95<=speed<=1.05 or not -10<shift<200:raise ValueError('Confira a sincronia do celular.')
+  start=at/30*speed+shift
+  bottom=height-top
+  phone=f'setpts=(PTS-STARTPTS+{max(0,-start):.6f}/TB)/{speed:.10f},fps=30:start_time=0,'+framing(pair.get('phoneCrop'))
+  phone+=f'scale={width}:{bottom}:force_original_aspect_ratio=increase:force_divisible_by=2:flags={scale},crop={width}:{bottom},setsar=1,format=yuv420p,tpad=stop_mode=clone:stop_duration=1'
+  args+=['-threads',2,'-ss',max(0,start),'-i',pair['path'],'-filter_complex_threads',1,'-filter_complex',f'[0:v]setpts=PTS-STARTPTS,{vf}[a];[1:v]{phone}[b];[a][b]vstack=shortest=1[out]','-map','[out]']
+ else:args+=['-vf',vf]
+ return launch(args+['-an','-frames:v',take,'-threads:v',1,'-f','rawvideo','-'],stdout=sp.PIPE,stderr=sp.DEVNULL)
+
 def motion601(files,seq,cuts,fit,stats,resolve,width,variant):
  clock=stats["clock534"]
  length=sum(map(len,seq))
@@ -983,7 +1098,8 @@ def motion601(files,seq,cuts,fit,stats,resolve,width,variant):
   raise ValueError('Reduza a abertura para deixar espaço para o processo e o encerramento.')
  stats['head601']=n
  focus=stats.get('focus601')
- label=[variant,n,focus,602]
+ art=stats.get('art534') if variant%3==0 else None
+ label=[variant,n,focus,608,str(art),Path(art).stat().st_mtime_ns if art else 0]
  plan=clock.get('plan601') if clock.get('style601')==label else None
  if width!=1080 and 'heads604' in stats:
   import hashlib
@@ -1008,7 +1124,10 @@ def motion601(files,seq,cuts,fit,stats,resolve,width,variant):
    except OSError:pass
   stats['store604']=store604
  if plan is None:
-  plan=plan601(files,seq,cuts,fit,stats,resolve,variant,focus)
+  plan=photo608(art,variant,focus) if art else []
+  if plan:plan=plan[:max(2,int(np.ceil(n/45)))]
+  if not plan:plan=plan601(files,seq,cuts,fit,stats,resolve,variant,focus)
+  if variant==5:plan=plan[::-1]
   clock.update(style601=label,plan601=plan)
  if not plan:
   record(stats,'Sem detalhe seguro. Mantido o processo original.')
@@ -1022,13 +1141,20 @@ def motion601(files,seq,cuts,fit,stats,resolve,width,variant):
  for k,(j,at,x,y,w,h0) in enumerate(plan):
   check()
   take=n*(k+1)//len(plan)-offset
-  f=files[j];digital=str(f) in stats.get('pairs531',{})
+  if j==-1:
+   data=still608(art,(x,y,w,h0),width)
+   pointer=stream.tell() if stream else data
+   if stream:stream.write(data)
+   for i in range(take):
+    frames[length-offset]=pointer;offset+=1
+   continue
+  f=files[j];pair=stats.get('pairs531',{}).get(str(f))
   path=resolve(f) if resolve else f
-  crop=framing(cuts.get(f,'whole' if digital else fit))
-  vf=crop+f'crop=trunc(iw*{w}/320)*2:trunc(ih*{h0}/320)*2:trunc(iw*{x}/320)*2:trunc(ih*{y}/320)*2,'
-  scaling='fast_bilinear' if width==270 else 'lanczos'
-  vf+=f'fps=30,scale={width}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags={scaling},pad={width}:{h}:(ow-iw)/2:(oh-ih)/2:black,setsar=1,format=yuv420p'
-  proc=launch(['-v','error','-threads',2,'-filter_threads',1,'-ss',f'{at/30:.6f}','-i',path,'-an','-vf',vf,'-frames:v',take,'-threads:v',1,'-f','rawvideo','-'],stdout=sp.PIPE,stderr=sp.DEVNULL)
+  if pair and hasattr(resolve,'paired533'):pair=resolve.paired533(f,pair)
+  crop=framing(cuts.get(f,'whole' if pair else fit))
+  if variant%3==2:_,_,x,y,w,h0=plan[0]
+  anchor=((x+w/2)/160,(y+h0/2)/160)
+  proc=video608(path,at,crop,take,width,pair,anchor,variant%3)
   try:
    for i in range(take):
     check();data=proc.stdout.read(size)

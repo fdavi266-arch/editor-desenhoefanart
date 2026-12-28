@@ -441,7 +441,7 @@ def work(options):
   stats.update(spec601(resolved603(projects[current])))
   stats['native545']=session549()/('native545-'+timeline(True)+'.npy')
   art=projects[current].get('art534')
-  if art and options.get('ending',4):
+  if art and (options.get('ending',4) or options.get('opening545') in ('auto','more1')):
    if not stamp(Path(art)):raise ValueError('Localize o desenho final ou retire a imagem.')
    stats.update(art534=art,artKey534=(art,stamp(Path(art))))
   if options['quality']=='preview':
@@ -2450,7 +2450,7 @@ def compare546(inputs,opts,signature,key,batch,head=None):
    for old in root.iterdir():
     if old.name!=key and old.is_dir() and old.stat().st_mtime<time.time()-900:shutil.rmtree(old,ignore_errors=True)
    pairs=pairs531();order,tails=render533(pairs)
-   art=projects[current].get('art534') if opts.get('ending') else None
+   art=projects[current].get('art534')
    if art and not stamp(Path(art)):raise ValueError('Localize o desenho final ou retire a imagem.')
    for pair in pairs.values():
     if not pair.get('recovered533') and stamp(Path(pair['path']))!=pair['stamp']:raise ValueError('Confira o vídeo vinculado do celular.')

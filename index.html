@@ -615,7 +615,7 @@ video::cue(.h92){font-size:var(--hook92)}
 <div class="row"><button onclick="send('audio')">Importar áudio</button><button id="mute" onclick="send('mute')">Retirar áudio</button></div><small id="sound"></small>
 </section><section><h2><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4l16 16M4 20L20 4M7 5a3 3 0 1 1-6 0 3 3 0 0 1 6 0M7 19a3 3 0 1 1-6 0 3 3 0 0 1 6 0"/></svg>Montagem</h2>
 <div class="fields"><label>Limite (s)<input id="seconds" type="number" min="10" max="60" value="59"></label><label>Final (s)<input id="ending" type="number" min="0" max="8" value="4"></label></div>
-<div class="row" id="legacyArt545"><button onclick="send('art534')">+ Importar desenho finalizado</button><button id="clear534" onclick="send('clear534')" hidden>Retirar imagem</button></div>
+<div class="row" id="legacyArt545"><button onclick="send('art534')">+ Importar foto do desenho</button><button id="clear534" onclick="send('clear534')" hidden>Retirar imagem</button></div>
 <small id="art534"></small>
 
 <label>Ritmo<select id="mode"><option value="pauses" selected>Uniforme sem pausas</option><option value="motion">Priorizar movimento</option><option value="uniform">Velocidade uniforme</option></select></label>
@@ -1783,9 +1783,9 @@ async function send(op,more={}){
  try{let r=await fetch(location.pathname,{method:'POST',headers:{'X-Editor':'local'},body:JSON.stringify({op,...more})});let d=await r.json();
  if(op==='exit'&&d.closing){document.querySelectorAll('dialog[open]').forEach(n=>n.close());if(d.window)window.close();poll=dirty=false;document.querySelector('main').textContent='Editor encerrado. Você pode fechar esta aba.';return}
  if(initial){el('window').checked=d.window;el('dark').checked=d.dark;document.body.classList.toggle('night',d.dark)}
- el('legacyArt545').hidden=el('art534').hidden=!d.art534||d.digital528
+ el('legacyArt545').hidden=el('art534').hidden=!!d.digital528
  el('clear534').hidden=!d.art534
- el('art534').textContent=d.art534?d.art534+' · Imagem completa no tempo final. Use 0 s para desativar. Mantenha o arquivo no PC.':'PNG, JPG ou WebP opcional · O final já está incluído no limite do vídeo.'
+ el('art534').textContent=d.art534?d.art534+' · Foto usada em Mistério. Use 0 s para ocultar a imagem no final. Mantenha o arquivo no PC.':'Foto opcional para Mistério e finalização · JPG, PNG ou WebP.'
  projectPanel(d);const old533=recSig533;render533(d);const changed=old533!==recSig533||JSON.stringify(info)!==JSON.stringify(d.meta)||initial;info=d.meta;
  if(changed){
  let l=el('list');l.replaceChildren();if(!d.files.length)l.innerHTML=`<button class="empty" onclick="send('add')"><svg aria-hidden="true" width="152" height="106" viewBox="0 0 152 106" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round">
