@@ -54,20 +54,25 @@ def test_cleanup():
    assert not any(i.exists() for i in (pending,track,mix)),e.state
    assert e.audio is None and e.result is None
    graphic=root/'drawing.png';sound=root/'audio.wav';cache=e.session549()/'live-abc.mp4'
-   for path in (graphic,sound,cache):path.write_bytes(b'original')
+   opened=e.session549()/'abertura-1.mp4'
+   block=e.session549()/'parts526'/'cache_120.mp4'
+   block.parent.mkdir(exist_ok=True)
+   e.intro_cache604()[0]['tail']=b'cached'
+   for path in (graphic,sound,cache,opened,block):path.write_bytes(b'original')
    p.update(art534=str(graphic),cues=[[0,2,'hello']])
    e.audio=sound
    e.saveproject()
    e.cleanjob525('review525',{},[])
    plan=e.cleanup525
    selected=[row for row in plan['rows'] if row.get('extra')]
-   assert {Path(row['src']) for row in selected}=={phone,graphic,sound,cache}
+   assert {Path(row['src']) for row in selected}=={phone,graphic,sound,cache,opened,block}
    e.projects['other']['clips']=[dict(path=str(phone))]
    e.cleanjob525('erase525',plan,selected)
-   assert all(x.exists() for x in (graphic,phone,sound,cache))
+   assert all(x.exists() for x in (graphic,phone,sound,cache,opened,block))
    e.projects['other']['clips']=[]
    e.cleanjob525('erase525',plan,selected)
-   assert not any(x.exists() for x in (graphic,phone,sound,cache)),e.state
+   assert not any(x.exists() for x in (graphic,phone,sound,cache,opened,block)),e.state
+   assert e.current not in e.heads604
    assert final.exists() and old.exists() and raw.exists()
    e.newproject('Tradicional')
    project=e.projects[e.current]

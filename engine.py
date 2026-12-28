@@ -450,7 +450,7 @@ def canvas538(a):
 
 def evaluate537(data,c):
  w,h,t=c.w,c.h,c.top
- raw=np.frombuffer(data,'u1');n=w*(h+t);k=w//180
+ raw=np.frombuffer(data,'u1');n=w*(h+t);k=2 if w==270 else w//180
  y=raw[:n].reshape(h+t,w)
  u,v=raw[n:].reshape(2,(h+t)//2,w//2)
  a=canvas538(y[:t:2*k,::2*k].astype('i2'))
@@ -539,7 +539,7 @@ class Compose534:
    n=w*h
    y=buf[:n].reshape(h,w)
    u,v=buf[n:].reshape(2,h//2,w//2)
-   k=w//180
+   k=2 if w==270 else w//180
    a=canvas538(y[:t:k*2,::k*2].astype('int16'))
    active=a[(a>30).mean(axis=1)>.15]
    panel=workspace537(a) or (len(active)>4 and interface534(active))
@@ -578,7 +578,7 @@ def paired531(pair,path,script,ids,crop,width,threads):
  if not .95<=speed<=1.05 or not -10<shift<200:raise ValueError('Confira a sincronia do celular.')
  sel="select='"+expr(ids)+"',settb=1/30,setpts=N,"
  # Only selected frames enter these filters. Scale from original pixels.
- flags='lanczos' if width==1080 else 'bilinear'
+ flags='lanczos' if width==1080 else 'fast_bilinear' if width==270 else 'bilinear'
  def screen(bound):
   # Same framing at 360 and 1080. Never magnify detail beyond source width.
   limit=f"'max({width},min({bound},trunc(iw*{width}/2160)*2))'"
@@ -985,6 +985,28 @@ def motion601(files,seq,cuts,fit,stats,resolve,width,variant):
  focus=stats.get('focus601')
  label=[variant,n,focus,602]
  plan=clock.get('plan601') if clock.get('style601')==label else None
+ if width!=1080 and 'heads604' in stats:
+  import hashlib
+  bank,folder,signature=stats['heads604']
+  key=hashlib.sha256(repr((signature,width,label,[(len(row),int(row[0]),int(row[-1])) if len(row) else () for row in seq])).encode()).hexdigest()
+  entry=bank.get(variant)
+  if entry and entry[0]==key and (plan is None or entry[1]==plan):
+   try:
+    path=entry[2]
+    if path.stat().st_size==entry[3] and samples526(path)==n:
+     clock.update(style601=label,plan601=entry[1])
+     stats['ready604']=path
+     return
+   except (OSError,ValueError):pass
+  def store604(path,selected):
+   dest=folder/('abertura-%s.mp4'%variant)
+   try:
+    with tempfile.TemporaryDirectory(dir=folder) as d:
+     tmp=Path(d)/'silent.mp4'
+     shutil.copyfile(path,tmp);tmp.replace(dest)
+    bank[variant]=(key,selected,dest,dest.stat().st_size)
+   except OSError:pass
+  stats['store604']=store604
  if plan is None:
   plan=plan601(files,seq,cuts,fit,stats,resolve,variant,focus)
   clock.update(style601=label,plan601=plan)
@@ -1004,7 +1026,8 @@ def motion601(files,seq,cuts,fit,stats,resolve,width,variant):
   path=resolve(f) if resolve else f
   crop=framing(cuts.get(f,'whole' if digital else fit))
   vf=crop+f'crop=trunc(iw*{w}/320)*2:trunc(ih*{h0}/320)*2:trunc(iw*{x}/320)*2:trunc(ih*{y}/320)*2,'
-  vf+=f'fps=30,scale={width}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos,pad={width}:{h}:(ow-iw)/2:(oh-ih)/2:black,setsar=1,format=yuv420p'
+  scaling='fast_bilinear' if width==270 else 'lanczos'
+  vf+=f'fps=30,scale={width}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags={scaling},pad={width}:{h}:(ow-iw)/2:(oh-ih)/2:black,setsar=1,format=yuv420p'
   proc=launch(['-v','error','-threads',2,'-filter_threads',1,'-ss',f'{at/30:.6f}','-i',path,'-an','-vf',vf,'-frames:v',take,'-threads:v',1,'-f','rawvideo','-'],stdout=sp.PIPE,stderr=sp.DEVNULL)
   try:
    for i in range(take):
@@ -1024,6 +1047,9 @@ def moments545(files,seq,cuts,fit,stats,resolve,width,ending,variant):
  clock=stats.setdefault('clock534',dict(end=0,left=list(range(total,0,-1))))
  length=clock.setdefault('length545',total)
  tail=clock.setdefault('tail545',stats.get('tail545',min(ending*30,len(seq[-1]),length//3)))
+ # A comparison never shows the ending. Paired/PNG endings use Compose534.
+ if width==270 and stats.get('auto600') and ('compare546' in stats or stats.get('pairs531') or stats.get('art534')):
+  return
  pairs=stats.get('pairs531',{})
  valid=[i for i,f in enumerate(files) if len(seq[i]) and str(f) not in stats.get('tails533',{})]
  if not valid:return
@@ -1033,6 +1059,13 @@ def moments545(files,seq,cuts,fit,stats,resolve,width,ending,variant):
  role='detail'
  if role in points and points[role] is None:return
  art=stats.get('art534')
+ bank=None
+ if width==270 and 'heads604' in stats:
+  bank,_,signature=stats['heads604']
+  prior=bank.get('tail')
+  if prior and prior[:2]==(signature,points.get(role)):
+   if prior[2] is not None:stats['frames545']={i:prior[2] for i in range(1,tail+1)}
+   return
  if role in points:
   j,positions=points[role]
   candidates=[positions]
@@ -1100,6 +1133,8 @@ def moments545(files,seq,cuts,fit,stats,resolve,width,ending,variant):
     index=i//18 if len(shots)==3 else int(i>=(24 if variant%3==0 else 30))
     frames[length-i]=shots[index]
  except (ValueError,OSError,sp.SubprocessError):points[role]=None
+ if bank is not None and points.get(role) and tail:
+  bank['tail']=(signature,points[role],frames.get(1))
  if frames:
   stats['frames545']=frames
   record(stats,'Abertura · detalhes da arte sem retorno ao esboço')
@@ -1154,16 +1189,41 @@ def rhythm545(scans,mode):
    scans[i]=b
  return 0
 
+def draft604(stats):
+ return 270 if stats.get('auto600') and not stats.get('standard604') else 360
+
+def encode604(folder,frames,total,n,stats):
+ w=draft604(stats);h=w*16//9
+ # Silent, independently decodable opening. The current audio is added at mux time.
+ if stats.get('ready604'):
+  if 'compare546' in stats:
+   staged=folder/stats['ready604'].name
+   shutil.copyfile(stats['ready604'],staged);return staged,n
+  return stats['ready604'],n
+ out=folder/(__import__('secrets').token_hex(10)+'.mp4')
+ proc=launch(['-v','error','-f','rawvideo','-pix_fmt','yuv420p','-s',f'{w}x{h}','-r',30,'-i','pipe:0','-threads',2,'-c:v','libx264','-preset','ultrafast','-crf',28 if w==270 else 22,'-bf',0,'-movflags','+faststart',out],stdin=sp.PIPE,stderr=sp.DEVNULL)
+ try:
+  for i in range(n):
+   check();proc.stdin.write(frames[total-i])
+  proc.stdin.close()
+  if proc.wait(timeout=20) or samples526(out)!=n:raise ValueError('Não consegui montar a abertura.')
+ finally:
+  if proc.poll() is None:proc.kill();proc.wait()
+ if 'store604' in stats:
+  stats['store604'](out,stats['clock534']['plan601'])
+ return out,n
+
 def preview526(files,seq,folder,fit,cuts,audio,stats,resolve,identities,render_gpu,timed,notify,base,started):
  import hashlib,queue,secrets
  stats={} if stats is None else stats
+ w=draft604(stats);h=w*16//9
  parts=[];done=0;offset=0;hits=0
  spans=[int(row[-1])+1 if len(row) else 0 for row in seq]
  span=sum(spans)
  total=sum(map(len,seq))
  frames=stats.get('frames545',{})
  end=stats.get('end534',0)
- art=art534(stats['art534'],360) if end and stats.get('art534') else None
+ art=art534(stats['art534'],w) if end and stats.get('art534') else None
  cache=stats.get('previewCache')
  callback=stats.get('partial')
  last=0;lastTime=0
@@ -1219,7 +1279,7 @@ def preview526(files,seq,folder,fit,cuts,audio,stats,resolve,identities,render_g
   if not key:return False
   src=cache/(key+'_'+str(expected)+'.mp4')
   try:
-   if not 0<samples526(src)<=expected:return False
+   if samples526(src)!=expected:return False
    try:os.link(src,path)
    except OSError:shutil.copyfile(src,path)
    src.touch()
@@ -1228,14 +1288,24 @@ def preview526(files,seq,folder,fit,cuts,audio,stats,resolve,identities,render_g
    path.unlink(missing_ok=True);return False
  with tempfile.TemporaryDirectory(dir=folder) as directory:
   root=Path(directory).resolve()
+  skip=0
+  if stats.get('head601') and not stats.get('noDetail601') and total in frames:
+   skip=stats['head601']
+   part,n=encode604(root,frames,total,skip,stats)
+   if stats.get('ready604'):
+    staged=root/'intro.mp4'
+    shutil.copyfile(part,staged);part=staged;hits+=n
+   parts.append((part,n));done=n
   for j,(original,ids) in enumerate(zip(files,seq)):
    check()
-   if not len(ids):stats['segments'].append(0);continue
+   covered=min(skip,len(ids));skip-=covered
+   ids=ids[covered:]
+   if not len(ids):stats['segments'].append(covered);offset+=spans[j];continue
    pair=stats.get('pairs531',{}).get(str(original))
    crop=framing(cuts.get(original,'whole' if pair else fit))
    prefix='clip%d_'%j
    count=0
-   # Reuse the matching prefix only. The remainder still uses source frame IDs.
+   # Link every valid block first. Only consecutive misses share a decoder.
    blocks=[ids[i:i+120] for i in range(0,len(ids),120)]
    keys=[]
    def cachekey(block,remaining=total-done):
@@ -1243,29 +1313,40 @@ def preview526(files,seq,folder,fit,cuts,audio,stats,resolve,identities,render_g
      overlay=[(i,frames[remaining-i]) for i in range(len(block)) if remaining-i in frames]
      if overlay:
       if not cache or not identities:return None
-      key=hashlib.sha256(repr((identities[j],crop,block.tolist(),pair,545,stats.get('artKey534'),end,remaining)).encode())
+      key=hashlib.sha256(repr((w,identities[j],crop,block.tolist(),pair,545,stats.get('artKey534'),end,remaining)).encode())
       seen=set()
       for i,buf in overlay:
        key.update(bytes([i]))
        if id(buf) not in seen:key.update(buf);seen.add(id(buf))
       return key.hexdigest()
     identity=identities[j] if identities else None
-    key=hashlib.sha256(repr((identity,crop,block.tolist(),pair,538,stats.get("artKey534"),end,remaining if end else 0)).encode()).hexdigest() if cache and identity else None
+    key=hashlib.sha256(repr((w,identity,crop,block.tolist(),pair,538,stats.get("artKey534"),end,remaining if end else 0)).encode()).hexdigest() if cache and identity else None
     return key
    for k,block in enumerate(blocks):keys.append(cachekey(block,total-done-120*k))
    def report(label,pending=0):
     cursor=min(len(ids),count+pending)
     pos=offset+(int(ids[cursor-1])+1 if cursor else 0)
     timed(base+int((98-base)*pos/span),f'Prévia rápida {j+1}/{len(files)} · {(done+pending)/30:.1f}s prontos · '+label,'montagem',pos,span)
-   complete=False
+   available={}
+   startDone=done
    for k,block in enumerate(blocks):
+    check()
     p=root/(prefix+'cached%d.mp4'%k)
-    if not cached(keys[k],len(block),p):break
-    n=samples526(p)
-    parts.append((p,n));count+=n;done+=n;hits+=n
-    if n<len(block):complete=True;break
-   if count:report('cache')
-   if count<len(ids) and not complete:
+    if cached(keys[k],len(block),p):available[k]=p
+   basePrefix=prefix
+   originalPair=pair
+   while count<len(ids):
+    check()
+    first=count//120
+    if first in available:
+     n=len(blocks[first])
+     parts.append((available[first],n));count+=n;done+=n;hits+=n
+     report('cache')
+     continue
+    limit=min((k for k in available if k>first),default=len(blocks))
+    stop=min(len(ids),limit*120)
+    prefix=basePrefix+'run%d_'%first
+    pair=originalPair
     f=resolve(original) if resolve else original
     if pair and hasattr(resolve,'paired533'):pair=resolve.paired533(original,pair)
     hw=choose_device(f,stats) if render_gpu and not pair else ''
@@ -1273,27 +1354,27 @@ def preview526(files,seq,folder,fit,cuts,audio,stats,resolve,identities,render_g
     threads=decode_threads();label=hw or f'CPU ({threads})'
     record(stats,f'Prévia {j+1} · {label}')
     report(label)
-    rest=ids[count:];first=count//120
+    rest=ids[count:stop];runStart=count
     script=root/'filter.txt'
     vf="setpts=PTS-STARTPTS,fps=30,select='"+expr(rest)+"',"+(DOWNLOAD if hw else '')+crop
-    vf+='scale=360:640:flags=fast_bilinear:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=360:640:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,format=yuv420p,settb=1/30,setpts=N'
+    vf+=f'scale={w}:{h}:flags=fast_bilinear:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,format=yuv420p,settb=1/30,setpts=N'
     script.write_text(vf,encoding='ascii')
     progress=root/(prefix+'progress.txt')
-    args=['-v','error','-nostats','-stats_period',1,'-progress',progress,*(hardware(hw) if hw else []),'-threads',threads,'-filter_threads',1,'-i',f,'-map','0:v:0','-an','-filter_script:v',script,'-frames:v',len(rest),'-fps_mode','passthrough','-c:v','libx264','-preset','ultrafast','-crf',22,'-threads:v',2,'-g',120,'-bf',0,'-f','segment','-segment_time',4,'-reset_timestamps',1,'-segment_list_type','csv','-segment_list','pipe:1',root/(prefix+'%04d.mp4')]
-    selected=stats["ids"][j][count:] if pair else None
+    args=['-v','error','-nostats','-stats_period',1,'-progress',progress,*(hardware(hw) if hw else []),'-threads',threads,'-filter_threads',1,'-i',f,'-map','0:v:0','-an','-filter_script:v',script,'-frames:v',len(rest),'-fps_mode','passthrough','-c:v','libx264','-preset','ultrafast','-crf',28 if w==270 else 22,'-threads:v',2,'-g',120,'-bf',0,'-f','segment','-segment_time',4,'-reset_timestamps',1,'-segment_list_type','csv','-segment_list','pipe:1',root/(prefix+'%04d.mp4')]
+    selected=stats["ids"][j][covered+count:covered+stop] if pair else None
     expanded,extra=candidates537(rest,pair and stats['fresh537'])
     if pair:
-     args=args[:args.index('-threads')]+paired531(pair,f,script,expanded,crop,360,threads)+args[args.index('-frames:v'):]
+     args=args[:args.index('-threads')]+paired531(pair,f,script,expanded,crop,w,threads)+args[args.index('-frames:v'):]
     decoder=None
     if pair or (art and total-done-len(rest)<end) or any(total-done-len(rest)<left<=total-done for left in frames):
      cut=args.index('-c:v')
      decode=args[:cut];decode[decode.index('-frames:v')+1]=len(expanded)
      decoder=launch(decode+['-threads:v',1,'-f','rawvideo','-'],stdout=sp.PIPE,stderr=sp.DEVNULL)
      try:
-      proc=launch(['-v','error','-f','rawvideo','-pix_fmt','yuv420p','-s','360x640','-r',30,'-i','pipe:0',*args[cut:]],stdin=sp.PIPE,stdout=sp.PIPE,stderr=sp.DEVNULL)
+      proc=launch(['-v','error','-f','rawvideo','-pix_fmt','yuv420p','-s',f'{w}x{h}','-r',30,'-i','pipe:0',*args[cut:]],stdin=sp.PIPE,stdout=sp.PIPE,stderr=sp.DEVNULL)
      except Exception:
       decoder.kill();decoder.wait();raise
-     bridge=threading.Thread(target=bridge534,args=(decoder,proc,Compose534(360,pair,art,end),len(rest),total-done,extra,selected,frames),daemon=True)
+     bridge=threading.Thread(target=bridge534,args=(decoder,proc,Compose534(w,pair,art,end),len(rest),total-done,extra,selected,frames),daemon=True)
      bridge.start()
     else:proc=launch(args,stdout=sp.PIPE,stderr=sp.DEVNULL)
     events=queue.Queue()
@@ -1316,25 +1397,25 @@ def preview526(files,seq,folder,fit,cuts,audio,stats,resolve,identities,render_g
           values=re.findall(rb'frame=(\d+)',log.read())
          if values and int(values[-1])>reported:
           reported=int(values[-1])
-          report(label,max(0,len(ids)-len(rest)+reported-count))
+          report(label,max(0,runStart+reported-count))
         except OSError:pass
        continue
       if line is None:break
       if not line.strip():continue
       path=root/(prefix+'%04d.mp4'%len(new))
       n=samples526(path)
-      if not path.is_file() or not 0<n<=120 or count+n>len(ids):raise ValueError('Trecho de prévia inválido.')
+      if not path.is_file() or not 0<n<=120 or count+n>stop:raise ValueError('Trecho de prévia inválido.')
       parts.append((path,n));new.append((path,n))
       count+=n;done+=n;report(label)
       if count<len(ids) and n==120:publish()
      rc=proc.wait()
-     if decoder and (decoder.wait() or count!=len(ids)):raise ValueError("Falha na composição digital. Confira os arquivos.")
-     if hw and (rc or count!=len(ids)):raise RetryCPU([row.tolist() for row in seq])
-     if pair and count!=len(ids):raise ValueError('Confira a duração do vídeo do celular e a sincronia.')
-     if rc or not count:raise ValueError('Falha na prévia de '+original.name)
+     if decoder and (decoder.wait() or count!=stop):raise ValueError("Falha na composição digital. Confira os arquivos.")
+     if hw and (rc or count!=stop):raise RetryCPU([row.tolist() for row in seq])
+     if pair and count!=stop:raise ValueError('Confira a duração do vídeo do celular e a sincronia.')
+     if rc or count!=stop:raise ValueError('Falha na prévia de '+original.name)
      if extra is not None:
-      stats['ids'][j][first*120:]=selected
-      for k in range(first,len(blocks)):keys[k]=cachekey(np.asarray(selected[(k-first)*120:(k-first+1)*120]),total-sum(stats["segments"])-120*k)
+      stats['ids'][j][covered+runStart:covered+stop]=selected
+      for k in range(first,limit):keys[k]=cachekey(np.asarray(selected[(k-first)*120:(k-first+1)*120]),total-startDone-120*k)
      for k,(path,n) in enumerate(new,first):
       store(keys[k],[(path,n)],len(blocks[k]))
       if n!=len(blocks[k]):break
@@ -1344,12 +1425,12 @@ def preview526(files,seq,folder,fit,cuts,audio,stats,resolve,identities,render_g
       if decoder.poll() is None:decoder.kill();decoder.wait()
       bridge.join()
      reader.join();proc.stdout.close()
-   stats['segments'].append(count);offset+=spans[j]
-   if j<len(files)-1 and not complete:publish()
+   stats['segments'].append(count+covered);offset+=spans[j]
+   if j<len(files)-1:publish()
   check();notify(99,'Finalizando a prévia rápida…')
   tmp=root/'preview.mp4';mux(tmp);check();tmp.rename(out)
  stats['cachedFrames']=hits
- record(stats,f'Prévia 360p · {hits/30:.1f} s reutilizados · montagem {time.monotonic()-started:.1f} s')
+ record(stats,f'Prévia {w}p · {hits/30:.1f} s reutilizados · montagem {time.monotonic()-started:.1f} s')
  return out,done
 
 class RetryCPU(Exception):pass
@@ -1381,7 +1462,7 @@ def _export(files,folder,seconds=59,ending=4,mode='motion',fit='center',audio=No
  if not folder.is_dir():raise ValueError('Escolha uma pasta para o resultado.')
  cuts=cuts or {};durations=durations or [0]*len(files)
  if stats is None:stats={}
- stats.pop('frames545',None)
+ for name in ('frames545','ready604','store604','head601','noDetail601'):stats.pop(name,None)
  smart=opening545 in OPENINGS546
  pairs=stats['pairs531']=dict(stats.get('pairs531',{}))
  for name,pair in list(pairs.items()):pairs[name]=dict(pair,phoneCrop=cuts.get(Path(pair['path'])),version538=1)
@@ -1462,15 +1543,16 @@ def _export(files,folder,seconds=59,ending=4,mode='motion',fit='center',audio=No
   elif end:stats['clock534']=dict(end=end,left=list(range(total,0,-1)))
   stats['end534']=end
  if smart:
-  moments545(files,seq,cuts,fit,stats,resolve,360 if quality=='preview' else 1080,ending,OPENINGS546.index(opening545))
+  moments545(files,seq,cuts,fit,stats,resolve,draft604(stats) if quality=='preview' else 1080,ending,OPENINGS546.index(opening545))
  if smart and stats.get('auto600') and total>=180:
-  motion601(files,seq,cuts,fit,stats,resolve,360 if quality=='preview' else 1080,OPENINGS546.index(opening545))
+  motion601(files,seq,cuts,fit,stats,resolve,draft604(stats) if quality=='preview' else 1080,OPENINGS546.index(opening545))
   if quality=='full' and stats.get('head601') and not stats.get('noDetail601'):
    overlay=stats['frames545']
    lefts=stats['clock534']['left']
    values=[overlay.pop(total-i) for i in range(stats['head601'])]
    overlay.update(zip(lefts,values))
  frames=stats.get('frames545',{})
+ if stats.get('ready604'):frames[total]=b''
  if frames and frame_plan is None:retain545(seq,stats)
  elif frames and stats.get('head601',0)>90 and not stats.get('noDetail601') and 'compare546' not in stats:
   # Rebuild from the same selected frames, keeping the ending and the voice clock.
@@ -1491,16 +1573,7 @@ def _export(files,folder,seconds=59,ending=4,mode='motion',fit='center',audio=No
    raise ValueError('Sem detalhes seguros para comparar. Confira o enquadramento e use ao menos 6 s de montagem.')
   if stats.get('head601'):
    n=stats['head601']
-   out=folder/(__import__('secrets').token_hex(10)+'.mp4')
-   proc=launch(['-v','error','-f','rawvideo','-pix_fmt','yuv420p','-s','360x640','-r',30,'-i','pipe:0','-threads',2,'-c:v','libx264','-preset','ultrafast','-crf',22,'-bf',0,'-movflags','+faststart',out],stdin=sp.PIPE,stderr=sp.DEVNULL)
-   try:
-    for i in range(n):
-     check();proc.stdin.write(frames[total-i])
-    proc.stdin.close()
-    if proc.wait(timeout=20) or samples526(out)!=n:raise ValueError('Não consegui montar a abertura.')
-   finally:
-    if proc.poll() is None:proc.kill();proc.wait()
-   return out,n
+   return encode604(folder,frames,total,n,stats)
   # Keep the full cut plan until now. Only the first 90 frames enter the decoder.
   prefix=[];left=90
   for row in seq:

@@ -187,7 +187,7 @@ def audio_id(track):
 
 def reuse_preview(prev,track,*,sync_only=False,force=False):
  global result
- if not prev or (not sync_only and projects[current].get('manual')):return False
+ if not prev:return False
  path=Path(prev['path'])
  if not force and prev.get('sound','unknown')==audio_id(track):
   result=path
@@ -202,7 +202,8 @@ def reuse_preview(prev,track,*,sync_only=False,force=False):
   result=out
   with lock:
    prev.update(path=str(out),stamp=stamp(out),sound=audio_id(track));saveproject()
- state.update(progress=100,msg='Prévia reutilizada · '+result.name)
+ n=round(prev['seconds']*30)
+ state.update(progress=100,msg=reuse604(n,n)+' · '+result.name)
  return True
 
 def drive_ready(f):
@@ -406,6 +407,7 @@ def work(options):
  global result
  try:
   clock=StageClock()
+  resetCuts=options.pop('resetCuts',False)
   def notify(a,b):state.update(progress=int(a),msg=b)
   notify.estimate=clock.estimate
   prev=preview_info()
@@ -418,8 +420,10 @@ def work(options):
       and options.get('opening545') in engine.OPENINGS546 and all(source(f) or drive_ready(f) for f in files)):refresh=True
   rebuilding=bool(prev and prev.get('ids') and pending603(projects[current],prev) and all(source(f) or drive_ready(f) for f in files))
   if rebuilding:refresh=False
-  if options['quality']=='preview' and not rebuilding and not refresh and reuse_preview(prev,track):
-   review600(prev,result,track)
+  if options['quality']=='preview' and not rebuilding and not refresh and not resetCuts and reuse_preview(prev,track):
+   report=prev.get('review600') or {}
+   if not report or report.get('audioID')!=audio_id(track) or not report.get('voiceEnd') and track:
+    review600(prev,result,track)
    if track and not prev['review600'].get('voiceEnd') and sound600(track):
     reuse_preview(prev,track,sync_only=True,force=True)
     review600(prev,result,track)
@@ -441,7 +445,7 @@ def work(options):
    if not stamp(Path(art)):raise ValueError('Localize o desenho final ou retire a imagem.')
    stats.update(art534=art,artKey534=(art,stamp(Path(art))))
   if options['quality']=='preview':
-   stats.update(partial=partial526,previewCache=session549()/'parts526')
+   stats.update(partial=partial526,previewCache=session549()/'parts526',heads604=intro_cache604())
   if options['quality']=='full':options['captions']=caption_sheet(projects[current])
   inputs={f:source(f) for f in files}
   options['cuts']=dict(cuts)
@@ -486,7 +490,7 @@ def work(options):
   if stats.get('hits'):engine.record(stats,f"Análises reutilizadas · {stats['hits']}")
   if stats.get('fallback'):detail+=' · Análise pela CPU'
   if stats.get('hits'):detail+=f" · Análises reutilizadas: {stats['hits']}"
-  if stats.get('cachedFrames'):detail+=f" · {stats['cachedFrames']/30:.1f} s de prévia reutilizados"
+  if 'cachedFrames' in stats:detail=' · '+reuse604(count,stats['cachedFrames'])+detail
   if options.get('frame_plan'):detail+=' · Quadros da prévia reutilizados'
   state.update(progress=100,msg=f'Pronto · {count/30:.1f} segundos · {result.name}{detail}')
  except engine.Cancelled:state.update(msg='Operação cancelada.',progress=0)
@@ -1978,6 +1982,13 @@ def local542(path,final,sig,kind):
   if any(x and Path(x).resolve()==path for x in refs):return False
  return True
 
+heads604={}
+def intro_cache604():
+ return heads604.setdefault(current,{}),session549(),timeline(True)
+
+def reuse604(frames,hits):
+ return f'Prévia · {hits/30:.1f} s reutilizados · {(frames-hits)/30:.1f} s renderizados · {round(100*hits/max(1,frames))}% reaproveitados'
+
 def session549():
  path=Path(scratch.name)/hashlib.sha256(str(current).encode()).hexdigest()
  path.mkdir(exist_ok=True)
@@ -2178,6 +2189,8 @@ def cleanjob525(op,plan,selection):
    if len(selection)==len(rows) and not kept:
     for k in ('cues','cueKey','captionNote','manual','preview','basePreview','analysis549','signals531','showCaps'):
      p.pop(k,None)
+   heads604.pop(current,None)
+   for field in ('compare546','partial526'):state.pop(field,None)
    p['finished']=True;saveproject()
   for aid in {item['aid'] for item in done if item['kind']=='Drive'}:
    try:
@@ -2346,7 +2359,7 @@ def start546(d):
  if not all(inputs.values()) and not d.get('download'):raise ValueError('Confirme o uso temporário do Drive.')
  opts=preferences(up.cfg.get('prefs') or defaults)
  signature=timeline(True)
- key=hashlib.sha256(up.encode([current,signature,batch,603,resolved603(projects[current],d.get('intro601',{})),audio_id(audio),edit_signature()])).hexdigest()[:32]
+ key=hashlib.sha256(up.encode([current,signature,batch,604,resolved603(projects[current],d.get('intro601',{})),audio_id(audio),edit_signature()])).hexdigest()[:32]
  engine.stop.clear()
  state.update(busy=True,taskKind='video',taskLabel='Aberturas',progress=0,msg='Preparando comparação…')
  threading.Thread(target=compare546,args=(inputs,opts,signature,key,batch,resolved603(projects[current],d.get('intro601',{}))),daemon=True).start()
@@ -2375,7 +2388,7 @@ def compare546(inputs,opts,signature,key,batch,head=None):
      def notify(n,msg):state.update(progress=min(99,int((100*i+n)/3)),msg=f'Abertura {i+1}/3 · '+msg)
      opts['opening545']=choice
      stats=dict(auto600=True,digital600=projects[current].get('digital528',False),analysis549=shared.setdefault('analysis549',set()),pairs531=dict(pairs),tails533=tails,compare546=shared,art534=art,native545=session549()/('native545-'+signature+'.npy'))
-     stats.update(spec601(head))
+     stats.update(spec601(head),heads604=intro_cache604())
      saved=preview_info()
      if saved and saved.get('ids'):
       opts['frame_plan']=saved['ids']
@@ -3546,11 +3559,12 @@ def act(op,d):
   elif 0<=j<len(files):files[i],files[j]=files[j],files[i]
  elif op=='run':
   if not files:raise ValueError('Selecione seus vídeos.')
-  if any(not source(f) and not drive_ready(f) for f in files) and not (d['quality']=='preview' and preview_info() and not projects[current].get('manual')):raise ValueError('Recupere ou localize os vídeos ausentes.')
-  if projects[current].get('manual') and ((d.get('quality')!='full' and not ai_panel()['pending601']) or (projects[current].get('preview') or {}).get('timeline')!=timeline()) and not d.get('resetCuts'):raise ValueError('Restaure a montagem anterior ou gere nova prévia para substituir os cortes.')
+  if any(not source(f) and not drive_ready(f) for f in files) and not (d['quality']=='preview' and preview_info() and not ai_panel()['pending601']):raise ValueError('Recupere ou localize os vídeos ausentes.')
+  if projects[current].get('manual') and (not preview_info() or preferences(d)!=(up.cfg.get('prefs') or defaults)) and not d.get('resetCuts'):raise ValueError('Restaure a montagem anterior ou gere nova prévia para substituir os cortes.')
   if d.get('quality')=='full' and ai_panel()['stale']:raise ValueError('A narração anterior não corresponde à edição atual. Gere outra ou retire o áudio.')
   if audio and not audio.is_file():raise ValueError('Selecione novamente a narração ou retire o áudio.')
   opts=preferences(d);up.save(prefs=opts);opts=dict(opts,quality=d['quality'],cuts={source(f):v for f,v in cuts.items()},durations=[meta[f].get('duration',0) for f in files])
+  if d.get('resetCuts'):opts['resetCuts']=True
   engine.stop.clear();state.update(taskKind='video',taskLabel='Prévia' if d['quality']=='preview' else 'Exportação',busy=True,progress=0,msg='Preparando os arquivos…');result=None
   threading.Thread(target=work,args=(opts,)).start();return
  result=None;state.update(msg='',progress=0)
