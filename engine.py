@@ -818,6 +818,152 @@ def images545(rgb,regions,width,variant):
   shots.append(overview)
  return shots
 
+def probe601(path,at,crop,digital):
+ # Five low-res observations of a real stroke. Inspect the drawn lines separately
+ # from saturated skin so a moving hand over clean paper cannot win on motion.
+ vf=crop+'fps=5,scale=160:160:flags=area,format=rgb24'
+ raw=sp.check_output([FF,'-v','error','-threads','2','-filter_threads','1','-ss',str(at/30),'-i',str(path),'-an','-vf',vf,'-frames:v','5','-threads:v','1','-f','rawvideo','-'],timeout=14,stderr=sp.DEVNULL,creationflags=getattr(sp,'CREATE_NO_WINDOW',0))
+ if len(raw)<160*160*3*3:return
+ a=np.frombuffer(raw,'u1').reshape(-1,160,160,3).astype('float32')
+ gray=a.mean(3)
+ if digital and interface534(gray[0]):return
+ skin=(a[:,:,:,0]-a[:,:,:,2]>26)&(a[:,:,:,0]>75)
+ if digital:skin.fill(False)
+ line=(np.minimum(np.roll(gray,3,2),np.roll(gray,-3,2))-gray>9)|(np.minimum(np.roll(gray,3,1),np.roll(gray,-3,1))-gray>9)
+ line&=~skin
+ line[:,:6]=False;line[:,-6:]=False;line[:,:,:6]=False;line[:,:,-6:]=False
+ valid=line.mean(0)>.48
+ if valid.sum()<35:return
+ move=np.abs(np.diff(gray,axis=0))
+ if (move>38).mean()>.22:return
+ motion=np.clip(move.mean(0)-2,0,26)/26
+ return valid,motion,skin.mean(0),gray.mean(0)[::8,::8]
+
+def plan601(files,seq,cuts,fit,stats,resolve,variant,focus):
+ pairs=stats.get('pairs531',{})
+ available=[i for i,f in enumerate(files) if len(seq[i]) and str(f) not in stats.get('tails533',{})]
+ if not available:return []
+ shared=stats.get('compare546',{})
+ memo=shared.setdefault('probe601',{})
+ options=[]
+ # Prefer local footage. Limit the cloud working set to one source at a time.
+ def locate(f):
+  if not resolve:return f
+  if not hasattr(resolve,'local'):return resolve(f)
+  return resolve.local.get(f) or resolve.paths.get(f)
+ local=[j for j in available if locate(files[j])]
+ if not local:
+  j=available[-1];resolve(files[j]);local=[j]
+ candidates=[(j,int(seq[j][0]),int(seq[j][-1])) for j in local]
+ weights=np.cumsum([max(1,b-a) for j,a,b in candidates])
+ for frac in (.18,.32,.46,.57,.67,.76,.84,.90,.96):
+  check()
+  pos=int(weights[-1]*frac);i=int(np.searchsorted(weights,pos,'right'))
+  j,start,end=candidates[i];f=files[j]
+  at=max(start,min(end-92,start+pos-(weights[i-1] if i else 0)))
+  at=int(at)
+  digital=str(f) in pairs
+  crop=framing(cuts.get(f,'whole' if digital else fit))
+  key=(j,at,crop)
+  if key not in memo:
+   try:memo[key]=probe601(locate(f),at,crop,digital)
+   except (ValueError,OSError,sp.SubprocessError):memo[key]=None
+  if memo[key] is None:continue
+  ink,motion,skin,signature=memo[key]
+  ys,xs=np.where(ink)
+  t,b=np.percentile(ys,[3,97]);l,r=np.percentile(xs,[3,97])
+  if b-t<13 and r-l<17:continue
+  # Probe fixed subregions only. Disallow a box large enough to reveal the full figure.
+  hh=int(min(82,max(34,(b-t)*.58)))
+  ww=int(min(76,max(32,hh*.85)))
+  if b-t<hh and r-l<ww:continue
+  best=None
+  for y in ([t+(b-t)*focus[1]/1000] if focus else [t+(b-t)*q for q in (.15,.29,.44,.56)]):
+   for x in ([l+(r-l)*focus[0]/1000] if focus else [l+(r-l)*q for q in (.5,.35,.65)]):
+    left=int(np.clip(x-ww/2,0,160-ww));top=int(np.clip(y-hh/2,0,160-hh))
+    zone=np.s_[top:top+hh,left:left+ww]
+    density=ink[zone].mean();blocked=skin[zone].mean()
+    if density<.008 or blocked>.30:continue
+    activity=float(motion[zone].mean())
+    quality=min(.15,density)*24-blocked*3+min(.16,activity)*5
+    if not focus:quality-=max(0,y-t)/(b-t+1)*1.9+abs(x-(l+r)/2)/(r-l+1)*2.2
+    if best is None or quality>best[0]:
+     best=(float(quality),activity,[j,at,left,top,ww,hh])
+  if best:options.append((*best,frac,signature))
+ if not options:return []
+ # Distinct starts, different rhythms. Preserve a chronological order for evolution.
+ moving=[v for v in options if v[1]>.004]
+ pool=moving or options
+ first=max(pool,key=lambda v:v[0]+v[3]*1.8)
+ def different(v,u):
+  return abs(v[3]-u[3])>.075 and (v[2][0]!=u[2][0] or abs(v[2][1]-u[2][1])>26)
+ action=max(pool,key=lambda v:min(v[1],.24)*20+v[0]+2*different(v,first))
+ second=max(pool,key=lambda v:v[0]+3*different(v,action)+min(1,float(np.mean(abs(v[4]-action[4])))/15))
+ stages=[]
+ for lo,hi in ((0,.48),(.48,.77),(.77,1.01)):
+  group=[v for v in options if lo<=v[3]<hi]
+  if group:stages.append(max(group,key=lambda v:v[0]+min(.2,v[1])*5+2*different(v,action)))
+ styles=([first],[action,second],stages,[second],[first,action],list(reversed(stages)))
+ selected=styles[variant]
+ plan=[]
+ for v in selected:
+  if not plan or v[2][:2]!=plan[-1][:2]:plan.append(v[2])
+ return plan
+
+class Head601(dict):
+ # Store full-resolution inserts on disk, never a 280 MB queue in RAM.
+ def __init__(self,frames,stream,size):
+  super().__init__(frames);self.stream=stream;self.size=size
+ def get(self,key,default=None):
+  v=super().get(key,default)
+  if type(v)!=int:return v
+  self.stream.seek(v)
+  return self.stream.read(self.size)
+
+def motion601(files,seq,cuts,fit,stats,resolve,width,variant):
+ clock=stats["clock534"]
+ length=sum(map(len,seq))
+ frames=stats.setdefault('frames545',{})
+ # Never retain a whole-art fallback in the opening.
+ for k in range(length-53,length+1):frames.pop(k,None)
+ n=stats.get('seconds601',3)*30
+ stats['head601']=n
+ focus=stats.get('focus601')
+ label=[variant,n,focus]
+ plan=clock.get('plan601') if clock.get('style601')==label else None
+ if plan is None:
+  plan=plan601(files,seq,cuts,fit,stats,resolve,variant,focus)
+  clock.update(style601=label,plan601=plan)
+ if not plan:
+  record(stats,'Sem detalhe seguro. Mantido o processo original.')
+  stats['noDetail601']=True
+  return
+ h=width*16//9;size=width*h*3//2
+ stream=stats.get('_headFile601')
+ if stream:
+  frames=Head601(frames,stream,size);stats['frames545']=frames
+ offset=0
+ for k,(j,at,x,y,w,h0) in enumerate(plan):
+  check()
+  take=n*(k+1)//len(plan)-offset
+  f=files[j];digital=str(f) in stats.get('pairs531',{})
+  path=resolve(f) if resolve else f
+  crop=framing(cuts.get(f,'whole' if digital else fit))
+  vf=crop+f'crop=trunc(iw*{w}/320)*2:trunc(ih*{h0}/320)*2:trunc(iw*{x}/320)*2:trunc(ih*{y}/320)*2,'
+  vf+=f'fps=30,scale={width}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos,pad={width}:{h}:(ow-iw)/2:(oh-ih)/2:black,setsar=1,format=yuv420p'
+  proc=launch(['-v','error','-threads',2,'-filter_threads',1,'-ss',f'{at/30:.6f}','-i',path,'-an','-vf',vf,'-frames:v',take,'-threads:v',1,'-f','rawvideo','-'],stdout=sp.PIPE,stderr=sp.DEVNULL)
+  try:
+   for i in range(take):
+    check();data=proc.stdout.read(size)
+    if len(data)!=size:raise ValueError('Trecho curto demais para a abertura. Reduza a duração ou escolha outra região.')
+    if stream:
+     frames[length-offset]=stream.tell();stream.write(data)
+    else:frames[length-offset]=data
+    offset+=1
+   if proc.wait(timeout=15):raise ValueError('Falha na leitura do detalhe.')
+  finally:
+   if proc.poll() is None:proc.kill();proc.wait()
+
 def moments545(files,seq,cuts,fit,stats,resolve,width,ending,variant):
  total=sum(map(len,seq))
  if total<180 and not stats.get('clock534',{}).get('points545'):return
@@ -883,7 +1029,14 @@ def moments545(files,seq,cuts,fit,stats,resolve,width,ending,variant):
  if cached and not cached.exists():cache545(cached,at,rgb)
  try:
   box=subject549(rgb)
-  if box:shots,full=focus549(rgb,box,variant,width)
+  if stats.get('auto600'):
+   shots=[]
+   if box:
+    l,t,r,b=box;h,w=rgb.shape[:2]
+    cw=round(max((r-l+.12)*w,(b-t)*h*.66,w*.55));ch=round(max((b-t+.13)*h,h*.62))
+    i=max(0,min(w-cw,round((l+r)*w/2-cw/2)));j=max(0,min(h-ch,round((t+b)*h/2-ch/2)))
+    full=rgb[j:j+ch,i:i+cw]
+  elif box:shots,full=focus549(rgb,box,variant,width)
   else:shots=images545(rgb,regions,width,variant)
   if box and not digital and not art and tail and 'compare546' not in stats and not stats.get('pairs531'):
    finished=still545(full,width)
@@ -914,7 +1067,7 @@ def retain545(seq,stats):
  # visible slots without moving the original real-time ending or reversing IDs.
  clock=stats['clock534'];tail=clock['tail545'];total=sum(map(len,seq))
  frames=stats['frames545']
- head=54 if total in frames else 0
+ head=stats.get('head601',54) if total in frames else 0
  row=seq[0]
  stop=len(row)-(tail if len(seq)==1 else 0)
  if head and stop>head+2:
@@ -1148,6 +1301,17 @@ def preview526(files,seq,folder,fit,cuts,audio,stats,resolve,identities,render_g
 class RetryCPU(Exception):pass
 
 def export(files,folder,*args,render_gpu=False,**kw):
+ stats=kw.get('stats')
+ if stats and stats.get('auto600') and kw.get('quality','full')=='full' and kw.get('opening545') in OPENINGS546:
+  with tempfile.TemporaryFile() as stream:
+   stats['_headFile601']=stream
+   try:return render601(files,folder,*args,render_gpu=render_gpu,**kw)
+   finally:
+    stats.pop('_headFile601',None)
+    if isinstance(stats.get('frames545'),Head601):stats.pop('frames545')
+ return render601(files,folder,*args,render_gpu=render_gpu,**kw)
+
+def render601(files,folder,*args,render_gpu=False,**kw):
  if render_gpu:
   try:return _export(files,folder,*args,render_gpu=True,**kw)
   except RetryCPU as exc:
@@ -1245,6 +1409,13 @@ def _export(files,folder,seconds=59,ending=4,mode='motion',fit='center',audio=No
   stats['end534']=end
  if smart:
   moments545(files,seq,cuts,fit,stats,resolve,360 if quality=='preview' else 1080,ending,OPENINGS546.index(opening545))
+ if smart and stats.get('auto600') and total>=180:
+  motion601(files,seq,cuts,fit,stats,resolve,360 if quality=='preview' else 1080,OPENINGS546.index(opening545))
+  if quality=='full' and stats.get('head601') and not stats.get('noDetail601'):
+   overlay=stats['frames545']
+   lefts=stats['clock534']['left']
+   values=[overlay.pop(total-i) for i in range(stats['head601'])]
+   overlay.update(zip(lefts,values))
  frames=stats.get('frames545',{})
  if frames and frame_plan is None:retain545(seq,stats)
  if stats.get('auto600') or stats.get('clock534',{}).get('crop600'):
@@ -1257,6 +1428,18 @@ def _export(files,folder,seconds=59,ending=4,mode='motion',fit='center',audio=No
  if 'compare546' in stats:
   if total<180 or total not in frames:
    raise ValueError('Sem detalhes seguros para comparar. Confira o enquadramento e use ao menos 6 s de montagem.')
+  if stats.get('head601'):
+   n=stats['head601']
+   out=folder/(__import__('secrets').token_hex(10)+'.mp4')
+   proc=launch(['-v','error','-f','rawvideo','-pix_fmt','yuv420p','-s','360x640','-r',30,'-i','pipe:0','-threads',2,'-c:v','libx264','-preset','ultrafast','-crf',22,'-bf',0,'-movflags','+faststart',out],stdin=sp.PIPE,stderr=sp.DEVNULL)
+   try:
+    for i in range(n):
+     check();proc.stdin.write(frames[total-i])
+    proc.stdin.close()
+    if proc.wait(timeout=20) or samples526(out)!=n:raise ValueError('Não consegui montar a abertura.')
+   finally:
+    if proc.poll() is None:proc.kill();proc.wait()
+   return out,n
   # Keep the full cut plan until now. Only the first 90 frames enter the decoder.
   prefix=[];left=90
   for row in seq:

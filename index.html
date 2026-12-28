@@ -621,7 +621,7 @@ video::cue(.h92){font-size:var(--hook92)}
 <label>Ritmo<select id="mode"><option value="pauses" selected>Uniforme sem pausas</option><option value="motion">Priorizar movimento</option><option value="uniform">Velocidade uniforme</option></select></label>
 <label id="paperControl" hidden>Priorizar traços que ficam na folha<select id="strength"><option value="off">Desligado · movimento original</option><option value="soft">Leve</option><option value="balanced" selected>Equilibrado</option><option value="strong">Forte · menos movimentos passageiros</option><option value="focus">Foco no desenho · reduzir gestos passageiros</option></select></label>
 <div class="top intro546"><div><b>Abertura inteligente</b><small id="selected546"></small></div><button onclick="compare546(0)">Comparar aberturas</button></div>
-<select hidden aria-label="Abertura inteligente" id="opening545"><option value="auto">Automática</option><option value="alt">Contraste de detalhes</option><option value="third">Três cortes</option><option value="more1">Sugestão 4</option><option value="more2">Sugestão 5</option><option value="more3">Sugestão 6</option><option value="off">Desligada</option><option value="legacy">Desligada · projeto anterior</option></select>
+<select hidden aria-label="Abertura inteligente" id="opening545"><option value="auto">Mistério</option><option value="alt">Traço em ação</option><option value="third">Evolução</option><option value="more1">Mistério II</option><option value="more2">Traço em ação II</option><option value="more3">Reverso</option><option value="off">Desligada</option><option value="legacy">Desligada · projeto anterior</option></select>
 <details class="extra542"><summary>Opções avançadas</summary>
 <label>Enquadramento<select id="fit"><option value="center">Centro da folha · recorta as laterais</option><option value="whole">Imagem inteira · sem recorte</option></select></label>
 <label>Salvar em</label><small id="dir"></small><button onclick="send('folder')">Escolher pasta</button></details><div class="exports542"><button onclick="run('preview')"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M6 3L20 12L6 21Z"/></svg>Prévia rápida</button> <button class="primary" onclick="run('full')"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M12 16V3M6 9L12 3L18 9M3 16V21H21V16"/></svg>Exportar 1080p</button></div></section></article><section id="trackBox" hidden><div class="top"><h2>Linha do tempo</h2><small id="trackNote"></small></div><div id="strip"></div>
@@ -705,10 +705,14 @@ video::cue(.h92){font-size:var(--hook92)}
 </dialog>
 <dialog id="compareDialog546" aria-label="Comparar aberturas">
 <div class="top"><h2>Comparar aberturas</h2><button onclick="el('compareDialog546').close()">Fechar</button></div>
-<p id="compareNote546" role="status"></p>
+<div class="fields">
+<label>Duração<select id="length601" onchange="compare546(batch546)"><option value="1">1 segundo</option><option value="2">2 segundos</option><option value="3" selected>3 segundos</option></select></label>
+<label>Região do desenho<select id="zone601" onchange="compare546(batch546)"><option value="auto">Automática</option><option value="top">Parte superior</option><option value="middle">Centro</option><option value="left">Esquerda</option><option value="right">Direita</option><option value="lower">Parte inferior</option></select></label></div>
+<small>Detalhes das gravações · O desenho completo fica para o encerramento. As regiões são aproximadas.</small>
+<p id="compareNote546"  role="status"></p>
 <progress hidden id="progress546" max="100"></progress>
 <div id="options546"></div>
-<div class="row"><button id="stop546" hidden onclick="send('cancel')">Cancelar</button><button id="more546" hidden></button><button id="auto546" onclick="choose546('auto')">Usar automática</button><button id="off546" onclick="choose546('off')">Desligar abertura</button></div>
+<div class="row"><button id="stop546" hidden onclick="send('cancel')">Cancelar</button><button id="more546" hidden></button><button id="auto546" onclick="choose546('auto')">Usar Mistério</button><button id="off546" onclick="choose546('off')">Desligar abertura</button></div>
 </dialog>
 <dialog id="peekDialog" aria-label="Amostras da gravação" style="width:min(470px,94vw)">
 <div class="top"><h2>Amostras da gravação</h2><button onclick="el('peekDialog').close()">Fechar</button></div>
@@ -998,8 +1002,8 @@ function guide600(d){
   label='Abrir modo digital';go=()=>send('digital528',{enabled:true,project:activeId})
  }else if(digital&&pending540){
   label='Conferir pares';go=()=>{view540(true);jump('parts540')}
- }else if(!a.previewID){
-  n=1;label='Gerar prévia';go=()=>run('preview')
+ }else if(!a.previewID||a.pending601){
+  n=1;label=a.pending601?'Atualizar prévia':'Gerar prévia';go=()=>run('preview')
  }else if(!r.samples&&!r.warnings?.length){
   n=2;label='Revisar prévia';go=()=>send('check600',{pid:activeId})
  }else if(a.stale||!d.audio){
@@ -1011,6 +1015,7 @@ function guide600(d){
  }else{
   n=5;label='Exportar 1080p';go=()=>run('full')
  }
+ if(a.pending601)warnings.unshift('Atualize a prévia para ver a nova abertura. Os tempos da montagem serão mantidos.')
  if(a.stale)warnings.push('A voz foi criada para outra versão do roteiro ou da montagem.')
  if(d.audio&&a.previewID&&!r.voiceEnd&&!a.stale&&!warnings.length)warnings.push('O áudio ainda não foi verificado.')
  el('skip600').hidden=!!p?.final600||!(n===3&&!d.audio||n===4&&!d.studio.show)
@@ -1281,7 +1286,7 @@ function drawUpdate(u,busy){
 }
 for(const k of ['seconds','ending','mode','fit','strength','opening545'])el(k).onchange=()=>{dirty=true;el('paperControl').hidden=el('mode').value!=='motion'}
 function run(quality){let o={quality};if(pending540&&!confirm('Existem gravações sem par. Elas podem aparecer separadas no vídeo. Continuar assim?'))return;
- if(quality==='preview'&&aiState.manual){
+ if(quality==='preview'&&aiState.manual&&!(aiState.pending601&&aiState.previewID)){
   if(!confirm('Gerar outra prévia substitui todos os cortes manuais. Continuar?'))return
   o.resetCuts=true
  }
@@ -1349,16 +1354,17 @@ function captions523(video,rows,top,scale,color,opening=false){
  video.style.setProperty('--size523',Math.max(1,width*scale)+'px')
  video.style.setProperty('--color523',color)
  if(!enabled){track.mode='disabled';item.key='';return}
- const key=JSON.stringify([rows,top,width,video.clientWidth,video.clientHeight,impact545,scale])
+ const duration=opening?intro601().seconds:((typeof aiState!=='undefined'&&aiState.intro601?.seconds)||3)
+ const key=JSON.stringify([rows,top,width,video.clientWidth,video.clientHeight,impact545,scale,duration])
  if(item.key===key&&track.cues?.length&&track.mode==='showing')return
  track.mode='hidden'
  for(const old of Array.from(track.cues||[]))track.removeCue(old)
  const pieces=[]
  for(const [a,b,text,y,i] of rows){
   const mark=impact545[i]
-  if(mark&&a<3&&mark[1].split(/\s+/).join(' ')===text.trim().split(/\s+/).join(' ')){
-   pieces.push([a,Math.min(b,3),mark[1],y,mark])
-   if(b>3)pieces.push([3,b,text,y])
+  if(mark&&a<duration&&mark[1].split(/\s+/).join(' ')===text.trim().split(/\s+/).join(' ')){
+   pieces.push([a,Math.min(b,duration),mark[1],y,mark])
+   if(b>duration)pieces.push([duration,b,text,y])
   }else pieces.push([a,b,text,y])
  }
  for(const [a,b,text,y,mark] of pieces){
@@ -1567,20 +1573,24 @@ function clear546(){
  el('options546').replaceChildren()
 }
 dialog546.onclose=()=>{clear546();waiting546=false}
+function intro601(){return {seconds:Number(el('length601').value)||3,region:el('zone601').value||'auto'}}
 function label546(){
  el('selected546').textContent=el('opening545').selectedOptions[0]?.textContent||'Automática'
 }
 function choose546(value){
  if(waiting546||pending)return
- if(el('opening545').value!==value){
-  if((aiState.manual||capValid||peekData?.audio)&&!confirm('Trocar a abertura exige uma nova prévia e pode exigir refazer cortes, voz e legendas. Continuar?'))return
-  el('opening545').value=value;label546();dirty=false;send('save')
+ if(el('opening545').value!==value||JSON.stringify(aiState.intro601)!==JSON.stringify(intro601())){
+  el('opening545').value=value;label546();dirty=false;send('save',{pid:activeId,intro601:intro601()})
  }
  dialog546.close()
 }
 function compare546(batch){
  if(pending||waiting546)return
- if(!dialog546.open)dialog546.showModal()
+ if(!dialog546.open){
+  el('length601').value=String(aiState.intro601?.seconds||3)
+  el('zone601').value=aiState.intro601?.region||'auto'
+  dialog546.showModal()
+ }
  const setNote=msg=>el('compareNote546').textContent=msg
  if(!peekData?.files.length){setNote('Adicione os vídeos para comparar. Você também pode escolher o modo automático ou desligar a abertura.');return}
  for(const k of ['seconds','ending']){
@@ -1590,8 +1600,8 @@ function compare546(batch){
  if(download&&!confirm('A comparação pode baixar gravações temporárias do Drive. Continuar?')){if(!el('options546').childElementCount)dialog546.close();return}
  screenPlayer.pause();el('voiceSample').pause();el('result520').pause()
  clear546();batch546=batch;waiting546=true;dirty=false
- el('more546').hidden=true;setNote('Preparando amostras de 3 segundos…')
- send('compare546',{batch,pid:activeId,download})
+ el('more546').hidden=true;setNote('Buscando detalhes em movimento…')
+ send('compare546',{batch,pid:activeId,download,intro601:intro601()})
 }
 function update546(d,op){
  label546()
@@ -1603,17 +1613,17 @@ function update546(d,op){
  if(busy)return
  waiting546=false
  if(!d.compare546||d.taskLabel!=='Aberturas')return
- el('compareNote546').textContent='3 s por opção · '+(d.sound546?'Com áudio':'Sem áudio')+(capValid&&el('capOn').checked?' e legendas':'')+' · Clique para reproduzir.'
+ el('compareNote546').textContent=intro601().seconds+' s por opção · '+(d.sound546?'Com áudio':'Sem áudio')+(capValid&&el('capOn').checked?' e legendas':'')+' · Clique para reproduzir.'
  const list=el('options546')
  for(let i=0;i<3;i++){
   const k=batch546*3+i,choice=names546[k],card=document.createElement('article')
   const v=document.createElement('video'),b=document.createElement('button'),title=document.createElement('b')
-  title.textContent=['Destaque automático','Contraste de detalhes','Três cortes'][i]
+  title.textContent=['Mistério','Traço em ação','Evolução','Mistério II','Traço em ação II','Reverso'][k]
   v.src=location.pathname+'/open546/'+d.compare546+'/'+i;v.controls=true;v.playsInline=true;v.muted=!d.sound546;v.preload='auto'
   v.onloadedmetadata=()=>showCaption();v.onended=()=>{v.currentTime=0}
   v.setAttribute('aria-label',title.textContent)
   v.onplay=()=>{for(const other of list.querySelectorAll('video'))if(other!==v)other.pause()}
-  const selected=el('opening545').value===choice
+  const selected=el('opening545').value===choice&&JSON.stringify(aiState.intro601)===JSON.stringify(intro601())
   b.textContent=selected?'Selecionada':'Usar esta';b.className=selected?'primary':''
   b.onclick=()=>choose546(choice)
   card.append(title,v,b);list.append(card)
