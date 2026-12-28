@@ -819,25 +819,34 @@ def images545(rgb,regions,width,variant):
  return shots
 
 def probe601(path,at,crop,digital):
- # Five low-res observations of a real stroke. Inspect the drawn lines separately
+ # Six low-res observations of a real stroke. Inspect the drawn lines separately
  # from saturated skin so a moving hand over clean paper cannot win on motion.
- vf=crop+'fps=5,scale=160:160:flags=area,format=rgb24'
- raw=sp.check_output([FF,'-v','error','-threads','2','-filter_threads','1','-ss',str(at/30),'-i',str(path),'-an','-vf',vf,'-frames:v','5','-threads:v','1','-f','rawvideo','-'],timeout=14,stderr=sp.DEVNULL,creationflags=getattr(sp,'CREATE_NO_WINDOW',0))
+ vf='fps=2,showinfo=checksum=0,scale=160:160:flags=area,format=rgb24'
+ probe=sp.run([FF,'-v','info','-threads','2','-filter_threads','1','-ss',str(at/30),'-i',str(path),'-an','-vf',crop+vf,'-frames:v','6','-threads:v','1','-f','rawvideo','-'],timeout=14,check=True,stdout=sp.PIPE,stderr=sp.PIPE,creationflags=getattr(sp,'CREATE_NO_WINDOW',0))
+ raw=probe.stdout
+ dims=re.search(rb'Parsed_showinfo[^\n]*\bs:(\d+)x(\d+)',probe.stderr)
+ if not dims:return
+ sw,sh=map(int,dims.groups())
  if len(raw)<160*160*3*3:return
  a=np.frombuffer(raw,'u1').reshape(-1,160,160,3).astype('float32')
  gray=a.mean(3)
- if digital and interface534(gray[0]):return
+ if digital and any(interface534(frame) for frame in gray):return
+ if np.ptp(gray.mean((1,2)))>38:return
  skin=(a[:,:,:,0]-a[:,:,:,2]>26)&(a[:,:,:,0]>75)
  if digital:skin.fill(False)
  line=(np.minimum(np.roll(gray,3,2),np.roll(gray,-3,2))-gray>9)|(np.minimum(np.roll(gray,3,1),np.roll(gray,-3,1))-gray>9)
- line&=~skin
+ line&=~(skin|np.roll(skin,3,1)|np.roll(skin,-3,1)|np.roll(skin,3,2)|np.roll(skin,-3,2))
  line[:,:6]=False;line[:,-6:]=False;line[:,:,:6]=False;line[:,:,-6:]=False
- valid=line.mean(0)>.48
+ # Ignore letterbox edges and near-black margins.
+ line&=gray>12
+ valid=line.mean(0)>.32
+ strong=valid&((np.maximum(np.minimum(np.roll(gray,3,2),np.roll(gray,-3,2)),np.minimum(np.roll(gray,3,1),np.roll(gray,-3,1)))-gray>17).mean(0)>.32)
  if valid.sum()<35:return
  move=np.abs(np.diff(gray,axis=0))
  if (move>38).mean()>.22:return
  motion=np.clip(move.mean(0)-2,0,26)/26
- return valid,motion,skin.mean(0),gray.mean(0)[::8,::8]
+ tip=(gray.min(0)<95)&(gray.max(0)-gray.min(0)>55)&~skin.any(0)
+ return valid,motion,skin.mean(0),sw,sh,strong,tip
 
 def plan601(files,seq,cuts,fit,stats,resolve,variant,focus):
  pairs=stats.get('pairs531',{})
@@ -856,7 +865,7 @@ def plan601(files,seq,cuts,fit,stats,resolve,variant,focus):
   j=available[-1];resolve(files[j]);local=[j]
  candidates=[(j,int(seq[j][0]),int(seq[j][-1])) for j in local]
  weights=np.cumsum([max(1,b-a) for j,a,b in candidates])
- for frac in (.18,.32,.46,.57,.67,.76,.84,.90,.96):
+ for frac in (.30,.51,.62,.67,.72,.78,.81,.84,.89):
   check()
   pos=int(weights[-1]*frac);i=int(np.searchsorted(weights,pos,'right'))
   j,start,end=candidates[i];f=files[j]
@@ -869,46 +878,74 @@ def plan601(files,seq,cuts,fit,stats,resolve,variant,focus):
    try:memo[key]=probe601(locate(f),at,crop,digital)
    except (ValueError,OSError,sp.SubprocessError):memo[key]=None
   if memo[key] is None:continue
-  ink,motion,skin,signature=memo[key]
+  ink,motion,skin,sw,sh,strong,tip=memo[key]
   ys,xs=np.where(ink)
   t,b=np.percentile(ys,[3,97]);l,r=np.percentile(xs,[3,97])
-  if b-t<13 and r-l<17:continue
-  # Probe fixed subregions only. Disallow a box large enough to reveal the full figure.
-  hh=int(min(82,max(34,(b-t)*.58)))
-  ww=int(min(76,max(32,hh*.85)))
-  if b-t<hh and r-l<ww:continue
-  best=None
-  for y in ([t+(b-t)*focus[1]/1000] if focus else [t+(b-t)*q for q in (.15,.29,.44,.56)]):
-   for x in ([l+(r-l)*focus[0]/1000] if focus else [l+(r-l)*q for q in (.5,.35,.65)]):
-    left=int(np.clip(x-ww/2,0,160-ww));top=int(np.clip(y-hh/2,0,160-hh))
+  # Limit both the span and the fraction of all detected lines in a shot.
+  # Coordinates are normalized independently, so restore native aspect first.
+  hh=int(min(68,(b-t)*.42))
+  ww=int(min(66,(r-l)*.58,hh*sh/sw*.68))
+  if hh<14 or ww<8:continue
+  ww=max(ww,min(int((r-l)*.58),int(hh*sh/sw*.96),int(np.ceil(160*78/sw))))
+  if ww*sw<160*72 or hh*sh<160*108:continue
+  zones=[]
+  count=ink.sum()
+  for fy in ([focus[1]/1000] if focus else [.16,.32,.48,.66,.81]):
+   for fx in ([focus[0]/1000] if focus else [.5,.32,.68,.2,.8]):
+    left=int(np.clip(l+(r-l)*fx-ww/2,0,160-ww))
+    top=int(np.clip(t+(b-t)*fy-hh/2,0,160-hh))
     zone=np.s_[top:top+hh,left:left+ww]
-    density=ink[zone].mean();blocked=skin[zone].mean()
-    if density<.008 or blocked>.30:continue
-    activity=float(motion[zone].mean())
-    quality=min(.15,density)*24-blocked*3+min(.16,activity)*5
-    if not focus:quality-=max(0,y-t)/(b-t+1)*1.9+abs(x-(l+r)/2)/(r-l+1)*2.2
-    if best is None or quality>best[0]:
-     best=(float(quality),activity,[j,at,left,top,ww,hh])
-  if best:options.append((*best,frac,signature))
+    lines=ink[zone]
+    density=lines.mean();blocked=skin[zone].mean()
+    if density<.022 or lines.sum()>.46*count or blocked>.25:continue
+    # Reward local motion beside persistent lines rather than broad hand motion.
+    local_motion=motion[zone]
+    activity=float((local_motion*lines).sum()/lines.sum())
+    activity*=max(.1,1-float((local_motion>.4).mean())*1.6)
+    if not digital:activity=activity*.55+min(.45,float(tip[zone].mean())*12)
+    contrast=float(strong[zone].mean())
+    if contrast<.004 or (blocked>.01 and density<.035):continue
+    quality=min(.18,density)*13+min(.12,contrast)*17-blocked*6
+    quality+=min(.22,activity)*6-fy*1.85-abs(fx-.5)*.8
+    patch=lines[np.linspace(0,hh-1,12,dtype=int)[:,None],np.linspace(0,ww-1,10,dtype=int)]
+    zones.append((float(quality),activity,[j,at,left,top,ww,hh],frac,patch))
+  options.extend(zones)
  if not options:return []
- # Distinct starts, different rhythms. Preserve a chronological order for evolution.
- moving=[v for v in options if v[1]>.004]
- pool=moving or options
- first=max(pool,key=lambda v:v[0]+v[3]*1.8)
- def different(v,u):
-  return abs(v[3]-u[3])>.075 and (v[2][0]!=u[2][0] or abs(v[2][1]-u[2][1])>26)
- action=max(pool,key=lambda v:min(v[1],.24)*20+v[0]+2*different(v,first))
- second=max(pool,key=lambda v:v[0]+3*different(v,action)+min(1,float(np.mean(abs(v[4]-action[4])))/15))
+ # Rank the entire set together, even when exporting just one choice.
+ used=[]
+ def penalty(v,u):
+  j,a,x,y,w,h=v[2];k,c,X,Y,W,H=u[2]
+  overlap=max(0,min(x+w,X+W)-max(x,X))*max(0,min(y+h,Y+H)-max(y,Y))/min(w*h,W*H)
+  same=j==k and abs(a-c)<45
+  similar=np.mean(v[4]!=u[4])<.055
+  return 14*same+3*overlap*(j==k)+3*similar
+ def pick(group,action=False):
+  def rank(v):
+   return v[0]+(min(v[1],.55)*20 if action else 0)-max((penalty(v,u) for u in used),default=0)
+  v=max(group,key=rank);used.append(v)
+  return v[2]
+ if variant>=3:options=list(reversed(options))
+ def unused():
+  for gap in (90,45):
+   pool=[v for v in options if all(v[2][0]!=u[2][0] or abs(v[2][1]-u[2][1])>=gap for u in used)]
+   if pool:return pool
+  return []
+ if variant>=3:
+  # Alternate batch favors the earlier process and different spatial details.
+  options=[(q+1.5*(1-frac)+abs(box[2]-70)/40,m,box,frac,patch) for q,m,box,frac,patch in options]
+ action=[pick(options,True)]
+ mystery=[pick(unused() or options)]
  stages=[]
  for lo,hi in ((0,.48),(.48,.77),(.77,1.01)):
-  group=[v for v in options if lo<=v[3]<hi]
-  if group:stages.append(max(group,key=lambda v:v[0]+min(.2,v[1])*5+2*different(v,action)))
- styles=([first],[action,second],stages,[second],[first,action],list(reversed(stages)))
- selected=styles[variant]
- plan=[]
- for v in selected:
-  if not plan or v[2][:2]!=plan[-1][:2]:plan.append(v[2])
- return plan
+  group=[v for v in unused() if lo<=v[3]<hi]
+  if group:stages.append(pick(group))
+ if not stages:stages.append(pick(options))
+ if len(stages)==1 and unused():
+  stages.append(pick(unused()))
+  stages.sort(key=lambda box:box[:2])
+ if unused():action.append(pick(unused(),True))
+ if unused():mystery.append(pick(unused()))
+ return (mystery,action,stages)[variant%3]
 
 class Head601(dict):
  # Store full-resolution inserts on disk, never a 280 MB queue in RAM.
@@ -929,7 +966,7 @@ def motion601(files,seq,cuts,fit,stats,resolve,width,variant):
  n=stats.get('seconds601',3)*30
  stats['head601']=n
  focus=stats.get('focus601')
- label=[variant,n,focus]
+ label=[variant,n,focus,602]
  plan=clock.get('plan601') if clock.get('style601')==label else None
  if plan is None:
   plan=plan601(files,seq,cuts,fit,stats,resolve,variant,focus)

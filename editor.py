@@ -416,7 +416,7 @@ def work(options):
            and all(source(f) or drive_ready(f) for f in files))
   if (options['quality']=='preview' and prev and not prev.get('layout600') and not projects[current].get('manual')
       and options.get('opening545') in engine.OPENINGS546 and all(source(f) or drive_ready(f) for f in files)):refresh=True
-  rebuilding=bool(prev and prev.get('ids') and (prev.get('pending601') or not prev.get('layout601')) and all(source(f) or drive_ready(f) for f in files))
+  rebuilding=bool(prev and prev.get('ids') and (prev.get('pending601') or not prev.get('layout602')) and all(source(f) or drive_ready(f) for f in files))
   if rebuilding:refresh=False
   if options['quality']=='preview' and not rebuilding and not refresh and reuse_preview(prev,track):
    review600(prev,result,track)
@@ -474,7 +474,7 @@ def work(options):
     if not rebuilding:projects[current].update(basePreview=None,manual=[])
     # A rebuilt preview has its own audio and replaces the previous visual mix.
     projects[current].pop('mix',None)
-    projects[current]['preview']=dict(layout601=True,layout600=True,layout549=True,selection=521,clock534=stats.get('clock534'),sound=audio_id(track),ids=[row[:n] for row,n in zip(stats['ids'],stats['segments'])],path=str(result),stamp=stamp(result),timeline=timeline(),seconds=count/30,segments=stats.get('segments',[]))
+    projects[current]['preview']=dict(layout602=True,layout600=True,layout549=True,selection=521,clock534=stats.get('clock534'),sound=audio_id(track),ids=[row[:n] for row,n in zip(stats['ids'],stats['segments'])],path=str(result),stamp=stamp(result),timeline=timeline(),seconds=count/30,segments=stats.get('segments',[]))
     saveproject()
    state.update(msg='Conferindo a montagem e o áudio…')
    review600(projects[current]['preview'],result,track,stats)
@@ -1649,7 +1649,7 @@ def current_mix(p):
 def ai_panel():
  p=projects.get(current,{})
  prev=preview_info()
- return dict(intro601=intro601(p.get('intro601',{})),pending601=bool(prev and (prev.get('pending601') or not prev.get('layout601'))),review600=report600(p,prev),canTrim=bool(prev and prev.get('ids')),manual=len(p.get('manual',[])),tail=p.get('tail',2),reuse=bool(p.get('mixTrack')),segments=prev.get('segments',[]) if prev and not recovered533() else [],previewID=hashlib.sha256(up.encode(prev)).hexdigest()[:20] if prev else '',key=bool(ai_key),saved=ai_vault.exists(),length=prev['seconds'] if prev else 0,
+ return dict(intro601=intro601(p.get('intro601',{})),pending601=bool(prev and (prev.get('pending601') or not prev.get('layout602'))),review600=report600(p,prev),canTrim=bool(prev and prev.get('ids')),manual=len(p.get('manual',[])),tail=p.get('tail',2),reuse=bool(p.get('mixTrack')),segments=prev.get('segments',[]) if prev and not recovered533() else [],previewID=hashlib.sha256(up.encode(prev)).hexdigest()[:20] if prev else '',key=bool(ai_key),saved=ai_vault.exists(),length=prev['seconds'] if prev else 0,
   script=p.get('script',''),voice=p.get('voice',up.cfg.get('favorite','Puck')),
   director=profile(p.get('director')),sample=ai_sample.name if ai_sample else '',
   spoken=p.get('spoken','') if p.get('mixTrack') else '',speaker=p.get('speaker'),savedFeel=p.get('direction518',delivery(p))[-1],
@@ -2308,7 +2308,7 @@ def start546(d):
  if not all(inputs.values()) and not d.get('download'):raise ValueError('Confirme o uso temporário do Drive.')
  opts=preferences(up.cfg.get('prefs') or defaults)
  signature=timeline(True)
- key=hashlib.sha256(up.encode([current,signature,batch,601,intro601(d.get('intro601',{})),audio_id(audio),edit_signature()])).hexdigest()[:32]
+ key=hashlib.sha256(up.encode([current,signature,batch,602,intro601(d.get('intro601',{})),audio_id(audio),edit_signature()])).hexdigest()[:32]
  engine.stop.clear()
  state.update(busy=True,taskKind='video',taskLabel='Aberturas',progress=0,msg='Preparando comparação…')
  threading.Thread(target=compare546,args=(inputs,opts,signature,key,batch,intro601(d.get('intro601',{}))),daemon=True).start()
