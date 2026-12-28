@@ -31,7 +31,7 @@ def test_cleanup():
    assert all(f.exists() for f in [preview,phone,screen,final])
    e.cleanjob525('erase525',plan,plan['rows'][:1])
    assert not screen.exists() and final.exists() and preview.exists() and phone.exists(),e.state
-   assert p['finished'] and e.appicon(True)!=e.appicon(False)
+   assert not p['finished'] and e.appicon(True)!=e.appicon(False)
    folder=root/'narracoes';folder.mkdir()
    pending=e.pending549(e.current);pending.write_bytes(b'pending')
    old=folder/'Voz_0000000000000000.wav';old.write_bytes(b'old')
