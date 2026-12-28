@@ -41,7 +41,7 @@ def run():
       samples=np.frombuffer(ff('-i',path,'-map','0:a:0','-ar','8000','-f','s16le','-'),'<i2')
       assert len(samples)>=23900 and samples.std()>100
      choice=e.OPENINGS546[i+3*int(digital)]
-     st=dict(pairs531=dict(pair),art534=p.get('art534'))
+     st=dict(auto600=True,pairs531=dict(pair),art534=p.get('art534'))
      out,n=e.export([f],root,quality='preview',opening545=choice,stats=st,**opts)
      a,b=frames(path),frames(out)
      diff=np.abs(a.astype(float)-b).mean()

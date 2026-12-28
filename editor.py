@@ -185,11 +185,11 @@ def launch():
 def audio_id(track):
  return [str(track),stamp(track)] if track else None
 
-def reuse_preview(prev,track,*,sync_only=False):
+def reuse_preview(prev,track,*,sync_only=False,force=False):
  global result
  if not prev or (not sync_only and projects[current].get('manual')):return False
  path=Path(prev['path'])
- if prev.get('sound','unknown')==audio_id(track):
+ if not force and prev.get('sound','unknown')==audio_id(track):
   result=path
  else:
   # Copy the already encoded picture verbatim. Replace only the audio stream.
@@ -323,6 +323,85 @@ def clean_live526(keep=0):
    except OSError:pass
  except OSError:pass
 
+def profile600(digital):
+ return (up.cfg.get('profiles600') or {}).get('digital' if digital else 'paper',{})
+
+def remember600(p):
+ # Carry preferences, never file paths, cloud accounts, scripts or manual coordinates.
+ modes=dict(up.cfg.get('profiles600') or {})
+ name='digital' if p.get('digital528') else 'paper'
+ keys=('voice','director','tail','fontSize','capColor','capPos','position539')
+ modes[name]=dict(settings=preferences(up.cfg.get('prefs') or defaults),
+                  style={k:p[k] for k in keys if k in p})
+ up.save(profiles600=modes)
+
+def sound600(path):
+ try:
+  raw=ai_ff(['-i',path,'-map','0:a:0','-t',61,'-ac',1,'-ar',8000,'-f','s16le','pipe:1'],'conferência do áudio')
+  a=engine.np.frombuffer(raw,'<i2').astype('float32')
+  active=engine.np.flatnonzero(abs(a)>60)
+  return round(float(active[-1])/8000,2) if len(active)>160 else 0
+ except (ValueError,OSError,sp.SubprocessError):return 0
+
+def review600(prev,path,track,stats=None):
+ if not prev:return
+ p=projects[current]
+ report=prev.get('review600',{})
+ if not report or stats is not None:
+  try:report=engine.audit600(path,bool(pairs531()))
+  except (ValueError,OSError,sp.SubprocessError):
+   report=dict(warnings=['Não foi possível conferir a imagem. Reproduza a prévia.'])
+  data=stats or {}
+  report.update(crops=len((prev.get('clock534') or {}).get('crop600',{})),
+                filtered=data.get('filtered600',0),digital=bool(pairs531() or p.get('digital528')))
+  if stats is not None and (p.get('prefs') or {}).get('opening545') in engine.OPENINGS546 and not data.get('frames545'):
+   report['warnings'].append('Sem detalhe seguro para abrir. Mantive a gravação.')
+ if track:
+  report['voiceEnd']=sound600(path)
+  report['audioID']=audio_id(track)
+ else:
+  report.pop('voiceEnd',None);report.pop('audioID',None)
+ prev['review600']=report
+
+def report600(p,prev):
+ if not prev:return {}
+ r=dict(prev.get('review600',{}))
+ notices=list(r.get('warnings',[]))
+ if audio:
+  if not audio.is_file():notices.append('Áudio indisponível. Localize ou importe o arquivo.')
+  elif r.get('audioID')!=audio_id(audio):notices.append('Confira o áudio na prévia atualizada.')
+  elif not r.get('voiceEnd'):notices.append('Sem som detectável. Confira a narração e o volume.')
+  elif prev['seconds']-r['voiceEnd']>max(6,p.get('tail',2)+3):
+   notices.append('Pausa longa no fim · ajuste a velocidade ou o silêncio final.')
+ if p.get('showCaps'):
+  if not p.get('cues') or p.get('cueKey')!=cap_key(p):notices.append('Sincronize as legendas com a voz atual.')
+  elif p['cues'][-1][1]>prev['seconds']+.05:notices.append('A última legenda ultrapassa o vídeo.')
+  elif any(fit524(row[2],p.get('fontSize',58))[0]<36 for row in p['cues']):notices.append('Há frases longas. Confira a leitura das legendas.')
+ r['warnings']=notices
+ return r
+
+def check600():
+ global result
+ try:
+  prev=preview_info()
+  if not prev:raise ValueError('Gere uma prévia primeiro.')
+  p=projects[current]
+  if ai_panel()['stale']:raise ValueError('Reajuste a voz antes da revisão.')
+  path=current_mix(p) or Path(prev['path'])
+  if audio and not audio.is_file():raise ValueError('Localize a narração ou retire o áudio.')
+  if audio and (not sound600(path) or (not current_mix(p) and prev.get('sound')!=audio_id(audio))):
+   reuse_preview(prev,audio,sync_only=True,force=True)
+   p.pop('mix',None)
+   path=result
+  if not prev.get('review600',{}).get('samples'):prev.pop('review600',None)
+  review600(prev,path,audio)
+  with lock:
+   result=path;saveproject()
+   state.update(msg='Revisão concluída. Confira o guia.',progress=100)
+ except engine.Cancelled:state.update(msg='Revisão cancelada.')
+ except (OSError,ValueError,sp.SubprocessError) as exc:state.update(msg=str(exc))
+ finally:state.update(busy=False)
+
 def work(options):
  global result
  try:
@@ -335,9 +414,15 @@ def work(options):
            and options.get('strength') in ('balanced','strong','focus')
            and (prev or {}).get('selection')!=521
            and all(source(f) or drive_ready(f) for f in files))
-  if (options['quality']=='preview' and prev and not prev.get('layout549') and not projects[current].get('manual')
+  if (options['quality']=='preview' and prev and not prev.get('layout600') and not projects[current].get('manual')
       and options.get('opening545') in engine.OPENINGS546 and all(source(f) or drive_ready(f) for f in files)):refresh=True
-  if options['quality']=='preview' and not refresh and reuse_preview(prev,track):return
+  if options['quality']=='preview' and not refresh and reuse_preview(prev,track):
+   review600(prev,result,track)
+   if track and not prev['review600'].get('voiceEnd') and sound600(track):
+    reuse_preview(prev,track,sync_only=True,force=True)
+    review600(prev,result,track)
+   with lock:saveproject()
+   return
   if any(not source(f) and not drive_ready(f) for f in files):
    raise ValueError('Localize os vídeos ausentes ou reconecte o Drive.')
   state.update(diagnostic522='Preparando análise…')
@@ -346,7 +431,7 @@ def work(options):
   for pair in pairs.values():
    if pair.get('recovered533'):continue
    if stamp(Path(pair['path']))!=pair['stamp']:raise ValueError('Vídeo do celular ausente ou alterado. Reconecte a unidade ou vincule o celular novamente.')
-  stats={'analysis549':set(),'pairs531':pairs,'tails533':tails,'report':lambda text:state.update(diagnostic522=text)}
+  stats={'auto600':True,'digital600':projects[current].get('digital528',False),'analysis549':set(),'pairs531':pairs,'tails533':tails,'report':lambda text:state.update(diagnostic522=text)}
   stats['native545']=session549()/('native545-'+timeline(True)+'.npy')
   art=projects[current].get('art534')
   if art and options.get('ending',4):
@@ -376,6 +461,8 @@ def work(options):
     projects[current].update(final525=str(result),finalStamp525=stamp(result))
     if options.get('captions'):projects[current]['burnedPath']=str(result)
     saveproject()
+    try:remember600(projects[current])
+    except (OSError,ValueError):pass
   if resolver.downloads:
    stats['downloads']=resolver.downloads
    engine.record(stats,f'Downloads e verificação incluídos nos tempos · {resolver.downloads} arquivos · {resolver.waited:.1f} s')
@@ -384,8 +471,11 @@ def work(options):
     projects[current].update(basePreview=None,manual=[])
     # A rebuilt preview has its own audio and replaces the previous visual mix.
     projects[current].pop('mix',None)
-    projects[current]['preview']=dict(layout549=True,selection=521,clock534=stats.get('clock534'),sound=audio_id(track),ids=[row[:n] for row,n in zip(stats['ids'],stats['segments'])],path=str(result),stamp=stamp(result),timeline=timeline(),seconds=count/30,segments=stats.get('segments',[]))
+    projects[current]['preview']=dict(layout600=True,layout549=True,selection=521,clock534=stats.get('clock534'),sound=audio_id(track),ids=[row[:n] for row,n in zip(stats['ids'],stats['segments'])],path=str(result),stamp=stamp(result),timeline=timeline(),seconds=count/30,segments=stats.get('segments',[]))
     saveproject()
+   state.update(msg='Conferindo a montagem e o áudio…')
+   review600(projects[current]['preview'],result,track,stats)
+   with lock:saveproject()
   detail=(" · Pausas cortadas: %d (%.1f s das gravações)"%(stats["cuts"],stats["removed"])) if "cuts" in stats else ""
   if stats.get('downloads'):detail+=' · Temporários do Drive liberados'
   if any('Gravação ' in line and ('Quick Sync' in line or 'D3D11VA' in line) for line in stats.get('diagnostics',[])):detail+=' · GPU na montagem'
@@ -929,6 +1019,10 @@ def activate(id):
 def newproject(name,prefs=None,digital=False):
  ident=secrets.token_hex(8)
  projects[ident]=dict(name=name,finished=False,digital528=digital,prefs=prefs or defaults,clips=[],**voice_defaults())
+ saved=profile600(digital)
+ if saved:
+  projects[ident].update(saved.get('style',{}))
+  projects[ident]['prefs']=saved.get('settings') or projects[ident]['prefs']
  activate(ident)
 def boot():
  try:load_accounts()
@@ -1117,7 +1211,7 @@ def trim_preview(p,base,history):
    for row in ids:
     rows.append([v for i,v in enumerate(row,offset) if i in mask])
     offset+=len(row)
-   prev=dict(base,path=str(out),stamp=stamp(out),sound=None,seconds=len(keep)/30,segments=list(map(len,rows)),ids=rows)
+   prev=dict(base,path=str(out),stamp=stamp(out),sound=None,review600={},seconds=len(keep)/30,segments=list(map(len,rows)),ids=rows)
    if base.get('clock534'):
     clock=base['clock534']
     prev['clock534']=dict(clock,left=[clock['left'][i] for i in keep])
@@ -1351,6 +1445,18 @@ def align524(raw,rows,guides):
   result.append([start/50,min(end/50,len(raw)/16000),text])
  return result
 
+def balance600(rows,size):
+ # Only subdivide generated, unreadably small cues. Preserve the outer timing and every word.
+ out=[]
+ for a,b,text in rows:
+  words=text.split()
+  if len(words)>1 and b-a>=1.3 and fit524(text,size)[0]<38:
+   k=min(range(1,len(words)),key=lambda i:abs(i-len(words)/2)+boundary(words,i)*.2)
+   cut=round(a+(b-a)*max(.33,min(.67,k/len(words))),2)
+   out.extend([[a,cut,' '.join(words[:k])],[cut,b,' '.join(words[k:])]])
+  else:out.append([a,b,text])
+ return out if len(out)<=160 else rows
+
 def caption_job(p,seconds):
  global result
  try:
@@ -1363,8 +1469,10 @@ def caption_job(p,seconds):
   except (OSError,ValueError,KeyError,sp.SubprocessError) as exc:
    note=(str(exc) if isinstance(exc,ValueError) else 'Referência local indisponível')+' · tempos estimados pelas pausas.'
   engine.check()
+  cues=balance600(cues,p.get('fontSize',58))
   prev=preview_info()
   if prev and not current_mix(p):reuse_preview(prev,audio,sync_only=True)
+  if prev:review600(prev,current_mix(p) or Path(prev['path']),audio)
   with lock:
    p.update(captionNote=note,cueKey=cap_key(p),cues=cues,showCaps=True)
    result=current_mix(p) or result
@@ -1537,7 +1645,7 @@ def current_mix(p):
 def ai_panel():
  p=projects.get(current,{})
  prev=preview_info()
- return dict(canTrim=bool(prev and prev.get('ids')),manual=len(p.get('manual',[])),tail=p.get('tail',2),reuse=bool(p.get('mixTrack')),segments=prev.get('segments',[]) if prev and not recovered533() else [],previewID=hashlib.sha256(up.encode(prev)).hexdigest()[:20] if prev else '',key=bool(ai_key),saved=ai_vault.exists(),length=prev['seconds'] if prev else 0,
+ return dict(review600=report600(p,prev),canTrim=bool(prev and prev.get('ids')),manual=len(p.get('manual',[])),tail=p.get('tail',2),reuse=bool(p.get('mixTrack')),segments=prev.get('segments',[]) if prev and not recovered533() else [],previewID=hashlib.sha256(up.encode(prev)).hexdigest()[:20] if prev else '',key=bool(ai_key),saved=ai_vault.exists(),length=prev['seconds'] if prev else 0,
   script=p.get('script',''),voice=p.get('voice',up.cfg.get('favorite','Puck')),
   director=profile(p.get('director')),sample=ai_sample.name if ai_sample else '',
   spoken=p.get('spoken','') if p.get('mixTrack') else '',speaker=p.get('speaker'),savedFeel=p.get('direction518',delivery(p))[-1],
@@ -1663,7 +1771,10 @@ def fit_speech(raw,window,words,speed=100,gaps="Reduzidas"):
   if pieces:samples=np.concatenate(pieces+[samples[start:]])
  length=len(samples)/rate
  tempo=max(speed/100,length/window)
- if tempo>1.30:raise ValueError(f'A fala dura {length:.1f}s. Encurte o texto, reduza as pausas ou diminua o silêncio final.')
+ if tempo>1.30:
+  if gaps=='Reduzidas':return fit_speech(raw,window,words,speed,'Mínimas')
+  trim=max(1,int(engine.np.ceil(words*(1-window*1.30/length))))
+  raise ValueError(f'A fala dura {length:.1f}s. Mesmo a 1,30×, sobram {length/1.30-window:.1f} s. Reduza cerca de {trim} palavras ou diminua o silêncio final.')
  buf=io.BytesIO()
  with wave.open(buf,'wb') as w:
   w.setparams((channels,2,rate,0,'NONE',''));w.writeframes(samples.tobytes())
@@ -1712,6 +1823,7 @@ def ai_job(op,prev,p):
     track,mix,tail,more=narrate(prev,p)
     src=track.with_suffix('.original.wav')
     up.atomic(src,pending_voice(p)[0].read_bytes()[64:])
+   review600(prev,mix,track)
    with lock:
     p['voices549']=voice_files549(p)
     audio=track;result=mix
@@ -2182,7 +2294,7 @@ def compare546(inputs,opts,signature,key,batch):
      engine.check()
      def notify(n,msg):state.update(progress=min(99,int((100*i+n)/3)),msg=f'Abertura {i+1}/3 · '+msg)
      opts['opening545']=choice
-     stats=dict(analysis549=shared.setdefault('analysis549',set()),pairs531=dict(pairs),tails533=tails,compare546=shared,art534=art,native545=session549()/('native545-'+signature+'.npy'))
+     stats=dict(auto600=True,digital600=projects[current].get('digital528',False),analysis549=shared.setdefault('analysis549',set()),pairs531=dict(pairs),tails533=tails,compare546=shared,art534=art,native545=session549()/('native545-'+signature+'.npy'))
      out,n=engine.export(order,folder,quality='preview',stats=stats,resolve=resolver,cuts=dict(cuts),
          identities=[(str(f),stamps.get(f)) for f in order],durations=[meta.get(f,{}).get('duration',0) for f in order],
          gpu=up.cfg.get('gpu514',False),notify=notify,**opts)
@@ -3156,6 +3268,13 @@ def act(op,d):
   if state.get('ask530') and d.get('request')==state['ask530'] and type(index)==int and 0<=index<len(state['options530']) and not decision530.is_set():
    state['answer530']=index;decision530.set()
   return
+ if op in ('remember600','check600'):
+  if state['busy']:return
+  if d.get('pid')!=current:raise ValueError('Abra o projeto novamente.')
+  if op=='remember600':
+   remember600(projects[current]);state.update(msg='Preferências salvas para novos projetos deste modo.');return
+  engine.stop.clear();state.update(taskKind='video',taskLabel='Revisão',busy=True,progress=5,msg='Conferindo a prévia…')
+  threading.Thread(target=check600,daemon=True).start();return
  if op in ('digital528','record528','folder528','select540'):
   if state['busy']:return
   if op=='digital528':
@@ -3164,7 +3283,16 @@ def act(op,d):
     area=next((q['area540'] for q in reversed(list(projects.values())) if q.get('area540')),None)
     if area:projects[current]['area540']=list(area)
    if not d.get('enabled') and pairs531():raise ValueError('Desvincule os pares antes de mudar para desenho tradicional.')
-   projects[current]['digital528']=bool(d.get('enabled'));saveproject();return
+   p=projects[current];mode=bool(d.get('enabled'))
+   if mode!=bool(p.get('digital528')) and not files and not p.get('script') and not audio:
+    saved=profile600(mode)
+    p.update(voice_defaults())
+    for key in ('fontSize','capColor','capPos','position539'):p.pop(key,None)
+    p.update(saved.get('style',{}))
+    desired=saved.get('settings') or defaults
+    if (up.cfg.get('prefs') or defaults)!=desired:up.save(prefs=desired)
+    revision+=1
+   p['digital528']=mode;saveproject();return
   if os.name!='nt':raise ValueError('A captura exige Windows.')
   if op=='folder528':
    root=capture_dir528();root.mkdir(parents=True,exist_ok=True);os.startfile(str(root));return
@@ -3410,7 +3538,7 @@ class Handler(BaseHTTPRequestHandler):
      if op in ('new','rename','deleteproject','finish','duplicate','locate','frame','prefs','add','remove','up','down','mute','audio','folder','run'):saveproject()
    except Exception as e:state.update(msg=str(e))
    pump()
-   res=dict(state,area540=projects[current].get('area540'),art534=Path(projects[current].get('art534','')).name,recovery533=rows533(),last529=projects[current].get('capture529',''),digital528=projects[current].get('digital528',False),studio=studio_state(),perf=dict(renderGPU=up.cfg.get('render517',False),fastTemp=up.cfg.get('fastTemp514',False),idle=up.cfg.get('idle514',False),gpu=up.cfg.get('gpu514',False),preparing=idleLabel),archive=archive_panel(),sync=dict(active=dict(activeJob),eco=engine.economical()),aiSeconds=int(time.monotonic()-state['aiStarted']) if state.get('aiStarted') else None,keyAccepted=keyAccepted,ai=ai_panel(),current=current,rev=revision,outputID=hashlib.sha256(str(result).encode()).hexdigest()[:20] if result else '',projects=[dict(**summary(p),digital=bool(p.get("digital528")),id=i,cover=cover(p),name=p['name'],finished=p['finished'],count=len(p.get('clips',[]))) for i,p in projects.items()],savedIcon=icon.is_file(),icon=icon.stat().st_mtime_ns if custom_icon() else 0,dark=up.cfg.get("dark",False),window=up.cfg.get("window",True),meta=[dict(meta.get(f,{}),duo531=panel531(f),rect=cuts.get(f),bytes=(stamps.get(f) or [0])[0],driveStatus=drive_status(f),temporary=drive_ready(f) and not source(f),copies='Cópia no PC' if durable(f) else '',missing=not source(f)) for f in files],updates=up.status(),files=[f.name for f in files],audio=audio.name if audio else '',folder=str(target() if files else folder or 'Pasta do primeiro vídeo'),ready=bool(result))
+   res=dict(state,area540=projects[current].get('area540'),art534=Path(projects[current].get('art534','')).name,recovery533=rows533(),last529=projects[current].get('capture529',''),digital528=projects[current].get('digital528',False),studio=studio_state(),perf=dict(renderGPU=up.cfg.get('render517',False),fastTemp=up.cfg.get('fastTemp514',False),idle=up.cfg.get('idle514',False),gpu=up.cfg.get('gpu514',False),preparing=idleLabel),archive=archive_panel(),sync=dict(active=dict(activeJob),eco=engine.economical()),aiSeconds=int(time.monotonic()-state['aiStarted']) if state.get('aiStarted') else None,keyAccepted=keyAccepted,ai=ai_panel(),current=current,rev=revision,outputID=hashlib.sha256(str(result).encode()).hexdigest()[:20] if result else '',projects=[dict(**summary(p),digital=bool(p.get("digital528")),id=i,cover=cover(p),name=p['name'],final600=bool(result and str(result)==p.get('final525')),finished=p['finished'],count=len(p.get('clips',[]))) for i,p in projects.items()],savedIcon=icon.is_file(),icon=icon.stat().st_mtime_ns if custom_icon() else 0,dark=up.cfg.get("dark",False),window=up.cfg.get("window",True),meta=[dict(meta.get(f,{}),duo531=panel531(f),rect=cuts.get(f),bytes=(stamps.get(f) or [0])[0],driveStatus=drive_status(f),temporary=drive_ready(f) and not source(f),copies='Cópia no PC' if durable(f) else '',missing=not source(f)) for f in files],updates=up.status(),files=[f.name for f in files],audio=audio.name if audio else '',folder=str(target() if files else folder or 'Pasta do primeiro vídeo'),ready=bool(result))
    try:self.reply(json.dumps(res).encode(),'application/json')
    finally:
     if res.get('closing'):server.shutdown()

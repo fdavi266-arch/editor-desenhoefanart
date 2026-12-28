@@ -34,6 +34,8 @@ def decode_threads():
 def launch(args,**kw):
  return sp.Popen([FF,'-hide_banner','-nostdin',*map(str,args)],creationflags=getattr(sp,'CREATE_NO_WINDOW',0)|(getattr(sp,'BELOW_NORMAL_PRIORITY_CLASS',0) if economical() or getattr(worker,"idle",False) else 0),**kw)
 def framing(fit):
+ if isinstance(fit,tuple) and fit[0]=='auto600':
+  return framing('center')+f'crop=trunc(iw*{fit[2]}/2000)*2:ih:trunc(iw*{fit[1]}/2000)*2:0,'
  if isinstance(fit,list):
   x,y,w,h=fit
   return f'crop=trunc(iw*{w}/2000)*2:trunc(ih*{h}/2000)*2:trunc(iw*{x}/2000)*2:trunc(ih*{y}/2000)*2,'
@@ -76,8 +78,21 @@ def obstruction(raw):
  warm=(u<119)&(v>129)
  return warm[:14].mean()>.62 or warm.mean()>.54
 
+def gaps600(levels):
+ # Require stable ink on BOTH sides. Do not remove the initial sheet or an intentional ending.
+ a=np.asarray(levels)
+ mask=np.zeros(len(a),bool)
+ for i in np.flatnonzero((a[1:]<.25*a[:-1])&(a[:-1]>.016))+1:
+  if i<4:continue
+  base=min(a[i-4:i])
+  if base<.012:continue
+  j=i
+  while j<len(a) and j-i<6 and a[j]<base*.25:j+=1
+  if j>i and j+3<=len(a) and min(a[j:j+3])>base*.70:mask[i:j]=True
+ return mask
+
 def analyze(file,progress,fit,strength='off',digital=False):
- excluded=[]
+ excluded=[];levels=[]
  clean=strength in ('balanced','strong','focus')
  blocked=[]
  fmt='yuv420p' if clean else 'gray'
@@ -92,6 +107,7 @@ def analyze(file,progress,fit,strength='off',digital=False):
     a=np.frombuffer(b,np.uint8,count=10240).reshape(80,128)[4:76,16:112].astype('float32')
     if clean:
      blocked.append(obstruction(b))
+     levels.append(float((np.abs(np.diff(a,axis=1))>12).mean()))
      a=(a-16)*(255/219)
     d=0 if prev is None else np.abs(a-prev).mean()
     if digital:
@@ -125,7 +141,7 @@ def analyze(file,progress,fit,strength='off',digital=False):
   if clean:
    weights,gestures=zip(*transients)
    smooth*=np.asarray(weights)
-   combined=np.logical_or(blocked,gestures)
+   combined=np.logical_or(blocked,gestures)|gaps600(levels)
    if combined.mean()<=.35:blocked=combined
   # Never discard most of a clip if lighting/paper colour breaks the assumption.
   if clean and sum(blocked)<=len(blocked)*.35:
@@ -242,7 +258,7 @@ def scan_cached(f,note,fit,mode,strength,identity,stats,resolve=None,gpu=False):
   if gpu and stats is not None:stats['fallback']=True
   return scan()
  if identity is None:return compute()
- key=hashlib.sha256(repr((('gesture521'+str(gpu)) if mode=='motion' and strength in ('balanced','strong','focus') else ('qsv514' if gpu else 'scan58'),identity,fit,mode=='pauses',strength if mode=='motion' else 'off')).encode()).hexdigest()
+ key=hashlib.sha256(repr((('gesture600'+str(gpu)) if mode=='motion' and strength in ('balanced','strong','focus') else ('qsv514' if gpu else 'scan58'),identity,fit,mode=='pauses',strength if mode=='motion' else 'off')).encode()).hexdigest()
  folder=__import__('updates').STORE/'analises58'
  path=folder/(key+'.npy')
  if stats is not None and 'analysis549' in stats:stats['analysis549'].add(key)
@@ -637,6 +653,10 @@ def subject549(rgb):
  ink=(edge>8)&inner&((small[:,:,0]-small[:,:,2])<22)
  for axis in (0,1):
   for delta in (-4,4):ink&=np.roll(paper,delta,axis)
+ # Include clean straight strokes as well as corners, requiring paper on both sides.
+ for axis in (0,1):
+  lo=np.roll(gray,-6,axis);hi=np.roll(gray,6,axis)
+  ink|=inner&(np.minimum(lo,hi)>165)&(np.minimum(lo,hi)-gray>28)&(small[:,:,0]-small[:,:,2]<22)
  ys,xs=np.where(ink)
  if len(xs)<max(40,H*W*.0006) or len(xs)>H*W*.15:return None
  l,r=np.percentile(xs,[.8,99.2])/W
@@ -647,6 +667,106 @@ def subject549(rgb):
  t,b=np.percentile(ys,[.5,99.5])/H
  if r-l<.07 or b-t<.12:return None
  return l,t,r,b
+
+def rank600(rgb,box):
+ # Rank six candidate centres once on a thumbnail, penalising redundant views.
+ a=rgb[::max(1,len(rgb)//160),::max(1,rgb.shape[1]//160)].astype('float32')
+ gray=a.mean(2)
+ h,w=gray.shape
+ l,t,r,b=box
+ candidates=[]
+ for ratio in (.15,.29,.44,.57,.71,.85):
+  y=int((t+ratio*(b-t))*h)
+  half=max(5,round((b-t)*h*.16))
+  patch=a[max(0,y-half):y+half,int(l*w):max(int(l*w)+2,int(r*w))]
+  if min(patch.shape[:2])<3:continue
+  v=patch.mean(2)
+  lines=np.clip(np.abs(np.diff(v,axis=1))-4,0,60)
+  score=float(lines.mean()+min(1.5,v.std()/40)-8*(patch[:,:,0]>patch[:,:,2]+28).mean()-4*(v<18).mean())
+  if ratio==.15:score*=1.16
+  thumb=v[np.linspace(0,len(v)-1,12).astype(int)][:,np.linspace(0,v.shape[1]-1,12).astype(int)]
+  candidates.append((score,ratio,thumb))
+ ranked=[]
+ while candidates:
+  def quality(item):
+   if not ranked:return item[0]
+   return item[0]+min(2*abs(item[1]-q[1])+min(1,float(abs(item[2]-q[2]).mean())/25) for q in ranked)
+  ranked.append(candidates.pop(max(range(len(candidates)),key=lambda i:quality(candidates[i]))))
+ return [v[1] for v in ranked]
+
+def stable600(boxes):
+ if len(boxes)<2:return None
+ a=np.asarray(boxes)
+ if np.ptp((a[:,0]+a[:,2])/2)>.09 or np.ptp(a[:,1])>.22:return None
+ l,r=a[:,0].min(),a[:,2].max()
+ width=max(.76,r-l+.28)
+ if width>.94:return None
+ left=float(np.clip((l+r-width)/2,0,1-width))
+ if l-left<.09 or left+width-r<.09:return None
+ return [round(left*1000),round(width*1000)]
+
+def prepare600(files,seq,stats,cuts,fit,resolve,frame_plan):
+ clock=stats.get('clock534',{})
+ saved=clock.get('crop600')
+ if saved is None and frame_plan is None and fit=='center' and not stats.get('pairs531') and not stats.get('digital600'):
+  saved={}
+  memo=stats.get('compare546',{}).setdefault('boxes600',{})
+  for j,(f,row) in enumerate(zip(files,seq)):
+   if f in cuts or len(row)<60 or j>=8:continue
+   path=resolve.local.get(f) if hasattr(resolve,'local') else (f if not resolve else None)
+   if not path:continue
+   if j not in memo:
+    boxes=[]
+    for frac in (.48,.78,.98):
+     check()
+     try:
+      a=source545(path,int(row[int(frac*(len(row)-1))]),framing('center')+'scale=320:320:force_original_aspect_ratio=decrease,')
+      if abs(a.shape[0]-a.shape[1])>3:break
+      box=subject549(a)
+      if box:boxes.append(box)
+     except (ValueError,OSError,sp.SubprocessError):continue
+    memo[j]=stable600(boxes)
+   if memo[j]:saved[str(j)]=memo[j]
+  if saved:
+   n=sum(map(len,seq))
+   stats.setdefault('clock534',dict(left=list(range(n,0,-1)),end=0))['crop600']=saved
+ adjusted=dict(cuts)
+ for j,f in enumerate(files):
+  if f not in cuts and str(j) in (saved or {}) and fit=='center' and not stats.get('pairs531'):
+   left,width=saved[str(j)]
+   if 0<=left and 760<=width<=940 and left+width<=1000:adjusted[f]=('auto600',left,width)
+ return adjusted
+
+def audit600(path,digital=False):
+ # Review the actual MP4, once at two frames per second. No user media leaves the PC.
+ check()
+ raw=sp.check_output([FF,'-nostdin','-v','error','-threads','2','-filter_threads','1','-i',str(path),'-an','-t','61','-vf','fps=2,scale=108:192,format=gray','-threads:v','1','-f','rawvideo','-'],timeout=35,stderr=sp.DEVNULL,creationflags=getattr(sp,'CREATE_NO_WINDOW',0))
+ check()
+ a=np.frombuffer(raw,'u1').reshape(-1,192,108)
+ if len(a)<6:raise ValueError('Prévia curta demais para revisar.')
+ if digital:a=a[:,:124]
+ coverage=(a.max(2)>28).mean(1)
+ v=a.astype('float32')
+ paper=(v>55)
+ # Ignore black padding and the bright/dark edges bordering it.
+ diff=abs(np.diff(v,axis=2))
+ detail=((diff>9)&paper[:,:,1:]&paper[:,:,:-1]).sum((1,2))/np.maximum(1,paper.sum((1,2)))
+ notices=[]
+ if np.median(coverage)<.60:notices.append('Margens grandes. Confira o enquadramento.')
+ if max(detail[:4])<.002 or np.max(coverage[:4])<.15:notices.append('Abertura com poucos traços. Compare outras opções.')
+ if np.median(detail[-3:])<.002:notices.append('Confira a visibilidade da arte no final.')
+ centre=v[:,len(v[0])//4:3*len(v[0])//4,26:82]
+ fine=(abs(np.diff(centre,axis=2))>9).mean((1,2))
+ for i in range(7,len(a)-3):
+  before=np.median(detail[i-4:i])
+  rebound=(before>.009 and max(detail[i:i+2])<before*.2 and np.median(detail[i+2:i+6])>before*.65)
+  brief=(np.median(fine[i-4:i])>.045 and max(fine[i:i+2])<.38*np.median(fine[i-4:i]) and
+         np.median(fine[i+3:i+7])>max(.02,1.9*max(fine[i:i+2])))
+  if rebound or brief:
+   notices.append(f'Possível retorno à folha vazia em {i/2:g} s. Confira o corte.')
+   break
+ if np.any(coverage<.05):notices.append(f'Imagem escura em {int(coverage.argmin())/2:g} s.')
+ return dict(samples=len(a),coverage=round(float(np.median(coverage))*100),warnings=notices)
 
 def focus549(rgb,box,variant,width):
  h,w=rgb.shape[:2]
@@ -660,6 +780,12 @@ def focus549(rgb,box,variant,width):
  full=crop(cx,cy,max((r-l+.12)*w,(b-t)*h*.66,w*.55),max((b-t+.13)*h,h*.62))
  # Fixed source crops only. Never stretch, track or animate a magnification.
  ratios=((.17,.49),(.65,.22),(.32,.14,.54),(.21,.73),(.48,.16),(.7,.42,.19))[variant]
+ ranked=rank600(rgb,box)
+ if len(ranked)>=5:
+  # Automatic favours the strongest detail, alternatives favour spatial contrast.
+  best=ranked[0];other=max(ranked[1:4],key=lambda x:abs(x-best))
+  middle=max(ranked[1:],key=lambda x:min(abs(x-best),abs(x-other)))
+  ratios=((best,middle),(other,middle),(middle,best,other),(ranked[3],best),(ranked[4],other),(other,best,middle))[variant]
  shots=[]
  for i,ratio in enumerate(ratios):
   size=(.47,.58,.39,.56,.50,.44)[variant]+.08*(i%2)
@@ -744,6 +870,8 @@ def moments545(files,seq,cuts,fit,stats,resolve,width,ending,variant):
    info=assess545(rgb, digital or bool(art))
    if info:
     priority=info[0]
+    # Prefer a clear, identifiable finished subject over a hand or bare paper.
+    if not art and len(candidates)>1 and subject549(rgb) is not None:priority+=2
     if not art:priority+=max(0,1-(candidates[0]-at)/60)
     if best is None or priority>best[0]:best=(priority,rgb,info[1],at)
   except (sp.SubprocessError,ValueError,OSError):continue
@@ -1058,6 +1186,8 @@ def _export(files,folder,seconds=59,ending=4,mode='motion',fit='center',audio=No
   if shared is not None and j in shared['scans']:scores[j]=shared['scans'][j]
   else:scores[j]=scan_cached(f,note,cuts.get(f,'whole' if pair else fit),mode,strength,identities[j] if identities else None,stats,resolve,gpu)
   if shared is not None:shared['scans'][j]=scores[j]
+  if mode=='motion' and stats.get('auto600'):
+   stats['filtered600']=stats.get('filtered600',0)+int(np.count_nonzero(scores[j]==0))
   tail=(stats or {}).get('tails533',{}).get(str(f))
   if tail is not None:
    stride=5 if mode=='pauses' else 15
@@ -1083,7 +1213,9 @@ def _export(files,folder,seconds=59,ending=4,mode='motion',fit='center',audio=No
     try:
      rgb=source545(resolve.paths[f],at,crop)
      rank=assess545(rgb,bool(pair))
-     if rank and (not best or rank[0]>best[0]):best=(rank[0],at,rgb)
+     if rank:
+      value=rank[0]+(2 if subject549(rgb) is not None else 0)+max(0,1-(last-3-at)/60)
+      if not best or value>best[0]:best=(value,at,rgb)
     except (OSError,sp.SubprocessError,ValueError):continue
    if best:cache545(native,best[1],best[2])
    best=rgb=None
@@ -1115,6 +1247,8 @@ def _export(files,folder,seconds=59,ending=4,mode='motion',fit='center',audio=No
   moments545(files,seq,cuts,fit,stats,resolve,360 if quality=='preview' else 1080,ending,OPENINGS546.index(opening545))
  frames=stats.get('frames545',{})
  if frames and frame_plan is None:retain545(seq,stats)
+ if stats.get('auto600') or stats.get('clock534',{}).get('crop600'):
+  cuts=prepare600(files,seq,stats,cuts,fit,resolve,frame_plan)
  clock=(stats or {}).get('clock534',{}).get('left')
  # Decode time depends on the distance to the last selected source frame.
  spans=[int(row[-1])+1 if len(row) else 0 for row in seq]
