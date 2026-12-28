@@ -465,7 +465,7 @@ def work(options):
    p['analysis549']=sorted(set(p.get('analysis549',[]))|stats['analysis549'])
   if options['quality']=='full':
    with lock:
-    projects[current].update(final525=str(result),finalStamp525=stamp(result))
+    remember_export606(projects[current],result)
     if options.get('captions'):projects[current]['burnedPath']=str(result)
     saveproject()
     try:remember600(projects[current])
@@ -1917,6 +1917,7 @@ def blocked525(f,path=None,remote=None):
    if remote and r.get('id')==remote:return True
    if path and r.get('pc') and Path(r['pc']).resolve()==path.resolve():return True
   if path:
+   if pid!=current and any(Path(x).resolve()==path.resolve() for x in p.get('exports606',{})):return True
    for item in p.get('signals531',{}).values():
     if item.get('pair') and Path(item['pair']['path']).resolve()==path.resolve():return True
    for k in ('audio','mix','mixTrack','originalSpeech','burnedPath','final525'):
@@ -1963,6 +1964,7 @@ def local542(path,final,sig,kind):
  else:return False
  for pid,p in projects.items():
   refs=[p.get(k) for k in ('final525','burnedPath','art534')]
+  if pid!=current:refs.extend(p.get('exports606',{}))
   if pid!=current or kind!='Narração':
    refs.extend(p.get(k) for k in ('audio','mix','mixTrack','originalSpeech'))
    refs.extend(p.get('voices549',{}))
@@ -1994,8 +1996,37 @@ def session549():
  path.mkdir(exist_ok=True)
  return path
 
+def remember_export606(p,path):
+ history=p.setdefault('exports606',{})
+ previous=p.get('final525')
+ if previous and p.get('finalStamp525') and stamp(Path(previous))==p['finalStamp525']:
+  history[previous]=p['finalStamp525']
+ sig=stamp(path)
+ history[str(path)]=sig
+ p.update(final525=str(path),finalStamp525=sig)
+
+def find_final606(p):
+ path=Path(p.get('final525') or p.get('burnedPath') or '')
+ sig=p.get('finalStamp525')
+ if path.is_file() and not path.is_symlink() and (not sig or stamp(path)==sig):return path
+ if sig and path.is_absolute():
+  roots={path.parent,up.STORE/'Exportados',*(f.parent for f in files)}
+  roots.update(Path.home()/name for name in ('Videos','Desktop','Downloads'))
+  if folder:roots.add(Path(folder))
+  found=set()
+  for root in roots:
+   engine.check()
+   q=root/path.name
+   if q.is_file() and not q.is_symlink() and stamp(q)==sig:found.add(q.resolve())
+  if len(found)==1:return found.pop()
+ raise ValueError('Não identifiquei o vídeo final com segurança. Clique em “Escolher MP4 final”.')
+
 def inputs549(p):
  inputs={}
+ for name,sig in p.get('exports606',{}).items():
+  path=Path(name)
+  if name!=p.get('final525') and sig and re.fullmatch(r'Desenho_\d{8}_\d{6}\.mp4',path.name):
+   inputs[path]=('Exportação anterior',sig)
  for clip in p.get('clips',[]):
   f=Path(clip['path'])
   if f.suffix.lower() in ('.mp4','.mov','.mkv','.m4v','.avi','.webm'):
@@ -2030,7 +2061,8 @@ def extra549(path,final,sig,kind):
   if path.suffix not in ('.mp4','.npy','.jpg','.ts','.mkv'):return False
  elif inputs549(projects[current]).get(path)!=(kind,sig):return False
  for pid,p in projects.items():
-  refs=[p.get(k) for k in ('final525','burnedPath')]
+  refs=[p.get('final525')]
+  if pid!=current or kind!='Exportação anterior':refs.append(p.get('burnedPath'))
   refs.extend(r.get('pc') for r in p.get('copies',{}).values())
   if pid!=current:
    refs.extend(inputs549(p))
@@ -2054,6 +2086,7 @@ def candidates525(final,pool):
    try:
     if blocked525(f,remote=r['id']):raise ValueError('Usado em outro projeto.')
     if aid not in pool:raise ValueError('Reconecte a conta.')
+    state.update(msg='Conferindo no Drive · '+f.name)
     remote=remote525(pool[aid],r)
     rows.append(dict(kind='Drive',name=remote[0],where=accounts[aid]['label'],size=r['original'][0],src=str(f),remote=remote,aid=aid,id=r['id']))
    except (CloudError,ValueError,OSError,KeyError) as exc:kept.append(f.name+' · Drive · '+str(exc))
@@ -2083,7 +2116,7 @@ def candidates525(final,pool):
   if path.is_file():extras[path]=('Cache',stamp(path))
  seen={f for _,f,_ in local}
  for path,(kind,sig) in extras.items():
-  if path in seen or not path.exists():continue
+  if path in seen or path==final or not path.exists():continue
   if not extra549(path,final,sig,kind):
    kept.append(path.name+' · protegido ou alterado');continue
   rows.append(dict(kind=kind,name=path.name,where=str(path.parent),size=sig[0],src=str(path),path=str(path),sig=sig,extra=True))
@@ -2094,21 +2127,24 @@ def cleanjob525(op,plan,selection):
  done=[];p=projects[current]
  try:
   if op!='erase525':
-   final=Path(p.get('final525') or p.get('burnedPath') or '')
-   if op=='locate525' or not final.is_file() or (p.get('finalStamp525') and stamp(final)!=p['finalStamp525']):
+   if op=='locate525':
+    state.update(msg='Escolha o MP4 final na janela do Windows.',progress=3)
     chosen=pick('locate')
     if not chosen:raise ValueError('Escolha o MP4 final para continuar.')
-    final=chosen[0]
+    final=Path(chosen[0])
+   else:final=find_final606(p)
+   if final.is_symlink():raise ValueError('Escolha o arquivo original.')
    final=final.resolve()
    if any(final==f.resolve() for f in files) or any(r.get('pc') and Path(r['pc']).resolve()==final for r in p.get('copies',{}).values()):raise ValueError('Selecione a exportação, não a gravação original.')
-   state.update(msg='Validando o MP4 final…')
+   state.update(msg='Validando o vídeo completo em 1080p…',progress=8)
    sig,seconds=final525(final)
   else:
    final=plan['final'];sig=plan['sig']
-   if stamp(final)!=sig:raise ValueError('O MP4 final mudou. Confira novamente.')
+   if final.is_symlink() or stamp(final)!=sig:raise ValueError('O MP4 final mudou. Confira novamente.')
   state.update(msg='Conferindo cópias e dependências…',progress=15)
   pool={}
   for f in files:
+   engine.check()
    r=archive_record(f);aid=r.get('account')
    if r.get('checked') and aid in accounts and aid not in pool:pool[aid]=Drive(accounts[aid]['client'])
   rows,kept=candidates525(final,pool)
@@ -2118,24 +2154,28 @@ def cleanjob525(op,plan,selection):
    with lock:
     cleanup525=dict(pid=current,final=final,sig=sig,rows=rows,nonce=nonce,until=time.monotonic()+900)
     state.update(review525=dict(pid=current,nonce=nonce,final=str(final),seconds=seconds,kept=kept,
-      rows=[{k:r[k] for k in ('kind','name','where','size')} for r in rows]),msg='Revise o MP4 e selecione os arquivos.' if rows else 'Nenhum arquivo elegível para limpeza.',progress=100)
+      rows=[{k:r[k] for k in ('kind','name','where','size')} for r in rows]),msg='Confira o vídeo que será mantido e confirme a limpeza.' if rows else 'Nenhum arquivo elegível para limpeza.',progress=100)
    return
   if any(item not in rows for item in selection):raise ValueError('A lista mudou. Revise as cópias novamente.')
   # Hash only selected PC copies, before deleting anything.
-  for item in selection:
+  copies=[x for x in selection if x['kind']=='PC']
+  for j,item in enumerate(copies):
+   engine.check()
    if item['kind']=='PC':
     state.update(msg='Verificando '+item['name'])
-    if hash_copy(Path(item['path']),item['size'],16,48)!=archive_record(Path(item['src']))['sha']:
+    if hash_copy(Path(item['path']),item['size'],16+32*j//len(copies),16+32*(j+1)//len(copies))!=archive_record(Path(item['src']))['sha']:
      raise ValueError('Cópia local divergente. Limpeza interrompida.')
   with lock:
+   engine.check()
+   if final.is_symlink() or stamp(final)!=sig:raise ValueError('O MP4 final mudou.')
    p['final525']=str(final);p['finalStamp525']=sig
    for rec in p.get('copies',{}).values():rec['pending']=False
    saveproject()
   for i,item in enumerate(selection):
    engine.check()
-   state.update(msg='Removendo '+item['name'],progress=50+int(49*i/len(selection)))
+   state.update(msg=f'Removendo {i+1} de {len(selection)} · '+item['name'],progress=50+int(49*i/len(selection)))
    f=Path(item['src']);r=archive_record(f) if item['kind'] not in ('Prévia','Narração') else None
-   if stamp(final)!=sig:raise ValueError('O MP4 final foi movido ou alterado.')
+   if final.is_symlink() or stamp(final)!=sig:raise ValueError('O MP4 final foi movido ou alterado.')
    if item.get('extra'):
     if not extra549(f,final,item['sig'],item['kind']):raise ValueError('Arquivo alterado ou compartilhado.')
     f.unlink()
@@ -2143,6 +2183,8 @@ def cleanjob525(op,plan,selection):
      if result==f:result=None
      if audio==f:audio=None
      if p.get('art534')==str(f):p.pop('art534',None)
+     p.get('exports606',{}).pop(str(f),None)
+     if p.get('burnedPath')==str(f):p.pop('burnedPath',None)
      p.get('imports549',{}).pop(str(f),None)
      if f in files and not source(f):meta[f]=dict(error=True,thumb=meta.get(f,{}).get('thumb',''))
      if item['kind']=='Cache':
@@ -2168,7 +2210,7 @@ def cleanjob525(op,plan,selection):
     if r.get('id')!=item['id'] or blocked525(f,remote=item['id']) or remote525(d,r)!=item['remote']:
      raise ValueError('O arquivo no Drive mudou.')
     engine.check()
-    if stamp(final)!=sig:raise ValueError('O MP4 final mudou.')
+    if final.is_symlink() or stamp(final)!=sig:raise ValueError('O MP4 final mudou.')
     status,_,_=d.call('DELETE','/drive/v3/files/'+item['id'])
     if status not in (200,204):raise ValueError('Exclusão não confirmada pelo Drive.')
     with lock:
@@ -2191,13 +2233,14 @@ def cleanjob525(op,plan,selection):
      p.pop(k,None)
    heads604.pop(current,None)
    for field in ('compare546','partial526'):state.pop(field,None)
-   p['finished']=True;saveproject()
+   pending_drive=any(' · Drive · ' in x for x in kept)
+   p['finished']=not pending_drive;saveproject()
   for aid in {item['aid'] for item in done if item['kind']=='Drive'}:
    try:
     quota=pool[aid].api('about?fields=storageQuota')['storageQuota']
     with lock:accounts[aid].update(used=int(quota['usage']),status='')
    except Exception:pass
-  state.update(progress=100,msg=f"Projeto finalizado · {len(done)} arquivo(s) removido(s) · {sum(x['size'] for x in done)/1e9:.2f} GB no total. A cota do Drive pode demorar a atualizar.")
+  state.update(progress=100,msg=("Limpeza parcial · confira o Drive e tente novamente" if pending_drive else "Projeto finalizado")+f" · {len(done)} arquivo(s) removido(s) · {sum(x['size'] for x in done)/1e9:.2f} GB no total. A cota do Drive pode demorar a atualizar.")
  except Exception as exc:
   reason='Cancelado.' if isinstance(exc,engine.Cancelled) else str(exc) if isinstance(exc,(CloudError,ValueError,OSError)) else 'Confira o MP4 e as contas do Drive.'
   state.update(msg=f'Limpeza interrompida · {len(done)} exclusão(ões) confirmada(s). '+reason,progress=0)
@@ -2218,7 +2261,7 @@ def cleanup_start525(op,d):
    raise ValueError('Confirmação inválida ou expirada. Confira a lista novamente.')
   selection=[plan['rows'][i] for i in sorted(idx)]
  saveproject()
- engine.stop.clear();state.update(busy=True,taskKind='video',taskLabel='Limpeza',msg='Preparando limpeza…',progress=0)
+ engine.stop.clear();state.update(busy=True,taskKind='video',taskLabel='Limpeza',msg='Conferindo arquivos…' if selection else 'Localizando o MP4 final…',progress=2)
  threading.Thread(target=cleanjob525,args=(op,plan,selection),daemon=True).start()
 
 # Standalone framing samples. Never replace result, the edit plan or project media.
@@ -3463,7 +3506,7 @@ def act(op,d):
   elif op=='rename':projects[current]['name']=name;revision+=1
   else:
    ident=secrets.token_hex(8);projects[ident]=json.loads(up.encode(projects[current]));projects[ident].update(name=name,finished=False)
-   for field in ('jobs','offer','finalRef','finalThumb','final525','finalStamp525','burnedPath'):projects[ident].pop(field,None)
+   for field in ('jobs','offer','finalRef','finalThumb','final525','finalStamp525','burnedPath','exports606'):projects[ident].pop(field,None)
    for rec in projects[ident].get('copies',{}).values():rec['pending']=False
    projects[ident].pop('prefix',None);projects[ident].pop('export',None);activate(ident)
   return

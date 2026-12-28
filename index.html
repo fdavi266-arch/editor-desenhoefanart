@@ -523,14 +523,13 @@ video::cue(.h92){font-size:var(--hook92)}
 <div id="cleanReview" hidden>
 <strong>Manter o MP4 final</strong><p id="cleanFinal"></p>
 <small>O MP4 final e os arquivos usados em outros projetos ficam protegidos. A limpeza completa inclui os originais do celular no PC, capturas, arte, voz, legendas e arquivos temporários. Pode ser a única cópia. A exclusão é permanente, sem lixeira.</small>
-<h3>Limpeza completa · desmarque o que deseja guardar</h3>
+<details><summary>Ver arquivos do PC e do Drive e ajustar seleção</summary>
 <button type="button" onclick="toggleAll549(true)">Selecionar tudo, inclusive originais</button>
 <button type="button" onclick="toggleAll549(false)">Desmarcar tudo</button>
 <div id="cleanRows" style="max-height:32vh;overflow:auto"></div>
-<p id="cleanKept"></p>
+</details><p id="cleanKept"></p>
 <strong id="cleanTotal"></strong>
-<p><label><input type="checkbox" id="cleanAck"> Conferi o MP4 final e aceito excluir os arquivos selecionados, inclusive os originais marcados.</label></p>
-<button id="cleanApply" class="primary" onclick="erase525()">Excluir selecionados e finalizar</button>
+<button id="cleanApply" class="primary" onclick="erase525()">Finalizar e excluir arquivos</button>
 </div>
 <div class="tools"><button onclick="begin525(true)">Escolher MP4 final</button><button onclick="begin525(false)">Revisar novamente</button><button id="stop525" hidden onclick="send('cancel')">Interromper</button></div>
 </section></dialog>
@@ -1462,7 +1461,7 @@ function begin525(locate){
 }
 function toggleAll549(on){
  for(const cb of el('cleanRows').querySelectorAll('input'))cb.checked=on
- el('cleanAck').checked=false;totals525()
+ totals525()
 }
 function choices525(){
  return Array.from(el('cleanRows').querySelectorAll('input:checked'),x=>Number(x.value))
@@ -1474,22 +1473,19 @@ function totals525(){
   const r=reviewed525.rows[i],label=r.kind==='Drive'?'Drive · '+r.where:'PC'
   totals.set(label,(totals.get(label)||0)+r.size)
  }
- el('cleanTotal').textContent=items.length?'Estimativa · '+Array.from(totals,([label,n])=>label+' '+units(n)).join(' / '):'Nenhum arquivo selecionado'
- el('cleanApply').disabled=!items.length||!el('cleanAck').checked
+ el('cleanTotal').textContent=items.length?items.length+' arquivos · '+Array.from(totals,([label,n])=>label+' '+units(n)).join(' / '):'Nenhum arquivo selecionado'
+ el('cleanApply').disabled=!items.length
 }
-el('cleanRows').onchange=()=>{el('cleanAck').checked=false;totals525()}
-el('cleanAck').onchange=totals525
+el('cleanRows').onchange=()=>{totals525()}
 function erase525(){
  const r=reviewed525,items=choices525()
- if(!r||!items.length||!el('cleanAck').checked)return
- const names=items.filter(i=>r.rows[i].kind!=='Cache').map(i=>r.rows[i].kind+' · '+r.rows[i].name)
- if(!confirm('Excluir definitivamente '+items.length+' arquivo(s) de '+activeName+'?\n'+names.join('\n')+'\n'+el('cleanTotal').textContent+'\nEsta ação não pode ser desfeita.'))return
+ if(!r||!items.length)return
  el('cleanReview').hidden=true;reviewed525=null
  send('erase525',{pid:r.pid,nonce:r.nonce,items,confirmed:true})
 }
 function show525(d){
  if(!el('cleanup525').open)return
- el('cleanStatus').textContent=d.msg
+ el('cleanStatus').textContent=(d.busy?Math.round(d.progress||0)+'% · ':'')+d.msg
  el('stop525').hidden=!d.busy
  const r=d.review525
  if(!r||r.pid!==d.current||d.busy){el('cleanReview').hidden=true;return}
@@ -1497,7 +1493,7 @@ function show525(d){
   reviewed525=r
   el('cleanReview').hidden=false
   el('cleanFinal').textContent=r.final+' · '+r.seconds+' s · 1080p'
-  el('cleanAck').checked=false
+  el('cleanRows').closest('details').open=false
   const list=el('cleanRows');list.replaceChildren()
   r.rows.forEach((row,i)=>{
    const label=document.createElement('label'),cb=document.createElement('input'),where=document.createElement('small')
