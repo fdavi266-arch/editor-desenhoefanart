@@ -185,9 +185,9 @@ def launch():
 def audio_id(track):
  return [str(track),stamp(track)] if track else None
 
-def reuse_preview(prev,track):
+def reuse_preview(prev,track,*,sync_only=False):
  global result
- if not prev or projects[current].get('manual'):return False
+ if not prev or (not sync_only and projects[current].get('manual')):return False
  path=Path(prev['path'])
  if prev.get('sound','unknown')==audio_id(track):
   result=path
@@ -1095,7 +1095,7 @@ def trim_preview(p,base,history):
    for row in ids:
     rows.append([v for i,v in enumerate(row,offset) if i in mask])
     offset+=len(row)
-   prev=dict(base,path=str(out),stamp=stamp(out),seconds=len(keep)/30,segments=list(map(len,rows)),ids=rows)
+   prev=dict(base,path=str(out),stamp=stamp(out),sound=None,seconds=len(keep)/30,segments=list(map(len,rows)),ids=rows)
    if base.get('clock534'):
     clock=base['clock534']
     prev['clock534']=dict(clock,left=[clock['left'][i] for i in keep])
@@ -1341,10 +1341,11 @@ def caption_job(p,seconds):
   except (OSError,ValueError,KeyError,sp.SubprocessError) as exc:
    note=(str(exc) if isinstance(exc,ValueError) else 'Referência local indisponível')+' · tempos estimados pelas pausas.'
   engine.check()
+  prev=preview_info()
+  if prev and not current_mix(p):reuse_preview(prev,audio,sync_only=True)
   with lock:
    p.update(captionNote=note,cueKey=cap_key(p),cues=cues,showCaps=True)
-   mix=ai_panel()['mix']
-   result=Path(mix) if mix and Path(mix).is_file() else None
+   result=current_mix(p) or result
    saveproject()
    state.update(msg=note,progress=100)
  except engine.Cancelled:state.update(msg='Legendas canceladas.')
@@ -1506,6 +1507,11 @@ def filmstrip(pr,key):
    film_cache.clear();film_cache[key]=pic.stdout
   return film_cache[key]
 
+def current_mix(p):
+ if audio and p.get('mixTrack')==str(audio) and p.get('mixTimeline')==edit_signature():
+  path=Path(p.get('mix') or '')
+  if path.is_file():return path
+
 def ai_panel():
  p=projects.get(current,{})
  prev=preview_info()
@@ -1514,7 +1520,7 @@ def ai_panel():
   director=profile(p.get('director')),sample=ai_sample.name if ai_sample else '',
   spoken=p.get('spoken','') if p.get('mixTrack') else '',speaker=p.get('speaker'),savedFeel=p.get('direction518',delivery(p))[-1],
   track=audio.name if audio and str(audio)==p.get('mixTrack') and audio.is_file() else '',
-  mix=p.get('mix','') if prev and p.get('mixTimeline')==edit_signature() and p.get('mixTrack')==str(audio) else '',
+  mix=str(current_mix(p) or '') if prev else '',
   stale=bool(audio and str(audio)==p.get('mixTrack') and (p.get('mixTimeline')!=edit_signature() or p.get('mixTail',2)!=p.get('tail',2) or p.get('script')!=p.get('spoken') or p.get('voice')!=p.get('speaker') or p.get('direction518',delivery(p))!=delivery(p) or p.get('timing518',[100,'Reduzidas'])!=treatment(p))))
 def ai_connect(d):
  global ai_key
@@ -2029,7 +2035,7 @@ def start546(d):
  if not all(inputs.values()) and not d.get('download'):raise ValueError('Confirme o uso temporário do Drive.')
  opts=preferences(up.cfg.get('prefs') or defaults)
  signature=timeline(True)
- key=hashlib.sha256(up.encode([current,signature,batch,546])).hexdigest()[:32]
+ key=hashlib.sha256(up.encode([current,signature,batch,548,audio_id(audio)])).hexdigest()[:32]
  engine.stop.clear()
  state.update(busy=True,taskKind='video',taskLabel='Aberturas',progress=0,msg='Preparando comparação…')
  threading.Thread(target=compare546,args=(inputs,opts,signature,key,batch),daemon=True).start()
@@ -2037,6 +2043,7 @@ def start546(d):
 def compare546(inputs,opts,signature,key,batch):
  root=Path(scratch.name)/'compare546'
  dest=root/key
+ track=audio if audio and audio.is_file() else None
  try:
   if not all((dest/(str(i)+'.mp4')).is_file() for i in range(3)):
    root.mkdir(exist_ok=True)
@@ -2059,12 +2066,16 @@ def compare546(inputs,opts,signature,key,batch):
      out,n=engine.export(order,folder,quality='preview',stats=stats,resolve=resolver,cuts=dict(cuts),
          identities=[(str(f),stamps.get(f)) for f in order],durations=[meta.get(f,{}).get('duration',0) for f in order],
          gpu=up.cfg.get('gpu514',False),notify=notify,**opts)
+     if track:
+      mixed=folder/f'voiced-{i}.mp4'
+      ai_ff(['-i',out,'-i',track,'-map','0:v:0','-map','1:a:0','-c:v','copy','-c:a','aac','-af','apad','-t','3','-movflags','+faststart',mixed],'áudio da abertura')
+      out=mixed
      outputs.append(out)
     engine.check()
     if timeline(True)!=signature:raise ValueError('A montagem mudou. Compare novamente.')
     dest.mkdir(exist_ok=True)
     for i,out in enumerate(outputs):out.replace(dest/(str(i)+'.mp4'))
-  state.update(compare546=key,msg='Aberturas prontas · 3 s cada',progress=100)
+  state.update(compare546=key,sound546=bool(track),msg='Aberturas prontas · 3 s cada',progress=100)
  except engine.Cancelled:state.update(msg='Comparação cancelada.',progress=0)
  except Exception as exc:state.update(msg='Não foi possível comparar. '+str(exc),progress=0)
  finally:
@@ -3235,8 +3246,8 @@ class Handler(BaseHTTPRequestHandler):
    return self.send_error(404)
   if self.path.startswith('/'+token+'/preview/'):
    pr=preview_info()
-   if not pr or self.path.split('/')[-1]!=hashlib.sha256(up.encode(pr)).hexdigest()[:20]:return self.send_error(404)
-   return media(self,video=Path(pr['path']))
+   if not pr or self.path.split('?')[0].split('/')[-1]!=hashlib.sha256(up.encode(pr)).hexdigest()[:20]:return self.send_error(404)
+   return media(self,video=current_mix(projects[current]) or Path(pr['path']))
   sample=re.fullmatch('/'+re.escape(token)+'/open546/([a-f0-9]{32})/([012])',self.path)
   if sample and sample[1]==state.get('compare546'):
    return media(self,video=Path(scratch.name)/'compare546'/sample[1]/(sample[2]+'.mp4'))

@@ -20,7 +20,10 @@ def run():
   for digital in (False,True):
    pair={str(f):dict(path=str(f),stamp=ed.stamp(f),begin=0,end=13,speed=1,shift=0)} if digital else {}
    p=ed.projects[ed.current]
-   if digital:p['art534']=str(art)
+   if digital:
+    p['art534']=str(art)
+    ed.audio=root/'test.wav'
+    ff('-f','lavfi','-i','sine=duration=4',ed.audio)
    with patch.object(ed,'pairs531',return_value=pair),patch.object(e,'scan_cached',wraps=e.scan_cached) as scans:
     sig=ed.timeline(True)
     key='b'*32 if digital else 'a'*32
@@ -33,6 +36,10 @@ def run():
     for i in range(3):
      path=folder/(str(i)+'.mp4')
      assert e.samples526(path)==90
+     assert ed.state['sound546']==digital
+     if digital:
+      samples=np.frombuffer(ff('-i',path,'-map','0:a:0','-ar','8000','-f','s16le','-'),'<i2')
+      assert len(samples)>=23900 and samples.std()>100
      choice=e.OPENINGS546[i+3*int(digital)]
      st=dict(pairs531=dict(pair),art534=p.get('art534'))
      out,n=e.export([f],root,quality='preview',opening545=choice,stats=st,**opts)

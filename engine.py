@@ -634,10 +634,16 @@ def images545(rgb,regions,width,variant):
   top=min(h-ch,max(0,round(h*y/6-ch/2)))
   if score>0 and all(abs(top-t)/h+abs(left-l)/w>.12 for l,t in boxes):boxes.append((left,top))
  if not boxes:return []
- start=variant%len(boxes)
+ start=(variant//3)%len(boxes)
  first=boxes[start]
  second=max(boxes,key=lambda p:abs(p[0]-first[0])/w+abs(p[1]-first[1])/h-.08*boxes.index(p))
- return [still545(rgb[t:t+ch,l:l+cw],width) for l,t in dict.fromkeys([first,second])]
+ shots=[still545(rgb[t:t+ch,l:l+cw],width) for l,t in dict.fromkeys([first,second])]
+ if variant%3 or len(shots)==1:
+  overview=still545(rgb,width)
+  if variant%3==1:return [overview,shots[0]]
+  if variant%3==2:return [shots[-1],shots[0] if len(shots)>1 else overview,overview if len(shots)>1 else shots[0]]
+  shots.append(overview)
+ return shots
 
 def moments545(files,seq,cuts,fit,stats,resolve,width,ending,variant):
  total=sum(map(len,seq))
@@ -707,7 +713,9 @@ def moments545(files,seq,cuts,fit,stats,resolve,width,ending,variant):
    if role=='detail':
     shots=images545(rgb,regions,width,variant)
     if shots:
-     for i in range(54):frames[length-i]=shots[int(i>=24) if len(shots)>1 else 0]
+     for i in range(54):
+      index=i//18 if len(shots)==3 else int(i>=(24 if variant%3==0 else 30))
+      frames[length-i]=shots[index]
    else:
     sketch=still545(rgb,width)
     for i in range(tail+1,tail+1+min(45,length//8)):frames[i]=sketch
