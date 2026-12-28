@@ -43,7 +43,20 @@ def test_tablet():
    assert not e.projects[e.current]['digital528']
    e.act('digital528',dict(enabled=True,project=e.current))
    assert e.projects[e.current]['area540']==[10,10,840,720]
+   loaded=e.current
+   e.files.append(phones[0]);e.stamps[phones[0]]=e.stamp(phones[0])
+   e.projects[loaded]['script']='Roteiro em andamento'
+   e.act('digital528',dict(enabled=False,project=loaded))
+   assert not json.loads(e.catalog.read_bytes())['items'][loaded]['digital528']
+   e.activate(paper);e.activate(loaded)
+   assert not e.projects[loaded]['digital528'] and e.files==[phones[0]]
+   assert e.projects[loaded]['script']=='Roteiro em andamento'
+   e.act('digital528',dict(enabled=True,project=loaded))
+   assert json.loads(e.catalog.read_bytes())['items'][loaded]['digital528']
    e.activate(tablet)
+   try:e.act('digital528',dict(enabled=False,project=tablet))
+   except ValueError:pass
+   else:raise AssertionError('Pares ativos devem permanecer vinculados')
    e.act('digital528',dict(enabled=True,project=tablet))
    assert len(e.pairs531())==2 and e.cuts[phones[1]]==[120,0,760,900]
    print('Two modes, reversed import, interrupted sessions, duplicate marker, crop and reopen OK')
