@@ -1,0 +1,585 @@
+diff --git a/VERSION b/VERSION
+index 04e84f8..45a346d 100644
+--- a/VERSION
++++ b/VERSION
+@@ -1 +1 @@
+-0.6.10
++0.6.11
+diff --git a/editor.py b/editor.py
+index c9beefc..26ba010 100644
+--- a/editor.py
++++ b/editor.py
+@@ -343,5 +343,138 @@ def drive_ready(f):
+ 
++def proxy_key611(pid,f,sig):
++ return hashlib.sha256(up.encode([611,pid,str(f),sig])).hexdigest()
++
++def proxy_path611(key):
++ return up.STORE/'proxies611'/(key+'.mp4')
++
++def proxy611(f):
++ if not up.cfg.get('proxy611',True):return None
++ key=proxy_key611(current,f,stamps.get(f))
++ saved=projects.get(current,{}).get('proxies611',{}).get(key)
++ if not saved:return None
++ path=proxy_path611(key)
++ if not path.is_symlink() and stamp(path)==saved:return path
++
++def make_proxy611(pid,f,src,sig,seconds,allowed):
++ global proxyLabel611
++ # Small silent copies stay at 30fps on the same timebase as the editor.
++ if not seconds or seconds<3 or not allowed():return False
++ key=proxy_key611(pid,f,sig)
++ dst=proxy_path611(key)
++ dst.parent.mkdir(exist_ok=True,parents=True)
++ if dst.exists() or dst.is_symlink():return False
++ reserve=4*1024**3
++ if shutil.disk_usage(dst.parent).free<reserve+seconds*100000:return False
++ before=stamp(src)
++ if not before or (src==f and before!=sig):return False
++ with tempfile.TemporaryDirectory(dir=dst.parent) as td:
++  tmp=Path(td)/'lite.mp4';log=Path(td)/'progress.txt';started=time.monotonic();last=0
++  vf="setpts=PTS-STARTPTS,fps=30,scale='min(640,iw)':'min(640,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2:flags=fast_bilinear,setsar=1,format=yuv420p"
++  proc=engine.launch(['-v','error','-nostats','-progress',log,'-threads',1,'-filter_threads',1,'-i',src,'-map','0:v:0','-an','-vf',vf,'-threads:v',1,'-c:v','libx264','-preset','ultrafast','-crf',25,'-maxrate','720k','-bufsize','1440k','-g',30,'-bf',0,tmp],stdout=sp.DEVNULL,stderr=sp.DEVNULL)
++  try:
++   while proc.poll() is None:
++    if not allowed() or shutil.disk_usage(dst.parent).free<reserve:raise engine.Cancelled()
++    if time.monotonic()-last>=1.5:
++     last=time.monotonic()
++     try:
++      with log.open('rb') as stream:
++       stream.seek(max(0,log.stat().st_size-1800))
++       ticks=re.findall(rb'out_time_us=(\d+)',stream.read())
++      if ticks:
++       pos=int(ticks[-1])/1e6
++       proxyLabel611=f'Cópia leve · {f.name} · {min(.99,pos/seconds):.0%}'+rate_eta611(started,pos,seconds)
++     except OSError:pass
++    time.sleep(.3)
++   if proc.returncode or abs(engine.samples526(tmp)-seconds*30)>4:return False
++  finally:
++   if proc.poll() is None:proc.kill();proc.wait()
++  with lock:
++   if not allowed() or pid!=current or f not in files or stamps.get(f)!=sig or stamp(src)!=before or dst.exists():return False
++   tmp.rename(dst)
++   projects[pid].setdefault('proxies611',{})[key]=stamp(dst)
++   try:saveproject()
++   except Exception:
++    dst.unlink(missing_ok=True);projects[pid]['proxies611'].pop(key,None);raise
++ return True
++
++def rate_eta611(started,done,total):
++ elapsed=time.monotonic()-started
++ if done<=0 or done>=total or elapsed<2:return ''
++ seconds=round(elapsed*(total-done)/done)
++ return f' · ~{seconds//60} min {seconds%60} s'
++
++def proxy_loop611():
++ global proxyLabel611
++ engine.worker.idle=True
++ failed=set()
++ while True:
++  time.sleep(2)
++  if os.name!='nt' or not up.cfg.get('proxy611',True) or state.get('busy') or up.working or engine.economical() or state.get('closing'):continue
++  with lock:
++   pid=current
++   if not pid or projects[pid].get('finished'):continue
++   batch=list(files)
++   batch.sort(key=lambda f:str(f)!=activeJob.get('path'))
++  for f in batch:
++   def allowed():
++    return (pid==current and not state['busy'] and not state.get('closing') and not up.working
++      and not state.get('record528') and not engine.economical() and up.cfg.get('proxy611',True)
++      and (not activeJob or activeJob.get('drive')))
++   if not allowed():break
++   with lock:
++    if f not in files or proxy611(f):continue
++    src=source(f);sig=stamps.get(f);seconds=meta.get(f,{}).get('duration')
++   key=repr((pid,f,sig))
++   if not src or not seconds or key in failed:continue
++   engine.worker.allowed=allowed
++   try:
++    proxyLabel611='Preparando cópia leve · '+f.name
++    if not make_proxy611(pid,f,src,sig,seconds,allowed):failed.add(key)
++   except engine.Cancelled:break
++   except Exception:failed.add(key)
++   finally:proxyLabel611=''
++   break
++
++proxyLabel611=''
++warm611={}
++
++def warm_key611():
++ return (current,timeline(True),tuple(bool(proxy611(f)) for f in files))
++
++def sample_plan611(order,pairs,tails,opts,resolver):
++ # Only for comparing hooks. Never use these evenly-spaced timestamps for cuts.
++ import numpy as np
++ spans=[]
++ for j,f in enumerate(order):
++  pair=pairs.get(str(f),{})
++  if str(f) in tails:continue
++  seconds=pair.get('end') or meta.get(f,{}).get('duration')
++  if not seconds:continue
++  first=max(0,round(pair.get('begin',0)*30))
++  last=int(seconds*30)-3
++  if last-first>=94:spans.append((j,first,last))
++ if not spans:
++  for j in reversed(range(len(order))):
++   f=order[j]
++   if str(f) in tails:continue
++   path=resolver(f)
++   info=sp.run([engine.FF,'-hide_banner','-i',str(path)],capture_output=True,timeout=15,creationflags=getattr(sp,'CREATE_NO_WINDOW',0))
++   match=re.search(rb'Duration: (\d+):(\d+):([\d.]+)',info.stderr)
++   if match:
++    h,m,s=map(float,match.groups());last=int((3600*h+60*m+s)*30)-3
++    if last>=94:spans.append((j,0,last));break
++ if not spans:raise ValueError('Não há trecho suficiente para comparar as aberturas.')
++ total=max(180,round(opts['seconds']*30))
++ seq=[[] for f in order]
++ for i,(j,a,b) in enumerate(spans):
++  count=total*(i+1)//len(spans)-total*i//len(spans)
++  seq[j]=np.linspace(a,b,count,dtype=int).tolist()
++ return seq
++
+ class MediaResolver:
+  # Only files inside the private render directory are disposable.
+- def __init__(self,local,root):
++ def __init__(self,local,root,preview=False):
++  self.originals=dict(local);self.preview=preview;self.saved611=0
++  self.proxies={f:path for f in local if (path:=proxy611(f))} if preview else {}
++  local={**local,**self.proxies}
+   self.local=local;self.root=root;self.pool=None
+@@ -362,5 +495,12 @@ class MediaResolver:
+   finally:self.pin533=None
+- def obtain(self,f):
++ def analysis611(self,f):
++  # Prefer local originals for scoring. A remote-only preview can use
++  # the same scoring algorithm on a light copy without retrieving the source.
++  if not self.originals.get(f) and f in self.proxies:return self.proxies[f]
++  return self.obtain(f,True)
++ def obtain(self,f,original=False):
+   engine.check()
+-  if self.local[f]:return self.local[f]
++  path=(self.originals if original else self.local)[f]
++  if path:return path
++  if durable(f):return durable(f)
+   if f in self.paths:return self.paths[f]
+@@ -368,2 +508,18 @@ class MediaResolver:
+   r=archive_record(f);size=stamps[f][0]
++  if up.cfg.get('keep611',True) and not r.get('pc') and not r.get('pending'):
++   try:
++    base=archive_dir();base.mkdir(parents=True,exist_ok=True)
++    room=shutil.disk_usage(base).free>=size+6*1024**3
++    if os.name=='nt' and ctypes.windll.kernel32.GetDriveTypeW(str(base.resolve().anchor))!=3:room=False
++   except OSError:room=False
++   if room:
++    if self.pool is None:self.pool=refresh_drives()
++    aid,drive=drive_for(r,size,self.pool)
++    state.update(msg='Preparando cópia reutilizável · '+f.name)
++    local_archive(f,None,r,size,drive,reuse=True)
++    with lock:saveproject()
++    self.downloads+=1;self.saved611+=1
++    self.originals[f]=durable(f)
++    if f not in self.proxies:self.local[f]=self.originals[f]
++    return self.originals[f]
+   while self.paths and (not self.faster or shutil.disk_usage(self.root).free<size+6*1024**3):
+@@ -387,3 +543,3 @@ idleLabel=''
+ def idle_ok():
+- if os.name!='nt' or not up.cfg.get('idle514') or state['busy'] or activeJob or state.get('closing') or up.working:return False
++ if os.name!='nt' or not up.cfg.get('idle514',True) or proxyLabel611 or state['busy'] or activeJob or state.get('closing') or up.working:return False
+  try:
+@@ -402,3 +558,25 @@ def idle_loop():
+    pid=current;prefs=up.cfg.get('prefs') or defaults
+-   batch=[(source(f),f,stamps.get(f),cuts.get(f,prefs['fit'])) for f in files]
++   pairs=pairs531()
++   batch=[(source(f),f,stamps.get(f),cuts.get(f,'whole' if str(f) in pairs else prefs['fit'])) for f in files]
++   if not batch or projects[pid].get('finished'):continue
++  # At idle, preselect candidate details on local copies only. One bounded
++  # set of nine observations is reused across all opening styles and lengths.
++  try:
++   with lock:
++    sig=warm_key611()
++    available={f:proxy611(f) or path for path,f,_,_ in batch}
++    order,tails=render533(pairs)
++    style=dict(cuts)
++   if warm611.get('key')!=sig and all(available.values()) and all(meta.get(f,{}).get('duration',0)>4 for f in order):
++    engine.worker.allowed=lambda:idle_ok() and pid==current
++    engine.check();idleLabel='Localizando detalhes para as aberturas'
++    obs={};resolver=MediaResolver(available,session549())
++    rows=sample_plan611(order,pairs,tails,prefs,resolver)
++    engine.plan601(order,rows,style,prefs['fit'],dict(pairs531=pairs,tails533=tails,compare546=obs),resolver,1,None)
++    with lock:
++     if engine.worker.allowed() and sig==warm_key611():
++      warm611.clear();warm611.update(key=sig,probe=obs.get('probe601',{}))
++  except engine.Cancelled:continue
++  except Exception:pass
++  finally:idleLabel=''
+   for path,f,before,fit in batch:
+@@ -416,3 +594,9 @@ def idle_loop():
+     if stamp(path) is None:continue
+-    engine.scan_cached(path,progress,fit,prefs['mode'],prefs.get('strength','off'),(str(f),before),None,gpu=up.cfg.get('gpu514',False))
++    stats={'analysis549':set(),'pairs531':pairs}
++    engine.scan_cached(f,progress,fit,prefs['mode'],prefs.get('strength','off'),(str(f),before),stats,resolve=lambda _:path,gpu=up.cfg.get('gpu514',False))
++    with lock:
++     if allowed():
++      p=projects[pid]
++      p['analysis549']=sorted(set(p.get('analysis549',[]))|stats['analysis549'])
++      saveproject()
+     if len(prepared)>512:prepared.clear()
+@@ -563,6 +747,6 @@ def work(options):
+            and (prev or {}).get('selection')!=521
+-           and all(source(f) or drive_ready(f) for f in files))
++           and all(source(f) or drive_ready(f) or (options.get('quality')=='preview' and proxy611(f)) for f in files))
+   if (options['quality']=='preview' and prev and not prev.get('layout600') and not projects[current].get('manual')
+-      and options.get('opening545') in engine.OPENINGS546 and all(source(f) or drive_ready(f) for f in files)):refresh=True
+-  rebuilding=bool(prev and prev.get('ids') and pending603(projects[current],prev) and all(source(f) or drive_ready(f) for f in files))
++      and options.get('opening545') in engine.OPENINGS546 and all(source(f) or drive_ready(f) or (options.get('quality')=='preview' and proxy611(f)) for f in files)):refresh=True
++  rebuilding=bool(prev and prev.get('ids') and pending603(projects[current],prev) and all(source(f) or drive_ready(f) or (options.get('quality')=='preview' and proxy611(f)) for f in files))
+   if rebuilding:refresh=False
+@@ -577,3 +761,3 @@ def work(options):
+    return
+-  if any(not source(f) and not drive_ready(f) for f in files):
++  if any(not source(f) and not drive_ready(f) and not (options['quality']=='preview' and proxy611(f)) for f in files):
+    raise ValueError('Localize os vídeos ausentes ou reconecte o Drive.')
+@@ -606,3 +790,10 @@ def work(options):
+   with tempfile.TemporaryDirectory(dir=scratch.name) as tmp:
+-   resolver=MediaResolver(inputs,Path(tmp));resolver.clock=clock
++   resolver=MediaResolver(inputs,Path(tmp),options['quality']=='preview');resolver.clock=clock
++   if resolver.proxies:
++    options['identities']=[(str(f),stamps.get(f),'lite611') if f in resolver.proxies and not inputs.get(f) else (str(f),stamps.get(f)) for f in order]
++   if resolver.proxies:notify(1,f'Prévia · {len(resolver.proxies)} cópia(s) leves disponíveis')
++   choice=options.get('opening545')
++   pick=projects[current].get('hooks611',{}).get(choice,{})
++   if pick.get('key')==hook_key611(stats) and pick.get('plan601'):
++    stats['hook611']=pick
+    result,count=engine.export(order,target(),audio=track,notify=notify,stats=stats,resolve=resolver,**options)
+@@ -632,3 +823,4 @@ def work(options):
+   detail=(" · Pausas cortadas: %d (%.1f s das gravações)"%(stats["cuts"],stats["removed"])) if "cuts" in stats else ""
+-  if stats.get('downloads'):detail+=' · Temporários do Drive liberados'
++  if resolver.saved611:detail+=f' · {resolver.saved611} cópia(s) reutilizáveis no PC'
++  if resolver.proxies:detail+=f' · {len(resolver.proxies)} cópia(s) leves disponíveis'
+   if any('Gravação ' in line and ('Quick Sync' in line or 'D3D11VA' in line) for line in stats.get('diagnostics',[])):detail+=' · GPU na montagem'
+@@ -1074,3 +1266,3 @@ def hash_copy(f,size,start,end,out=None):
+  return h.hexdigest()
+-def local_archive(f,src,r,size,drive=None):
++def local_archive(f,src,r,size,drive=None,reuse=False):
+  base=archive_dir();base.mkdir(parents=True,exist_ok=True)
+@@ -1084,3 +1276,4 @@ def local_archive(f,src,r,size,drive=None):
+   if not drive_matches(drive.meta(r['id']),size,r['sha']):raise CloudError('Cópia no Drive indisponível ou alterada.')
+-  drive.download(r['id'],tmp,size,f.name);digest=r['sha']
++  if tmp.is_symlink():raise CloudError('Confira a pasta local de gravações.')
++  drive.download(r['id'],tmp,size,f.name,reuse);digest=r['sha']
+  else:
+@@ -1091,3 +1284,4 @@ def local_archive(f,src,r,size,drive=None):
+  state.update(msg='Conferindo cópia no PC · '+f.name)
+- if hash_copy(tmp,size,80,99)!=digest:
++ pos=state.get('progress',0)
++ if hash_copy(tmp,size,pos if reuse else 80,pos if reuse else 99)!=digest:
+   tmp.unlink();raise CloudError('Cópia divergente. Repita o processo com o original.')
+@@ -1201,3 +1395,3 @@ def saveproject():
+  p.update(prefs=up.cfg.get('prefs') or defaults,audio=str(audio or ''),folder=str(folder or ''),
+-  clips=[dict(path=str(f),thumb=meta.get(f,{}).get('thumb',''),rect=cuts.get(f),remote=links.get(f),stamp=stamps.get(f)) for f in files])
++  clips=[dict(path=str(f),duration=meta.get(f,{}).get('duration',0),thumb=meta.get(f,{}).get('thumb',''),rect=cuts.get(f),remote=links.get(f),stamp=stamps.get(f)) for f in files])
+  data=up.encode(dict(active=current,items=projects))
+@@ -1222,3 +1416,3 @@ def activate(id):
+   if clip['rect']:cuts[f]=clip['rect']
+-  meta[f]=dict(error=True,thumb=clip.get('thumb',''))
++  meta[f]=dict(error=True,duration=clip.get('duration',0),thumb=clip.get('thumb',''))
+   actual=source(f)
+@@ -2251,2 +2445,4 @@ def inputs549(p):
+ def caches549(p):
++ for key,sig in p.get('proxies611',{}).items():
++  if re.fullmatch('[0-9a-f]{64}',key):yield proxy_path611(key)
+  for c in p.get('clips',[]):
+@@ -2269,2 +2465,3 @@ def extra549(path,final,sig,kind):
+  if kind=='Cache':
++  if path.parent==up.STORE/'proxies611' and projects[current].get('proxies611',{}).get(path.stem)!=sig:return False
+   if path not in caches549(projects[current]) and not session549() in path.parents:return False
+@@ -2415,2 +2612,3 @@ def cleanjob525(op,plan,selection):
+      if item['kind']=='Cache':
++      if f.parent==up.STORE/'proxies611':p.get('proxies611',{}).pop(f.stem,None)
+       for m in meta.values():
+@@ -2459,3 +2657,3 @@ def cleanjob525(op,plan,selection):
+      p.pop(k,None)
+-   heads604.pop(current,None)
++   heads604.pop(current,None);warm611.clear()
+    for field in ('compare546','partial526'):state.pop(field,None)
+@@ -2628,2 +2826,5 @@ def save601(d,prefs):
+ 
++def hook_key611(stats):
++ return hashlib.sha256(up.encode([timeline(True),stats.get('seconds601'),stats.get('focus601'),projects[current].get('photo609')])).hexdigest()
++
+ def start546(d):
+@@ -2635,7 +2836,7 @@ def start546(d):
+  inputs={f:source(f) for f in files}
+- if any(not path and not drive_ready(f) for f,path in inputs.items()):raise ValueError('Localize os vídeos ou reconecte o Drive.')
+- if not all(inputs.values()) and not d.get('download'):raise ValueError('Confirme o uso temporário do Drive.')
++ if any(not path and not proxy611(f) and not drive_ready(f) for f,path in inputs.items()):raise ValueError('Localize os vídeos ou reconecte o Drive.')
++ if not all(path or proxy611(f) for f,path in inputs.items()) and not d.get('download'):raise ValueError('Confirme o uso temporário do Drive.')
+  opts=preferences(up.cfg.get('prefs') or defaults)
+  signature=timeline(True)
+- key=hashlib.sha256(up.encode([current,signature,batch,609,projects[current].get("photo609"),resolved603(projects[current],d.get('intro601',{})),audio_id(audio),edit_signature()])).hexdigest()[:32]
++ key=hashlib.sha256(up.encode([current,signature,batch,611,projects[current].get("photo609"),resolved603(projects[current],d.get('intro601',{})),audio_id(audio),edit_signature()])).hexdigest()[:32]
+  engine.stop.clear()
+@@ -2660,8 +2861,12 @@ def compare546(inputs,opts,signature,key,batch,head=None):
+    shared=dict(scans={},process={})
++   if warm611.get('key')==warm_key611():shared['probe601']=dict(warm611['probe'])
+    with tempfile.TemporaryDirectory(dir=root) as tmp:
+-    folder=Path(tmp);resolver=MediaResolver(inputs,folder)
+-    outputs=[]
++    folder=Path(tmp);resolver=MediaResolver(inputs,folder,True)
++    outputs=[];plans={};started=time.monotonic()
+     for i,choice in enumerate(engine.OPENINGS546[3*batch:3*batch+3]):
+      engine.check()
+-     def notify(n,msg):state.update(progress=min(99,int((100*i+n)/3)),msg=f'Abertura {i+1}/3 · '+msg)
++     def notify(n,msg):
++      eta=rate_eta611(started,i,3)
++      state.update(progress=min(99,int((100*i+n)/3)),msg=f'Abertura {i+1}/3 · '+msg+eta)
++     notify(3,'Reutilizando cortes' if preview_info() else 'Selecionando trechos curtos')
+      opts['opening545']=choice
+@@ -2674,2 +2879,6 @@ def compare546(inputs,opts,signature,key,batch,head=None):
+       if saved.get('clock534'):stats['clock534']=dict(saved['clock534'])
++     if not opts.get('frame_plan'):
++      opts['frame_plan']=sample_plan611(order,pairs,tails,opts,resolver)
++     cached=projects[current].get('hooks611',{}).get(choice,{})
++     if cached.get('key')==hook_key611(stats) and cached.get('plan601'):stats['hook611']=cached
+      out,n=engine.export(order,folder,quality='preview',stats=stats,resolve=resolver,cuts=dict(cuts),
+@@ -2681,2 +2890,5 @@ def compare546(inputs,opts,signature,key,batch,head=None):
+       out=mixed
++     hook=stats.get('clock534',{})
++     if hook.get('plan601'):
++      plans[choice]=dict(key=hook_key611(stats),**{k:hook.get(k) for k in ('style601','plan601','layout609')})
+      outputs.append(out)
+@@ -2686,2 +2898,3 @@ def compare546(inputs,opts,signature,key,batch,head=None):
+      p=projects[current]
++     p.setdefault('hooks611',{}).update(plans)
+      p['analysis549']=sorted(set(p.get('analysis549',[]))|shared['analysis549'])
+@@ -2700,4 +2913,4 @@ def start_peek526(d):
+  if d.get('pid')!=current or type(i)!=int or not 0<=i<len(files):raise ValueError('Selecione a gravação novamente.')
+- f=files[i];local=source(f)
+- if not local and (not drive_ready(f) or d.get('download') is not True):raise ValueError('Conecte a gravação ou confirme o download temporário do Drive.')
++ f=files[i];local=proxy611(f) or source(f)
++ if not local and (not drive_ready(f) or d.get('download') is not True):raise ValueError('Conecte a gravação ou confirme o download do Drive.')
+  if not local and activeJob:raise ValueError('Aguarde a transferência do Drive.')
+@@ -3730,3 +3943,3 @@ def act(op,d):
+  if op=='performance':
+-  up.save(render517=bool(d.get('renderGPU')),fastTemp514=bool(d.get('fastTemp')),idle514=bool(d.get('idle')),gpu514=bool(d.get('gpu')))
++  up.save(proxy611=bool(d.get('proxy',True)),keep611=bool(d.get('keep',True)),render517=bool(d.get('renderGPU')),fastTemp514=bool(d.get('fastTemp')),idle514=bool(d.get('idle')),gpu514=bool(d.get('gpu')))
+   state.update(msg='Preferências de desempenho salvas.');return
+@@ -3780,3 +3993,3 @@ def act(op,d):
+   if any(not source(f) and archive_record(f).get('checked') for f in files):
+-   state.update(msg='Gere a prévia para usar temporários do Drive. Recuperar ausentes salva cópias permanentes.');return
++   state.update(msg='A prévia usa as cópias leves disponíveis. Se necessário, o editor busca originais no Drive.');return
+   state.update(msg='Localize as gravações ausentes para continuar.');return
+@@ -3854,3 +4067,3 @@ def act(op,d):
+   if not files:raise ValueError('Selecione seus vídeos.')
+-  if any(not source(f) and not drive_ready(f) for f in files) and not (d['quality']=='preview' and preview_info() and not ai_panel()['pending601']):raise ValueError('Recupere ou localize os vídeos ausentes.')
++  if any(not source(f) and not drive_ready(f) and not (d['quality']=='preview' and proxy611(f)) for f in files) and not (d['quality']=='preview' and preview_info() and not ai_panel()['pending601']):raise ValueError('Recupere ou localize os vídeos ausentes.')
+   if projects[current].get('manual') and (not preview_info() or preferences(d)!=(up.cfg.get('prefs') or defaults)) and not d.get('resetCuts'):raise ValueError('Restaure a montagem anterior ou gere nova prévia para substituir os cortes.')
+@@ -3940,3 +4153,3 @@ class Handler(BaseHTTPRequestHandler):
+    pump()
+-   res=dict(state,photo609=projects[current].get('photo609',{}),area540=projects[current].get('area540'),art534=Path(projects[current].get('art534','')).name,recovery533=rows533(),last529=projects[current].get('capture529',''),digital528=projects[current].get('digital528',False),studio=studio_state(),perf=dict(renderGPU=up.cfg.get('render517',False),fastTemp=up.cfg.get('fastTemp514',False),idle=up.cfg.get('idle514',False),gpu=up.cfg.get('gpu514',False),preparing=idleLabel),archive=archive_panel(),sync=dict(active=dict(activeJob),eco=engine.economical()),aiSeconds=int(time.monotonic()-state['aiStarted']) if state.get('aiStarted') else None,keyAccepted=keyAccepted,ai=ai_panel(),current=current,rev=revision,outputID=hashlib.sha256(str(result).encode()).hexdigest()[:20] if result else '',projects=[dict(**summary(p),digital=bool(p.get("digital528")),id=i,cover=cover(p),name=p['name'],final600=bool(result and str(result)==p.get('final525')),finished=p['finished'],count=len(p.get('clips',[]))) for i,p in projects.items()],savedIcon=icon.is_file(),icon=icon.stat().st_mtime_ns if custom_icon() else 0,dark=up.cfg.get("dark",False),window=up.cfg.get("window",True),meta=[dict(meta.get(f,{}),duo531=panel531(f),rect=cuts.get(f),bytes=(stamps.get(f) or [0])[0],driveStatus=drive_status(f),temporary=drive_ready(f) and not source(f),copies='Cópia no PC' if durable(f) else '',missing=not source(f)) for f in files],updates=up.status(),files=[f.name for f in files],audio=audio.name if audio else '',folder=str(target() if files else folder or 'Pasta do primeiro vídeo'),ready=bool(result))
++   res=dict(state,photo609=projects[current].get('photo609',{}),area540=projects[current].get('area540'),art534=Path(projects[current].get('art534','')).name,recovery533=rows533(),last529=projects[current].get('capture529',''),digital528=projects[current].get('digital528',False),studio=studio_state(),perf=dict(renderGPU=up.cfg.get('render517',False),fastTemp=up.cfg.get('fastTemp514',False),idle=up.cfg.get('idle514',True),gpu=up.cfg.get('gpu514',False),proxy=up.cfg.get('proxy611',True),keep=up.cfg.get('keep611',True),preparing=proxyLabel611 or idleLabel),archive=archive_panel(),sync=dict(active=dict(activeJob),eco=engine.economical()),aiSeconds=int(time.monotonic()-state['aiStarted']) if state.get('aiStarted') else None,keyAccepted=keyAccepted,ai=ai_panel(),current=current,rev=revision,outputID=hashlib.sha256(str(result).encode()).hexdigest()[:20] if result else '',projects=[dict(**summary(p),digital=bool(p.get("digital528")),id=i,cover=cover(p),name=p['name'],final600=bool(result and str(result)==p.get('final525')),finished=p['finished'],count=len(p.get('clips',[]))) for i,p in projects.items()],savedIcon=icon.is_file(),icon=icon.stat().st_mtime_ns if custom_icon() else 0,dark=up.cfg.get("dark",False),window=up.cfg.get("window",True),meta=[dict(meta.get(f,{}),duo531=panel531(f),rect=cuts.get(f),bytes=(stamps.get(f) or [0])[0],driveStatus=drive_status(f),proxy611=bool(proxy611(f)),temporary=drive_ready(f) and not source(f),copies='Cópia no PC' if durable(f) else '',missing=not source(f)) for f in files],updates=up.status(),files=[f.name for f in files],audio=audio.name if audio else '',folder=str(target() if files else folder or 'Pasta do primeiro vídeo'),ready=bool(result))
+    try:self.reply(json.dumps(res).encode(),'application/json')
+@@ -3948,2 +4161,3 @@ if __name__=='__main__':
+  threading.Thread(target=idle_loop,daemon=True).start()
++ threading.Thread(target=proxy_loop611,daemon=True).start()
+  server=ThreadingHTTPServer(('127.0.0.1',0),Handler)
+diff --git a/engine.py b/engine.py
+index 7a98337..bf3bfbd 100644
+--- a/engine.py
++++ b/engine.py
+@@ -245,3 +245,3 @@ def scan_cached(f,note,fit,mode,strength,identity,stats,resolve=None,gpu=False):
+  def compute():
+-  path=resolve(f) if resolve else f
++  path=resolve.analysis611(f) if hasattr(resolve,'analysis611') else resolve(f) if resolve else f
+   def scan():return scan_pauses(path,note,fit) if mode=='pauses' else analyze(path,note,fit,strength if mode=='motion' else 'off',digital)
+@@ -317,8 +317,8 @@ def choose_device(path,stats):
+  if key in cache:return cache[key]
+- reference=None
++ reference=None;cpu_time=None
+  for device in ('Quick Sync','D3D11VA'):
+-  rows,reason=sample(path,device)
++  t=time.monotonic();rows,reason=sample(path,device);gpu_time=time.monotonic()-t
+   if rows:
+    if reference is None:
+-    reference,error=sample(path,'')
++    t=time.monotonic();reference,error=sample(path,'');cpu_time=time.monotonic()-t
+     if not reference:
+@@ -327,2 +327,4 @@ def choose_device(path,stats):
+    if rows==reference:
++    if cpu_time>.005 and gpu_time>=cpu_time:
++     record(stats,device+' · CPU mais rápida na amostra');continue
+     cache[key]=device
+@@ -1223,2 +1225,5 @@ def motion601(files,seq,cuts,fit,stats,resolve,width,variant):
+  label=[variant,n,focus,609,stats.get("points609"),str(art),Path(art).stat().st_mtime_ns if art else 0]
++ picked=stats.get('hook611',{})
++ if picked.get('style601')==label:
++  clock.update(style601=label,plan601=picked['plan601'],layout609=picked.get('layout609') or [])
+  plan=clock.get('plan601') if clock.get('style601')==label else None
+@@ -1571,3 +1576,3 @@ def preview526(files,seq,folder,fit,cuts,audio,stats,resolve,identities,render_g
+     identity=identities[j] if identities else None
+-    key=hashlib.sha256(repr((w,identity,crop,block.tolist(),pair,538,stats.get("artKey534"),end,remaining if end else 0)).encode()).hexdigest() if cache and identity else None
++    key=hashlib.sha256(repr((w,identity,crop,block.tolist(),pair,611,stats.get('artKey534') if remaining-len(block)<end else None,end if remaining-len(block)<end else 0,remaining if remaining-len(block)<end else 0)).encode()).hexdigest() if cache and identity else None
+     return key
+@@ -1812,3 +1817,3 @@ def _export(files,folder,seconds=59,ending=4,mode='motion',fit='center',audio=No
+   stats['clock534']['reserved603']=stats['head601']
+- if stats.get('auto600') or stats.get('clock534',{}).get('crop600'):
++ if 'compare546' not in stats and (stats.get('auto600') or stats.get('clock534',{}).get('crop600')):
+   cuts=prepare600(files,seq,stats,cuts,fit,resolve,frame_plan)
+diff --git a/index.html b/index.html
+index 680d690..635ac8a 100644
+--- a/index.html
++++ b/index.html
+@@ -469,4 +469,7 @@ video::cue(.h92){font-size:var(--hook92)}
+ <small>Editor local · Windows · v<span id="version"></span></small><details id="perfOptions"><summary>Desempenho e temporários</summary>
+-<p>Por padrão, o editor mantém uma gravação temporária do Drive por vez. A primeira análise pode exigir um novo download na montagem.</p>
+-<label><input type="checkbox" id="fastTemp"> Evitar downloads repetidos usando mais espaço temporário</label>
++<label><input type="checkbox" id="keep611"> Reutilizar downloads verificados do Drive</label>
++<small>Guarda originais em Vídeos / DesenhoFanart se sobrarem 6 GB. Se faltar espaço, usa temporários. Remova as cópias ao finalizar o projeto.</small>
++<label><input type="checkbox" id="proxy611"> Preparar cópias leves para edição</label>
++<small>Preparação em segundo plano com os vídeos locais. A exportação sempre usa os originais. Uma cópia leve não substitui o backup.</small>
++<label><input type="checkbox" id="fastTemp"> Manter mais temporários durante a mesma tarefa</label>
+ <small>Pode ocupar o tamanho de todas as gravações durante o processamento. O editor libera os temporários ao terminar ou cancelar. Cópias permanentes ficam intactas.</small>
+@@ -475,6 +478,6 @@ video::cue(.h92){font-size:var(--hook92)}
+ <label><input type="checkbox" id="gpuScan"> Quick Sync ou D3D11VA na análise · experimental</label>
+-<small>Testa uma amostra antes de usar a GPU. Em caso de incompatibilidade usa a CPU. A exportação mantém o codificador original.</small>
++<small>Compara tempo e pixels de uma amostra com a CPU. Em caso de incompatibilidade usa a CPU. A exportação mantém o codificador original.</small>
+ <label><input type="checkbox" id="renderGPU"> Quick Sync ou D3D11VA na montagem · experimental</label>
+ <small>Testa 12 quadros por gravação. Se a GPU falhar durante a montagem, o editor refaz a montagem pela CPU. O MP4 mantém a mesma codificação.</small>
+-<button onclick="send('performance',{renderGPU:el('renderGPU').checked,idle:el('idleScan').checked,gpu:el('gpuScan').checked,fastTemp:el('fastTemp').checked})">Salvar desempenho</button><details><summary>Diagnóstico do último processamento</summary><p id="diag522"></p></details></details>
++<button onclick="send('performance',{keep:el('keep611').checked,proxy:el('proxy611').checked,renderGPU:el('renderGPU').checked,idle:el('idleScan').checked,gpu:el('gpuScan').checked,fastTemp:el('fastTemp').checked})">Salvar desempenho</button><details><summary>Diagnóstico do último processamento</summary><p id="diag522"></p></details></details>
+ <details><summary>Preferências de edição e diagnóstico</summary>
+@@ -578,3 +581,3 @@ video::cue(.h92){font-size:var(--hook92)}
+ <div id="copyRows" style="overflow-wrap:anywhere"></div>
+-<p>Mantenha os originais até testar a recuperação e ter uma segunda cópia. A conferência registra o último envio. Para usar temporários, gere a prévia ou exporte diretamente. Recuperar ausentes grava cópias permanentes no PC.</p>
++<p>Mantenha os originais até testar a recuperação e ter uma segunda cópia. A conferência registra o último envio. Downloads verificados podem ficar no PC até a limpeza do projeto. Recuperar ausentes grava cópias permanentes no PC.</p>
+ </dialog>
+@@ -614,3 +617,3 @@ video::cue(.h92){font-size:var(--hook92)}
+ <small id="liveNote526" hidden></small><small id="elapsed" hidden></small><button id="peekOpen" hidden onclick="openPeek()">Ver amostras</button><div id="quick540"><button id="quickCrop540" onclick="crop540()">Ajustar enquadramento</button><button class="primary" onclick="run('preview')">Gerar prévia</button></div></section><section><div class="top"><h2><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4h20v16H2zM6 4v16m12-16v16M2 9h4m12 0h4M2 15h4m12 0h4"/></svg>Gravações</h2><button class="primary" onclick="send('add')">+ Adicionar vídeos</button></div>
+-<div id="list"></div><small id="estimate"></small><p>Use as setas para ordenar as gravações. Deixe o desenho pronto por último.</p>
++<small id="prep611" role="status"></small><div id="list"></div><small id="estimate"></small><p>Use as setas para ordenar as gravações. Deixe o desenho pronto por último.</p>
+ <div class="row"><button onclick="send('audio')">Importar áudio</button><button id="mute" onclick="send('mute')">Retirar áudio</button></div><small id="sound"></small>
+@@ -1027,3 +1030,3 @@ function projectPanel(d){
+  el('diag522').textContent=d.diagnostic522||'Gere uma prévia para ver os tempos e o uso da GPU nesta sessão.'
+- if(initial){el('renderGPU').checked=d.perf.renderGPU;el('idleScan').checked=d.perf.idle;el('gpuScan').checked=d.perf.gpu;el('fastTemp').checked=d.perf.fastTemp}
++ if(initial){el('keep611').checked=d.perf.keep;el('proxy611').checked=d.perf.proxy;el('renderGPU').checked=d.perf.renderGPU;el('idleScan').checked=d.perf.idle;el('gpuScan').checked=d.perf.gpu;el('fastTemp').checked=d.perf.fastTemp}
+  const pr=d.projects.find(p=>p.id===d.current)
+@@ -1067,2 +1070,5 @@ let profilesKey=''
+ function drivePanel(a,d){
++ const light=d.meta.filter(m=>m.proxy611).length
++ el('prep611').textContent=[light?light+' de '+d.meta.length+' cópias leves prontas':'',d.perf.preparing].filter(Boolean).join(' · ')
++
+  const driveResult=el('driveResult610')
+@@ -1118,3 +1124,3 @@ function syncPanel(d){
+  }
+- if(!d.busy&&!s.active.id&&d.meta.some(m=>m.temporary))el('syncNote').textContent='Gere a prévia ou exporte para baixar temporariamente do Drive.'
++ if(!d.busy&&!s.active.id&&d.meta.some(m=>m.temporary))el('syncNote').textContent='Os originais do Drive podem ser guardados no PC conforme os ajustes.'
+  if(d.busy&&['Cópia no PC','Google Drive'].includes(d.taskLabel))el('syncNote').textContent=d.msg
+@@ -1126,3 +1132,3 @@ function speed(){
+  let total=info.reduce((a,b)=>a+(b.duration||0),0),tail=Math.min(+el('ending').value,(info.at(-1)?.duration||0)/2,el('seconds').value/3)
+- el('estimate').textContent=!info.length?'':info.some(x=>x.error)?(info.every(x=>!x.error||x.temporary)?'Originais do Drive disponíveis para download temporário.':'Alguns dados estão indisponíveis.'):clock(total)+' gravados · '+Math.max(1,(total-tail)/Math.max(.01,el('seconds').value-tail)).toFixed(1)+'× em média (estimativa bruta, antes dos cortes)'
++ el('estimate').textContent=!info.length?'':info.some(x=>x.error)?(info.every(x=>!x.error||x.temporary)?'Originais no Drive · o editor reutiliza as cópias locais disponíveis.':'Alguns dados estão indisponíveis.'):clock(total)+' gravados · '+Math.max(1,(total-tail)/Math.max(.01,el('seconds').value-tail)).toFixed(1)+'× em média (estimativa bruta, antes dos cortes)'
+ }
+@@ -1618,4 +1624,4 @@ function peekLoad(){
+  if(!m)return
+- if(m.missing&&!m.temporary){el('peekStatus').textContent='Localize a gravação para ver as amostras.';return}
+- if(m.temporary&&!confirm('Esta gravação está apenas no Drive. Na primeira leitura, o editor precisa baixar temporariamente o arquivo inteiro ('+units(m.bytes)+'). Continuar?')){
++ if(m.missing&&!m.temporary&&!m.proxy611){el('peekStatus').textContent='Localize a gravação para ver as amostras.';return}
++ if(m.temporary&&!m.proxy611&&!confirm('Esta gravação está apenas no Drive. Na primeira leitura, o editor precisa baixar o arquivo inteiro ('+units(m.bytes)+'). Continuar?')){
+   el('peekStatus').textContent='Download dispensado. Escolha outra gravação.';return
+@@ -1671,4 +1677,4 @@ function compare546(batch){
+  }
+- const download=peekData.meta.some(m=>m.temporary||m.missing)
+- if(download&&!confirm('A comparação pode baixar gravações temporárias do Drive. Continuar?')){if(!el('options546').childElementCount)dialog546.close();return}
++ const download=peekData.meta.some(m=>(m.temporary||m.missing)&&!m.proxy611)
++ if(download&&!confirm('A comparação pode baixar originais do Drive e guardá-los no PC conforme os ajustes. Continuar?')){if(!el('options546').childElementCount)dialog546.close();return}
+  screenPlayer.pause();el('voiceSample').pause();el('result520').pause()
+@@ -1731,3 +1737,3 @@ function updatePeek(d,op){
+ }
+-let poll=false;
++let poll=false,lastPrep611=0;
+ setInterval(()=>{
+@@ -1738,2 +1744,3 @@ setInterval(()=>{
+  }else if(poll)send('state')
++ else if(!document.hidden&&info.length&&Date.now()-lastPrep611>6000&&el('proxy611').checked){lastPrep611=Date.now();send('state')}
+ },800)
+@@ -1891,3 +1898,3 @@ async function send(op,more={}){
+  if(m.copies){let line=document.createElement('small');line.textContent=m.copies;t.append(document.createElement('br'),line)}
+- if(m.temporary){const hint=document.createElement('small');hint.textContent='Uso temporário do Drive na montagem';t.append(document.createElement('br'),hint)}
++ if(m.temporary){const hint=document.createElement('small');hint.textContent='Original no Drive';t.append(document.createElement('br'),hint)}
+  if(m.missing){let loc=document.createElement('button');loc.textContent='Localizar';loc.onclick=()=>send('locate',{index});row.append(loc)}
+@@ -1925,3 +1932,3 @@ async function send(op,more={}){
+  status544(d,op);el('progress').value=d.progress;el('cancel').hidden=!d.busy;el('show').hidden=el('play').hidden=!d.ready;
+- taskProgress(d);syncPanel(d);document.querySelectorAll('button,input,select').forEach(b=>b.disabled=d.busy&&!b.classList.contains('answer530')&&!['stop540','cancel','stopCloud','stopAI','stop525','peekStop','stop546'].includes(b.id)&&b.textContent!=='Fechar');drawUpdate(d.updates,d.busy);renderAI(d,op);studioPanel(d,op);el('paperControl').hidden=el('mode').value!=='motion';speed();if(d.sync.active.drive)document.querySelectorAll('#drives button:not(#drivePause),#driveAuto').forEach(b=>b.disabled=true);if(d.partial526)el('bigScreen').disabled=false;show525(d);updatePeek(d,op);update546(d,op);warnings605(d);poll=d.busy||!!d.sync.active.id||d.updates.working;
++ taskProgress(d);syncPanel(d);document.querySelectorAll('button,input,select').forEach(b=>b.disabled=d.busy&&!b.classList.contains('answer530')&&!['stop540','cancel','stopCloud','stopAI','stop525','peekStop','stop546'].includes(b.id)&&b.textContent!=='Fechar');drawUpdate(d.updates,d.busy);renderAI(d,op);studioPanel(d,op);el('paperControl').hidden=el('mode').value!=='motion';speed();if(d.sync.active.drive)document.querySelectorAll('#drives button:not(#drivePause),#driveAuto').forEach(b=>b.disabled=true);if(d.partial526)el('bigScreen').disabled=false;show525(d);updatePeek(d,op);update546(d,op);warnings605(d);poll=d.busy||!!d.perf.preparing||!!d.sync.active.id||d.updates.working;
+  }catch(e){if(waiting546){waiting546=false;el('compareNote546').textContent='Comunicação interrompida. Feche e tente novamente.'}if(op==='aiKey')el('keyFeedback').textContent='Falha de comunicação com o editor. Tente novamente.';poll=false;el('msg').hidden=false;el('status').hidden=false;el('msg').textContent='Conexão local interrompida. Abra o editor novamente.'}finally{pending=false}}
+diff --git a/test_compare546.py b/test_compare546.py
+index aa2b055..7290f1a 100644
+--- a/test_compare546.py
++++ b/test_compare546.py
+@@ -33,3 +33,3 @@ def run():
+      assert ed.state.get('compare546')==key,ed.state
+-    assert scans.call_count==1
++    assert scans.call_count==0 # direct sampling, even without a saved preview
+     assert ed.result is None and not p.get('preview')
+diff --git a/test_fast611.py b/test_fast611.py
+new file mode 100644
+index 0000000..3e95d28
+--- /dev/null
++++ b/test_fast611.py
+@@ -0,0 +1,54 @@
++import hashlib,sys,tempfile,types,json,subprocess as sp
++from pathlib import Path
++from unittest.mock import patch
++import engine as eng
++
++def run():
++ with tempfile.TemporaryDirectory() as td:
++  root=Path(td);cfg={}
++  def atomic(p,data):p.parent.mkdir(exist_ok=True,parents=True);p.write_bytes(data)
++  up=types.SimpleNamespace(STORE=root,cfg=cfg,working=False,save=cfg.update,atomic=atomic,encode=lambda x:json.dumps(x).encode())
++  with patch.dict(sys.modules,updates=up),patch.object(Path,'home',return_value=root):
++   import editor as e
++   e.newproject('Kenshin',dict(e.defaults,seconds=10,ending=2));pid=e.current;p=e.projects[pid]
++   f=root/'record.mp4'
++   sp.run([eng.FF,'-v','error','-filter_threads','1','-f','lavfi','-i','color=white:s=1280x720:r=30:d=16,drawbox=x=480:y=100:w=305:h=532:t=7:color=black,drawbox=x=530:y=140:w=150:h=100:t=9:color=black','-threads','2',f],check=True)
++   sig=e.stamp(f);data=f.read_bytes();sha=hashlib.sha256(data).hexdigest()
++   e.files.append(f);e.stamps[f]=sig;e.meta[f]=dict(duration=16)
++   rec=dict(original=sig,sha=sha,id='test',account='A',checked=True)
++   p.update(copies={str(f):rec});e.accounts['A']={}
++   e.saveproject()
++   with patch.object(e.shutil,'disk_usage',return_value=types.SimpleNamespace(free=20*1024**3)):
++    assert e.make_proxy611(pid,f,f,sig,16,lambda:True)
++    proxy=e.proxy611(f);assert eng.samples526(proxy)==480
++    f.unlink()
++    e.activate(pid)
++    assert e.proxy611(f)==proxy and not e.source(f) and e.meta[f]['duration']==16
++    opts=dict(cfg['prefs'])
++    class Drive:
++     downloads=0
++     def meta(self,key):return dict(size=len(data),sha256Checksum=sha)
++     def download(self,id,tmp,size,name,temporary):
++      self.downloads+=1;tmp.write_bytes(data)
++    drive=Drive()
++    with patch.object(e,'refresh_drives',return_value={'A':drive}):
++     with patch.object(eng,'scan_cached',side_effect=AssertionError('Full scan during comparison')):
++      e.compare546({f:None},dict(opts),e.timeline(True),'a'*32,0)
++      assert e.state.get('compare546') and drive.downloads==0,e.state
++     e.work(dict(opts,quality='preview'))
++     assert e.preview_info() and not drive.downloads,e.state
++     ids=e.preview_info()['ids']
++     with patch.object(eng,'scan_cached',side_effect=AssertionError('Repeated score calculation')):
++      e.work(dict(opts,quality='full'))
++     assert p.get('final525') and eng.samples526(e.result)==300,e.state
++     assert e.preview_info()['ids']==ids and drive.downloads==1
++     original=e.durable(f)
++     assert original.read_bytes()==data and original!=proxy
++     e.activate(pid)
++     assert e.MediaResolver({f:None},root)(f)==original and drive.downloads==1
++     rows,kept=e.candidates525(Path(p['final525']),{},'pc')
++     assert proxy in [Path(x['path']) for x in rows] and original in [Path(x['path']) for x in rows],(rows,kept)
++     proxy.write_bytes(b'changed')
++     assert e.proxy611(f) is None and not e.extra549(proxy,None,e.stamp(proxy),'Cache')
++     print('Drive only: zero downloads for compare and preview, one verified original for export, reused on reopen. Cleanup OK')
++if __name__=='__main__':run()

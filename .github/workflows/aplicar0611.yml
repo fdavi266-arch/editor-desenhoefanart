@@ -1,0 +1,21 @@
+name: Aplicar alterações 0.6.11
+on:
+  push:
+    branches: [preparar-0611]
+permissions:
+  contents: write
+jobs:
+  aplicar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - run: |
+          set -eu
+          echo 'bf18c9c1fb17d0c58916c4edac0488648522d77350c69d420e6bda160906f576  editor-0.6.11.patch' | sha256sum -c -
+          cp editor-0.6.11.patch "$RUNNER_TEMP/changes.patch"
+          git switch --detach f045d3cc0bcf23c03c119e29e5e766b75179831f
+          git apply --index "$RUNNER_TEMP/changes.patch"
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m '0.6.11 - Prévias leves e reutilização de originais'
+          git push origin HEAD:refs/heads/candidato-0611
