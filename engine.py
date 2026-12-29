@@ -1050,8 +1050,12 @@ def search613(files,seq,cuts,fit,stats,resolve,variant,focus,memo,fractions,leve
    probe=next(val for (i,t,_),val in memo.items() if i==j and t==at)
    ink,_,skin,_,_,strong,_=probe[:7]
    if len(probe)>8:
-    if probe[8]>.12:continue
-    v=(v[0]-40*probe[8],*v[1:])
+    if probe[8]>.075:continue
+    v=(v[0]-60*probe[8],*v[1:])
+   ys,xs=np.where(ink&(skin<.28))
+   if len(xs)<100 or np.ptp(xs)<17 or np.ptp(ys)<52:continue
+   # Reject an isolated pencil edge or blank sheet as a sketch.
+   if np.count_nonzero(np.histogram2d(ys,xs,bins=5)[0]>=3)<6:continue
    amount=float(((ink.astype(float)+strong)*(skin<.25)).sum())
    stages.append((amount,v))
   # Keep separate early, middle and late pools, bounded even for 72 probes.
@@ -1077,7 +1081,7 @@ def search613(files,seq,cuts,fit,stats,resolve,variant,focus,memo,fractions,leve
   selected=[v[2][:] for _,v in best]
   # Normalize the size of the ink envelope, using the same upper-body
   # framing for all three phases. Hold a single clean observation per stage.
-  layouts=[]
+  layouts=[];reference=None
   for box in selected:
    j,t=box[:2]
    probe=next(val for (i,k,_),val in memo.items() if i==j and k==t)
@@ -1091,7 +1095,17 @@ def search613(files,seq,cuts,fit,stats,resolve,variant,focus,memo,fractions,leve
    aspect=probe[3]/probe[4]
    ratio=9/16/(.65 if str(files[j]) in pairs else 1)
    span=min(.94,max(.36/aspect,portion*ratio/aspect))
-   layouts.append([span,cx-.5,cy-.5,0,portion])
+   angle=0.
+   clean=probe[0]&(probe[2]<.28)
+   if reference is None:reference=(clean,aspect)
+   elif .91<aspect/reference[1]<1.1:
+    offset=align609(reference[0],clean,aspect)
+    if offset:
+     dx,dy,angle=offset
+     first=layouts[0]
+     cx=.5+first[1]+float(dx);cy=.5+first[2]+float(dy)
+     if .82<portion/first[4]<1.18:span,portion=first[0],first[4]
+   layouts.append([span,cx-.5,cy-.5,angle,portion])
    if len(probe)>7:box[1]+=probe[7]
   stats['layout609']=layouts
   return selected
@@ -1112,10 +1126,10 @@ def search613(files,seq,cuts,fit,stats,resolve,variant,focus,memo,fractions,leve
      f=files[j];crop=framing(cuts.get(f,'whole' if str(f) in pairs else fit))
      evidence[j,t]=activity700(locate(f),t,crop,take,str(f) in pairs)
     score=evidence[j,t]
-    if score<.32:continue
+    if score<.44:continue
    else:score=1
    approved.append((score,v))
-   if score>=.8 or len(approved)>=3:break
+   if score>=.94 or len(approved)>=3:break
   if not approved:return []
   box=max(approved,key=lambda q:q[0])[1][2]
   j,t=box[:2]
@@ -1380,11 +1394,11 @@ def still608(path,box,width):
  canvas[j:j+dh,i:i+dw]=255-((255-a[:,:,:3]).astype('uint16')*a[:,:,3:4]+127)//255
  return still545(canvas,width)
 
-def track608(gray,anchor,digital,span=.88):
+def track608(gray,anchor,digital,span=.88,vertical=None):
  # Estimate the contact point from newly dark pixels near persistent strokes.
  # Reject global changes, track locally, ease back on lost contact.
  a=gray.astype('int16')
- lower=np.array([span/2,.37 if span<=.70 else .44]);home=np.clip(np.asarray(anchor,float),lower,1-lower)
+ lower=np.array([span/2,vertical/2 if vertical else (.37 if span<=.70 else .44)]);home=np.clip(np.asarray(anchor,float),lower,1-lower)
  pos=home.copy();last=np.asarray(anchor,float)
  trail=[];lost=0
  for k,frame in enumerate(a):
@@ -1410,15 +1424,17 @@ def track608(gray,anchor,digital,span=.88):
    pts=np.stack((x,y),axis=1)/160
    distance=np.linalg.norm(pts-last,axis=1)
    scores=(1+(after[y,x]<165)*2)*np.minimum(delta[y,x],100)/(1+120*distance**2)
-   if distance.min()<min(.38,.19+.04*lost):
+   if vertical:
+    scores[distance>min(.22,.115+.02*lost)]=0
+   if scores.max()>0 and distance.min()<min(.38,.19+.04*lost):
     best=pts[scores.argmax()]
-    near=np.linalg.norm(pts-best,axis=1)<.04
+    near=(np.linalg.norm(pts-best,axis=1)<.04)&(scores>0)
     last=np.average(pts[near],axis=0,weights=scores[near])
     target=np.clip(last,lower,1-lower);lost=0
    else:lost+=1
   else:lost+=1
-  if lost in (1,2) or (lost and span<=.70):target=pos
-  if lost>4:last=np.asarray(anchor,float)
+  if lost in (1,2) or (lost and (span<=.70 or vertical)):target=pos
+  if lost>4 and not vertical:last=np.asarray(anchor,float)
   pos+=np.clip((target-pos)*.42,-.012,.012)
   trail.append(pos.copy())
  return np.asarray(trail)
@@ -1435,13 +1451,20 @@ def activity700(path,at,crop,take,digital):
  if digital:skin.fill(False)
  marks=[1<=contact612(gray[i:i+3],skin[i:i+3]).sum()<500 for i in range(len(a)-2)]
  if not any(marks[:3]):return 0
- return float(np.mean([any(group) for group in np.array_split(marks,min(6,len(marks)))]))
+ groups=np.array_split(marks,min(6,len(marks)))
+ # Favor sustained marks through the end over a burst followed by a lifted pencil.
+ if len(groups)>=4 and not any(any(g) for g in groups[-2:]):return 0
+ shake=float((np.mean(np.abs(np.diff(gray,axis=0))>25,axis=(1,2))>.15).mean())
+ return .65*float(np.mean([any(g) for g in groups]))+.35*float(np.mean(marks))-.6*shake
 
-def camera608(path,at,crop,take,anchor,digital,span):
+def camera608(path,at,crop,take,anchor,digital,span,vertical=None):
  vf=crop+'fps=10,scale=160:160:flags=area,format=gray'
  try:
   raw=sp.check_output([FF,'-v','error','-threads','2','-filter_threads','1','-ss',str(at/30),'-i',str(path),'-an','-vf',vf,'-frames:v',str((take+2)//3),'-threads:v','1','-f','rawvideo','-'],timeout=15,stderr=sp.DEVNULL,creationflags=getattr(sp,'CREATE_NO_WINDOW',0))
-  return track608(np.frombuffer(raw,'u1').reshape(-1,160,160),anchor,digital,span)
+  track=track608(np.frombuffer(raw,'u1').reshape(-1,160,160),anchor,digital,span,vertical)
+  if len(track)<5:return track
+  smooth=np.pad(track,((2,2),(0,0)),mode='edge')
+  return sum(smooth[i:i+len(track)]*v for i,v in enumerate((1,2,3,2,1)))/9
  except (sp.SubprocessError,OSError,ValueError):return []
 
 def pan608(values,axis):
@@ -1457,7 +1480,7 @@ def video608(path,at,crop,take,width,pair,anchor,mode,layout=None):
  span,dx,dy,angle=layout[:4] if layout else [.88,0,0,0]
  if angle:crop+=f'rotate={angle:.7f}:fillcolor=black,'
  anchor=(anchor[0]+dx,anchor[1]+dy)
- track=camera608(path,at,crop,take,anchor,bool(pair),span) if mode==1 else []
+ track=camera608(path,at,crop,take,anchor,bool(pair),span,layout[4] if layout and len(layout)>4 else .88) if mode==1 else []
  if not len(track):track=np.array([anchor])
  x=pan608(track[:,0],'w');y=pan608(track[:,1],'h')
  fraction=layout[4] if layout and len(layout)>4 else (.68 if mode==0 else .88)
@@ -1476,6 +1499,16 @@ def video608(path,at,crop,take,width,pair,anchor,mode,layout=None):
  else:args+=['-vf',vf]
  return launch(args+['-an','-frames:v',take,'-threads:v',1,'-f','rawvideo','-'],stdout=sp.PIPE,stderr=sp.DEVNULL)
 
+def manual702(rows,mode,n,stats):
+ plan=[];layouts=[]
+ for j,t,x,y,span,height,rotation,last in rows:
+  if t+(n if mode==1 else 1)>last:
+   raise WeakHook612('O trecho acaba antes da abertura. Escolha um início mais cedo.')
+  plan.append([j,t,0,0,160,160])
+  layouts.append([span,x-.5,y-.5,float(np.deg2rad(rotation)),height])
+ stats['layout609']=layouts
+ return plan
+
 def motion601(files,seq,cuts,fit,stats,resolve,width,variant):
  clock=stats["clock534"]
  length=sum(map(len,seq))
@@ -1489,6 +1522,8 @@ def motion601(files,seq,cuts,fit,stats,resolve,width,variant):
  focus=stats.get('focus601')
  art=stats.get('art534') if variant%3==0 else None
  label=[variant,n,focus,700,stats.get("zoom700"),stats.get("points609"),str(art),Path(art).stat().st_mtime_ns if art else 0]
+ manual=stats.get('manual702',{}).get(OPENINGS546[variant])
+ if variant%3:label.extend([702,manual])
  picked=stats.get('hook611',{})
  if picked.get('style601')==label:
   clock.update(style601=label,plan601=picked['plan601'],layout609=picked.get('layout609') or [])
@@ -1518,7 +1553,8 @@ def motion601(files,seq,cuts,fit,stats,resolve,width,variant):
  if plan is None:
   stats["verify700"]=True
   plan=photo608(art,variant,focus,stats.get("points609"),stats.get("zoom700")) if art else []
-  if plan:plan=plan[:min(len(plan),max(1,n//12))]
+  if manual:plan=manual702(manual,variant%3,n,stats)
+  if plan and not manual:plan=plan[:min(len(plan),max(1,n//12))]
   if not plan and not (art and stats.get("points609")):plan=plan601(files,seq,cuts,fit,stats,resolve,variant,focus)
   layout=stats.get('layout609',[]) if plan and plan[0][0]!=-1 else []
   if variant==5:plan=plan[::-1];layout=layout[::-1]

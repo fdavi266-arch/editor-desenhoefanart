@@ -2797,9 +2797,71 @@ def intro601(d):
   raise ValueError('Confira a duração e a região da abertura.')
  return dict(seconds=seconds,region=region)
 
+def sources702():
+ pairs=pairs531();order,tails=render533(pairs)
+ rows=[]
+ for j,f in enumerate(order):
+  if str(f) in tails:continue
+  pair=pairs.get(str(f),{})
+  first=round(30*pair.get('begin',0))
+  last=int(30*(pair.get('end') or meta.get(f,{}).get('duration') or 0))-2
+  if last<=first:continue
+  rows.append(dict(j=j,first=first,last=last,name=f.name,paired=bool(pair),local=bool(proxy611(f) or source(f))))
+ return rows
+
+def key702():
+ # Preserve manually selected instants across changes of voice, photo,
+ # duration and speed. Invalidate on changed sources or coordinate space.
+ base=[current,(up.cfg.get('prefs') or defaults)['fit'],pairs531(),[(str(f),stamps.get(f),cuts.get(f)) for f in files]]
+ return hashlib.sha256(up.encode(base)).hexdigest()
+
+def settings702():
+ data=projects[current].get('manual702',{})
+ return data.get('styles',{}) if data.get('key')==key702() else {}
+
+frameLock702=threading.Lock()
+def image702(j,t,key,small):
+ with frameLock702:
+  with lock:
+   if state['busy'] or key!=key702():raise ValueError('Projeto alterado')
+   row=next((q for q in sources702() if q['j']==j),None)
+   if not row or not row['first']<=t<row['last']:raise ValueError('Tempo inválido')
+   f=render533(pairs531())[0][j]
+   src=proxy611(f) or source(f)
+   if not src:raise ValueError('Recupere o original no PC')
+   fit=cuts.get(f,'whole' if row['paired'] else (up.cfg.get('prefs') or defaults)['fit'])
+  size=160 if small else 800
+  vf=engine.framing(fit)+f'scale={size}:{size}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=area,setsar=1'
+  return sp.check_output([engine.FF,'-v','error','-threads','1','-filter_threads','1','-ss',str(t/30),'-i',str(src),'-an','-vf',vf,'-frames:v','1','-threads:v','1','-c:v','mjpeg','-q:v','3','-f','image2pipe','-'],timeout=16,stderr=sp.DEVNULL,creationflags=getattr(sp,'CREATE_NO_WINDOW',0))
+
+def store702(d):
+ global result
+ style=d.get('style');rows=d.get('rows')
+ if current!=d.get('pid') or d.get('key')!=key702():raise ValueError('A montagem mudou. Abra os ajustes novamente.')
+ if style not in ('alt','third') or not isinstance(rows,list) or len(rows) not in (0,1 if style=='alt' else 3):raise ValueError('Seleção incompleta.')
+ sources={q['j']:q for q in sources702()}
+ saved=[]
+ for row in rows:
+  if not isinstance(row,list) or len(row)!=7:raise ValueError('Enquadramento inválido.')
+  j,t,x,y,w,h,a=row
+  if type(j)!=int or type(t)!=int or j not in sources or not sources[j]['first']<=t<sources[j]['last']:raise ValueError('Confira o tempo escolhido.')
+  if not all(type(v) in (int,float) and 0<=v<=1 for v in (x,y,w,h)) or min(w,h)<.03 or type(a) not in (int,float) or not -30<=a<=30:raise ValueError('Confira o enquadramento.')
+  if saved and (j,t)<=tuple(saved[-1][:2]):raise ValueError('Escolha três momentos em ordem.')
+  saved.append(row+[sources[j]['last']])
+ styles=dict(settings702())
+ if saved:styles[style]=saved
+ else:styles.pop(style,None)
+ p=projects[current];p['manual702']=dict(key=d['key'],styles=styles)
+ if (up.cfg.get('prefs') or defaults).get('opening545')==style:
+  for item in (p.get('preview'),p.get('basePreview')):
+   if item:item['pending601']=True
+  result=None
+ state.pop('compare546',None)
+ saveproject();state.update(ack702=True,msg='Ajustes salvos. Compare e selecione a abertura.')
+
 def spec601(head):
  point={'top':[500,200],'middle':[500,500],'lower':[500,760],'left':[280,400],'right':[720,400]}
- return dict(seconds601=head['seconds'],focus601=point.get(head['region']))
+ return dict(seconds601=head['seconds'],focus601=point.get(head['region']),manual702=settings702())
 
 def save601(d,prefs):
  global result
@@ -2841,7 +2903,7 @@ def start546(d):
  if not all(path or proxy611(f) for f,path in inputs.items()) and not d.get('download'):raise ValueError('Confirme o uso temporário do Drive.')
  opts=preferences(up.cfg.get('prefs') or defaults)
  signature=timeline(True)
- key=hashlib.sha256(up.encode([current,signature,batch,700,projects[current].get("photo609"),resolved603(projects[current],d.get('intro601',{})),audio_id(audio),edit_signature()])).hexdigest()[:32]
+ key=hashlib.sha256(up.encode([current,signature,batch,702,settings702(),projects[current].get("photo609"),resolved603(projects[current],d.get('intro601',{})),audio_id(audio),edit_signature()])).hexdigest()[:32]
  engine.stop.clear()
  state.update(busy=True,taskKind='video',taskLabel='Aberturas',progress=0,msg='Preparando comparação…')
  threading.Thread(target=compare546,args=(inputs,opts,signature,key,batch,resolved603(projects[current],d.get('intro601',{}))),daemon=True).start()
@@ -3913,6 +3975,7 @@ def act(op,d):
    threading.Thread(target=select540,daemon=True).start();return
   threading.Thread(target=record528,args=(bool(d.get('mic')),projects[current].get('area540')),daemon=True).start();return
  if state['busy']:return
+ if op=='manual702':store702(d);return
  if op=='finish701':
   p=projects[current];rect=d.get('rect')
   if d.get('pid')!=current or not p.get('art534') or d.get('art')!=Path(p['art534']).name:raise ValueError('Abra novamente a imagem final.')
@@ -4111,6 +4174,15 @@ class Handler(BaseHTTPRequestHandler):
   if self.path.split('?')[0]=='/'+token+'/icon':
    if '?small=' in self.path and not custom_icon():return self.reply(icon_file(HORNET_FACE),'image/x-icon')
    return self.reply(appicon(self.path.endswith('=white')),'image/png')
+  if self.path=='/'+token+'/sources702':
+   with lock:
+    data=dict(rows=sources702(),pid=current,key=key702(),styles=settings702())
+   return self.reply(json.dumps(data).encode(),'application/json')
+  if self.path.startswith('/'+token+'/image702/'):
+   try:
+    _,_,_,key,j,t,size=self.path.split('/')
+    return self.reply(image702(int(j),int(t),key,size=='s'),'image/jpeg')
+   except (ValueError,OSError,sp.SubprocessError):return self.send_error(404)
   if self.path.split('?')[0]=='/'+token+'/finish701':
    p=projects.get(current,{})
    if p.get('art534') and not state['busy']:
@@ -4172,6 +4244,7 @@ class Handler(BaseHTTPRequestHandler):
    try:
     d=json.loads(self.rfile.read(min(131072,int(self.headers['Content-Length']))))
     op=d['op']
+    if op=='manual702':state.pop('ack702',None)
     seen528=time.monotonic()
     if op!='state':
      if not state['busy'] and op=='save' and d.get('intro601'):
