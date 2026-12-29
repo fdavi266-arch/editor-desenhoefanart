@@ -1,0 +1,21 @@
+name: Aplicar alterações 0.8.0
+on:
+  push:
+    branches: [preparar-0800]
+permissions:
+  contents: write
+jobs:
+  aplicar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - run: |
+          set -eu
+          echo 'b59148a9cc6a4372e0bb144896070a4a0609ec16c5e9f434d6e3ca401dfd32a5  editor-0.8.0.patch' | sha256sum -c -
+          cp editor-0.8.0.patch "$RUNNER_TEMP/changes.patch"
+          git switch --detach 3ec37e39df371021534b63a14933bb1127e1b3c3
+          git apply --index "$RUNNER_TEMP/changes.patch"
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m '0.8.0 - Aberturas automáticas, rastreamento da ponta e enquadramento final'
+          git push origin HEAD:refs/heads/candidato-0800

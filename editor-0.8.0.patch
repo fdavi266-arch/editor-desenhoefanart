@@ -1,0 +1,428 @@
+diff --git a/VERSION b/VERSION
+index 7486fdb..a3df0a6 100644
+--- a/VERSION
++++ b/VERSION
+@@ -1 +1 @@
+-0.7.2
++0.8.0
+diff --git a/editor.py b/editor.py
+index b0360fc..64cf2ca 100644
+--- a/editor.py
++++ b/editor.py
+@@ -776,5 +776,5 @@ def work(options):
+    art609(projects[current],stats)
+    opts701=projects[current].get('finish701',{})
+-   stats.update(original701=str(art),finish701=opts701,artKey534=(701,str(art),stamp(Path(art)),opts701,stats['digital600']))
++   stats.update(original701=str(art),finish701=opts701,artKey534=(800,str(art),stamp(Path(art)),opts701,stats['digital600']))
+   if options['quality']=='preview':
+    stats.update(partial=partial526,previewCache=session549()/'parts526',heads604=intro_cache604())
+@@ -818,5 +818,5 @@ def work(options):
+     # A rebuilt preview has its own audio and replaces the previous visual mix.
+     projects[current].pop('mix',None)
+-    projects[current]['preview']=dict(layout701=True,frames603=round(stats["seconds601"]*30),layout602=True,layout600=True,layout549=True,selection=521,clock534=stats.get('clock534'),sound=audio_id(track),ids=[row[:n] for row,n in zip(stats['ids'],stats['segments'])],path=str(result),stamp=stamp(result),timeline=timeline(),seconds=count/30,segments=stats.get('segments',[]))
++    projects[current]['preview']=dict(layout800=True,layout701=True,frames603=round(stats["seconds601"]*30),layout602=True,layout600=True,layout549=True,selection=521,clock534=stats.get('clock534'),sound=audio_id(track),ids=[row[:n] for row,n in zip(stats['ids'],stats['segments'])],path=str(result),stamp=stamp(result),timeline=timeline(),seconds=count/30,segments=stats.get('segments',[]))
+     saveproject()
+    state.update(msg='Conferindo a montagem e o áudio…')
+@@ -2779,4 +2779,5 @@ def resolved603(p,d=None):
+ def pending603(p,prev):
+  if not prev:return False
++ if not prev.get('layout800') and (p.get('art534') or (p.get('prefs') or {}).get('opening545') in engine.OPENINGS546):return True
+  if p.get('art534') and not prev.get('layout701') and (p.get('prefs') or {}).get('ending',4):return True
+  if prev.get('pending601') or not prev.get('layout602'):return True
+diff --git a/engine.py b/engine.py
+index 16ee9f1..56ba043 100644
+--- a/engine.py
++++ b/engine.py
+@@ -1051,5 +1051,5 @@ def search613(files,seq,cuts,fit,stats,resolve,variant,focus,memo,fractions,leve
+    ink,_,skin,_,_,strong,_=probe[:7]
+    if len(probe)>8:
+-    if probe[8]>.075:continue
++    if probe[8]>.045 or v[3]>.88:continue
+     v=(v[0]-60*probe[8],*v[1:])
+    ys,xs=np.where(ink&(skin<.28))
+@@ -1080,32 +1080,33 @@ def search613(files,seq,cuts,fit,stats,resolve,variant,focus,memo,fractions,leve
+   if not best:return []
+   selected=[v[2][:] for _,v in best]
+-  # Normalize the size of the ink envelope, using the same upper-body
+-  # framing for all three phases. Hold a single clean observation per stage.
+-  layouts=[];reference=None
++  # Full input height and a single horizontal aperture. Leave room for
++  # a gentle pan without crossing the ink envelope. No stage zoom.
++  centers=[];span=.0;reference=None;angles=[]
+   for box in selected:
+    j,t=box[:2]
+    probe=next(val for (i,k,_),val in memo.items() if i==j and k==t)
+    ys,xs=np.where(probe[0]&(probe[2]<.28))
+-   if len(xs)<25:return []
+-   l,r=np.percentile(xs,[3,97])/160;top,bottom=np.percentile(ys,[3,97])/160
+-   height=float(bottom-top)
+-   if height<.31:return []
+-   cy=float(top+.39*height);cx=float((l+r)/2)
+-   portion=min(.86,max(.36,height*.79))
+-   aspect=probe[3]/probe[4]
++   left,right=np.percentile(xs,[.5,99.5])/160
+    ratio=9/16/(.65 if str(files[j]) in pairs else 1)
+-   span=min(.94,max(.36/aspect,portion*ratio/aspect))
+-   angle=0.
++   span=max(span,ratio*probe[4]/probe[3],right-left+.12)
++   cx=float((left+right)/2)
+    clean=probe[0]&(probe[2]<.28)
+-   if reference is None:reference=(clean,aspect)
+-   elif .91<aspect/reference[1]<1.1:
+-    offset=align609(reference[0],clean,aspect)
+-    if offset:
+-     dx,dy,angle=offset
+-     first=layouts[0]
+-     cx=.5+first[1]+float(dx);cy=.5+first[2]+float(dy)
+-     if .82<portion/first[4]<1.18:span,portion=first[0],first[4]
+-   layouts.append([span,cx-.5,cy-.5,angle,portion])
++   angle=0.
++   if reference is None:reference=clean
++   else:
++    match=align609(reference,clean,probe[3]/probe[4])
++    if match:
++     dx,dy,angle=match
++     cx=float(np.clip(centers[0]+dx,cx-.04,cx+.04))
++     if span>.83:angle=0.
++   angles.append(angle)
++   centers.append(cx)
+    if len(probe)>7:box[1]+=probe[7]
++  span=float(min(1,span))
++  layouts=[]
++  for i,cx in enumerate(centers):
++   center=float(np.clip(cx,span/2,1-span/2))
++   travel=min(.018,center-span/2,1-span/2-center)
++   layouts.append([span,center-.5,0.,angles[i] if span<.83 else 0.,1.,float(max(0,travel))*(-1 if i==1 else 1)])
+   stats['layout609']=layouts
+   return selected
+@@ -1130,12 +1131,24 @@ def search613(files,seq,cuts,fit,stats,resolve,variant,focus,memo,fractions,leve
+    else:score=1
+    approved.append((score,v))
+-   if score>=.94 or len(approved)>=3:break
++   if len(approved)>=3:break
+   if not approved:return []
+-  box=max(approved,key=lambda q:q[0])[1][2]
+-  j,t=box[:2]
+-  probe=next(val for (i,k,_),val in memo.items() if i==j and k==t)
+-  ratio=9/16/(.65 if str(files[j]) in pairs else 1)
+-  span=min(.88,max(.50,.82*ratio)/(probe[3]/probe[4]))
+-  stats['layout609']=[[span,0,0,0,.82]]
++  for _,candidate in sorted(approved,key=lambda row:-row[0]):
++   box=candidate[2]
++   j,t,x,y,w,h=box
++   probe=next(val for (i,k,_),val in memo.items() if i==j and k==t)
++   f=files[j];digital=str(f) in pairs
++   ratio=9/16/(.65 if digital else 1)
++   vertical=.74
++   span=min(.88,max(.53,vertical*ratio)/(probe[3]/probe[4]))
++   layout=[span,0,0,0,vertical]
++   if stats.get('verify700'):
++    crop=framing(cuts.get(f,'whole' if digital else fit))
++    track,q=read800(locate(f),t,crop,take,digital,((x+w/2)/160,(y+h/2)/160),30)
++    if q<(.24 if digital else .44):continue
++    # Save normalized centers with the chosen shot for identical playback.
++    layout.append(track[::3].round(5).tolist())
++   stats['layout609']=[layout]
++   break
++  else:return []
+   return [box]
+  else:
+@@ -1279,9 +1292,21 @@ def photo608(path,variant,focus,points=None,zooms=None):
+    spread=np.count_nonzero([tile.mean()>.55 for row in np.array_split(area,3) for tile in np.array_split(row,3,axis=1)])
+    if spread<4:continue
+-   score*=.4+.6*spread/9
++   # Prefer intersections and sharp strokes in both directions over borders.
++   gx=np.abs(np.diff(g[y:y+hh,x:x+ww],axis=1))
++   gy=np.abs(np.diff(g[y:y+hh,x:x+ww],axis=0))
++   balance=min(gx.mean(),gy.mean())/max(1,gx.mean(),gy.mean())
++   if balance<.12:continue
++   score*=(.4+.6*spread/9)*(.45+balance)
+    boxes.append((score,2*int(min(sw-w,x*sw/240)/2),2*int(min(sh-h,y*sh/240)/2)))
+  result=[]
+- for _,x,y in sorted(boxes,reverse=True):
+-  if any(abs(x-X)<w*.62 and abs(y-Y)<h*.62 for _,_,X,Y,_,_ in result):continue
++ while boxes and len(result)<3:
++  def merit(row):
++   q,x,y=row
++   distance=min((max(abs(x-X)/w,abs(y-Y)/h) for _,_,X,Y,_,_ in result),default=2)
++   return q*min(1,distance*.82) if distance>=.72 else -1
++  item=max(boxes,key=merit)
++  if merit(item)<0:break
++  _,x,y=item
++  boxes.remove(item)
+   result.append([-1,0,x,y,w,h])
+   if len(result)==3:break
+@@ -1313,4 +1338,20 @@ def framing701(path,digital=False,correct=True):
+   mark[:7]=False;mark[-7:]=False;mark[:,:7]=False;mark[:,-7:]=False
+   mark&=sum(np.roll(mark,(i,j),(0,1)).astype('uint8') for i in (-1,0,1) for j in (-1,0,1))>=3
++  # Count faint connected strokes and keep their extremities. Ignore
++  # detached paper borders unless supported by internal detail.
++  faint=np.zeros_like(mark)
++  for axis in (0,1):
++   faint|=np.minimum(np.roll(gray,4,axis),np.roll(gray,-4,axis))>gray+5
++  faint&=neutral
++  faint[:7]=False;faint[-7:]=False;faint[:,:7]=False;faint[:,-7:]=False
++  for _ in range(6):
++   neighbors=sum(np.roll(mark,(i,j),(0,1)).astype('uint8') for i in (-2,0,2) for j in (-2,0,2))
++   mark|=faint&(neighbors>=2)
++  if mark.sum()>50:
++   for axis in (0,1):
++    counts=mark.sum(axis=axis)
++    borders=(counts>240)&((np.arange(480)<32)|(np.arange(480)>447))
++    if axis:mark[borders,:]=False
++    else:mark[:,borders]=False
+  ys,xs=np.where(mark)
+  rect=[0.,0.,1.,1.]
+@@ -1318,5 +1359,5 @@ def framing701(path,digital=False,correct=True):
+   def axis701(z):
+    lo,hi=np.percentile(z,[0,100] if digital else [.1,99.9])
+-   pad=max(6,(hi-lo)*.095)
++   pad=max(9,(hi-lo)*.085)
+    return float(max(0,lo-pad)/480),float(min(480,hi+1+pad)/480)
+   l,r=axis701(xs);t,b=axis701(ys)
+@@ -1340,5 +1381,6 @@ def ending701(stats,width,end):
+   vf,sw,sh,rect=framing701(path,stats.get('digital600'),opts.get('correct',True))
+   box=crop701(sw,sh,opts.get('rect') or rect)
+-  yield from photo700(path,box,width,end,vf,True,opts.get('motion',True))
++  safe=opts.get('motion',True) and (opts.get('rect') or min(rect[0],rect[1],1-rect[2],1-rect[3])>.005)
++  yield from photo700(path,box,width,end,vf,True,bool(safe))
+  # Decode once per render. A cached preview block or a manual cut may skip
+  # frames. Do not force decoding the photo if the whole ending was cached.
+@@ -1458,4 +1500,99 @@ def activity700(path,at,crop,take,digital):
+  return .65*float(np.mean([any(g) for g in groups]))+.35*float(np.mean(marks))-.6*shake
+ 
++def tip800(images,anchor,digital=False,guide=None):
++ # Work on small RGB frames. Locate the end of a narrow dark shaft on
++ # lighter paper. Require both a trailing shaft and a clear leading edge.
++ last=np.array(anchor,float)*160
++ path=[];hits=[];lost=0
++ prev=None;template=None
++ for k,a in enumerate(images):
++  check()
++  r,g,b=a.astype('int16').transpose(2,0,1)
++  gray=(r+g+b)//3
++  skin=(r-b>24)&(r>80)&(r-g>23)
++  sy,sx=np.where(skin)
++  found=False
++  if guide is not None:
++   prior=guide[min(k//5,len(guide)-1)]*160
++   if np.linalg.norm(last-prior)>6:last=prior.copy()
++  if not digital and len(sx)>100:
++   y,x=np.where((gray<153)&~skin&((np.roll(gray,2,0)>gray+17)|(np.roll(gray,-2,0)>gray+17)|
++          (np.roll(gray,2,1)>gray+17)|(np.roll(gray,-2,1)>gray+17)))
++   ok=(x>7)&(x<152)&(y>7)&(y<152)&(gray[y,x]>15)
++   x=x[ok];y=y[ok]
++   if len(x):
++    dx=sx.mean()-x;dy=sy.mean()-y
++    dist=np.hypot(dx,dy)+.001
++    direction=np.arctan2(dy,dx)
++    d=np.hypot(x-last[0],y-last[1])
++    best=0
++    for angle in (0,-.3,.3,-.6,.6,-.9,.9,1.2,-1.2):
++     u=np.cos(direction+angle);v=np.sin(direction+angle)
++     def sample(i,j=0):
++      return gray[np.clip(np.rint(y+i*v+j*u).astype(int),0,159),np.clip(np.rint(x+i*u-j*v).astype(int),0,159)]
++     front=np.minimum(sample(-2),sample(-4))
++     shaft=(sample(2)+sample(4)+sample(7))//3
++     side=np.maximum(sample(3,3),sample(3,-3))
++     contrast=front-gray[y,x]
++     score=(contrast+.75*(side-shaft)+.6*(front-shaft)-np.maximum(0,dist-55)*1.5)
++     score-=d*(.45 if k==0 or lost>4 else 7)
++     score[(front<118)|(contrast<32)|(shaft>front-13)|(dist<6)]=0
++     if guide is not None:score[np.hypot(x-prior[0],y-prior[1])>9]=0
++     i=score.argmax()
++     if score[i]>max(58,best):
++      best=score[i];point=np.array([x[i],y[i]],float);found=True
++  elif prev is not None:
++   # Digital strokes leave a new mark without a physical pencil.
++   delta=prev-gray
++   y,x=np.where((delta>18)&(gray<220))
++   if 0<len(x)<680:
++    d=np.hypot(x-last[0],y-last[1])
++    nearest=d<max(14,min(42,14+lost*5))
++    if nearest.any() or k==1 or lost>4:
++     i=np.argmin(d-.06*np.minimum(delta[y,x],100))
++     same=np.hypot(x-x[i],y-y[i])<7
++     point=np.array([x[same].mean(),y[same].mean()]);found=True
++  if template is not None:
++   x,y=np.rint(last).astype(int)
++   l=max(0,x-16);top=max(0,y-14)
++   patch=gray[top:y+15,l:x+17]
++   if min(patch.shape)>=13:
++    windows=np.lib.stride_tricks.sliding_window_view(patch,(11,13))
++    err=np.abs(windows-template).mean((2,3))+.24*np.abs(windows[:,:,5,6]-template[5,6])+.18*np.abs(windows[:,:,5,3]-template[5,3])
++    iy,ix=np.unravel_index(err.argmin(),err.shape)
++    if guide is not None and np.linalg.norm(np.array([l+ix+6,top+iy+5])-prior)>8:err[iy,ix]=1000
++    if err[iy,ix]<35:
++     point=np.array([l+ix+6,top+iy+5],float);found=True
++    elif found and np.linalg.norm(point-last)>14 and lost<3:found=False
++  if found and len(sx)>100 and not digital and template is None:
++   x,y=point.astype(int)
++   if 7<x<153 and 7<y<153:template=gray[y-5:y+6,x-6:x+7].copy()
++  if found:
++   last=point;lost=0
++  else:lost+=1
++  hits.append(found);path.append(last.copy());prev=gray
++ if not any(hits):return None,0.
++ ids=np.flatnonzero(hits)
++ track=np.stack([np.interp(np.arange(len(path)),ids,c) for c in np.array(path)[ids].T],axis=1)/160
++ smooth=np.pad(track,((2,2),(0,0)),mode='edge')
++ track=sum(smooth[i:i+len(track)]*v for i,v in enumerate((1,2,3,2,1)))/9
++ coverage=float(np.mean(hits))
++ if np.diff(np.r_[-1,ids,len(hits)]).max()>max(5,len(hits)*.24):coverage*=.35
++ if np.ptp(track,axis=0).max()<.009:coverage*=.3
++ return track,coverage
++
++def read800(path,at,crop,take,digital,anchor,rate):
++ vf=crop+f'fps={rate},scale=160:160:flags=area,format=rgb24'
++ try:
++  raw=sp.check_output([FF,'-v','error','-threads','2','-filter_threads','1','-ss',str(at/30),'-i',str(path),'-an','-vf',vf,'-frames:v',str((take*rate+29)//30),'-threads:v','1','-f','rawvideo','-'],timeout=24,stderr=sp.DEVNULL,creationflags=getattr(sp,'CREATE_NO_WINDOW',0))
++  if len(raw)//76800<take*rate//30:return None,0.
++  images=np.frombuffer(raw,"u1").reshape(-1,160,160,3)
++  guide=None
++  if rate==30 and not digital:
++   prior,q=tip800(images[2::5],anchor)
++   if q>.65:guide=prior
++  return tip800(images,anchor,digital,guide)
++ except (sp.SubprocessError,OSError,ValueError):return None,0.
++
+ def camera608(path,at,crop,take,anchor,digital,span,vertical=None):
+  vf=crop+'fps=10,scale=160:160:flags=area,format=gray'
+@@ -1479,12 +1616,25 @@ def video608(path,at,crop,take,width,pair,anchor,mode,layout=None):
+  top=height*13//20 if pair else height
+  span,dx,dy,angle=layout[:4] if layout else [.88,0,0,0]
+- if angle:crop+=f'rotate={angle:.7f}:fillcolor=black,'
++ if angle:
++  fill='white' if mode==2 and len(layout)>5 else 'black'
++  crop+=f'rotate={angle:.7f}:fillcolor={fill},'
+  anchor=(anchor[0]+dx,anchor[1]+dy)
+- track=camera608(path,at,crop,take,anchor,bool(pair),span,layout[4] if layout and len(layout)>4 else .88) if mode==1 else []
++ track=[]
++ if mode==1:
++  if layout and len(layout)>5:track=np.array(layout[5])
++  else:
++   points,q=read800(path,at,crop,take,bool(pair),anchor,30)
++   if q>.32:track=points[::3]
++   else:track=camera608(path,at,crop,take,anchor,bool(pair),span,layout[4] if layout and len(layout)>4 else .88)
+  if not len(track):track=np.array([anchor])
+  x=pan608(track[:,0],'w');y=pan608(track[:,1],'h')
+  fraction=layout[4] if layout and len(layout)>4 else (.68 if mode==0 else .88)
+  scale='fast_bilinear' if width==270 else 'lanczos'
+- vf=crop+f'fps=30,crop=ceil(iw*{span/2:.6f})*2:ceil(ih*{fraction/2})*2:{x}:{y},'
++ stage=mode==2 and layout and len(layout)>5
++ loop=''
++ if stage:
++  loop='trim=end_frame=1,loop=loop='+str(take-1)+':size=1:start=0,settb=1/30,setpts=N,'
++  x=f"'clip(({anchor[0]}-{layout[5]}*cos(PI*n/{max(1,take-1)}))*iw-ow/2,0,iw-ow)'"
++ vf=crop+loop+f'fps=30,crop=ceil(iw*{span/2:.6f})*2:ceil(ih*{fraction/2})*2:{x}:{y},'
+  vf+=f'scale={width}:{top}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags={scale},pad={width}:{top}:(ow-iw)/2:(oh-ih)/2:black,setsar=1,format=yuv420p'
+  args=['-v','error','-threads',2,'-filter_threads',1,'-ss',f'{at/30:.6f}','-i',path]
+@@ -1496,6 +1646,8 @@ def video608(path,at,crop,take,width,pair,anchor,mode,layout=None):
+   phone=f'setpts=(PTS-STARTPTS+{max(0,-start):.6f}/TB)/{speed:.10f},fps=30:start_time=0,'+framing(pair.get('phoneCrop'))
+   phone+=f'scale={width}:{bottom}:force_original_aspect_ratio=increase:force_divisible_by=2:flags={scale},crop={width}:{bottom},setsar=1,format=yuv420p,tpad=stop_mode=clone:stop_duration=1'
++  if stage:phone+=',trim=end_frame=1,loop=loop='+str(take-1)+':size=1:start=0,settb=1/30,setpts=N'
+   args+=['-threads',2,'-ss',max(0,start),'-i',pair['path'],'-filter_complex_threads',1,'-filter_complex',f'[0:v]setpts=PTS-STARTPTS,{vf}[a];[1:v]{phone}[b];[a][b]vstack=shortest=1[out]','-map','[out]']
+  else:args+=['-vf',vf]
++ if stage:args+=['-r',30]
+  return launch(args+['-an','-frames:v',take,'-threads:v',1,'-f','rawvideo','-'],stdout=sp.PIPE,stderr=sp.DEVNULL)
+ 
+@@ -1522,5 +1674,5 @@ def motion601(files,seq,cuts,fit,stats,resolve,width,variant):
+  focus=stats.get('focus601')
+  art=stats.get('art534') if variant%3==0 else None
+- label=[variant,n,focus,700,stats.get("zoom700"),stats.get("points609"),str(art),Path(art).stat().st_mtime_ns if art else 0]
++ label=[variant,n,focus,800,stats.get("zoom700"),stats.get("points609"),str(art),Path(art).stat().st_mtime_ns if art else 0]
+  manual=stats.get('manual702',{}).get(OPENINGS546[variant])
+  if variant%3:label.extend([702,manual])
+@@ -1558,5 +1710,5 @@ def motion601(files,seq,cuts,fit,stats,resolve,width,variant):
+   if not plan and not (art and stats.get("points609")):plan=plan601(files,seq,cuts,fit,stats,resolve,variant,focus)
+   layout=stats.get('layout609',[]) if plan and plan[0][0]!=-1 else []
+-  if variant==5:plan=plan[::-1];layout=layout[::-1]
++
+   clock.update(style601=label,plan601=plan,layout609=layout)
+  if not plan:
+@@ -1587,6 +1739,8 @@ def motion601(files,seq,cuts,fit,stats,resolve,width,variant):
+   anchor=((x+w/2)/160,(y+h0/2)/160)
+   layout=clock.get('layout609',[])
+-  freeze=variant%3==2
+-  if freeze:anchor=(.5,.5)
++  stage=variant%3==2 and k<len(layout) and len(layout[k])>5
++  freeze=variant%3==2 and not stage
++  if variant%3==2:anchor=(.5,.5)
++  if stage and k:previous=data
+   proc=video608(path,at,crop,1 if freeze else take,width,pair,anchor,variant%3,layout[k] if k<len(layout) else None)
+   try:
+@@ -1595,4 +1749,7 @@ def motion601(files,seq,cuts,fit,stats,resolve,width,variant):
+     if not freeze or i==0:data=proc.stdout.read(size)
+     if len(data)!=size:raise ValueError('Trecho curto demais para a abertura. Reduza a duração ou escolha outra região.')
++    if stage and k and i<min(5,take//3):
++     a=(i+1)/(min(5,take//3)+1)
++     data=(np.frombuffer(previous,'u1').astype('f')*(1-a)+np.frombuffer(data,'u1').astype('f')*a).astype('u1').tobytes()
+     if stream:
+      if not freeze or i==0:pointer=stream.tell();stream.write(data)
+@@ -1640,5 +1797,5 @@ def moments545(files,seq,cuts,fit,stats,resolve,width,ending,variant):
+    candidates=[max(int(row[0]),last-n) for n in (3,24,58,98)]
+  f=files[j];digital=str(f) in pairs
+- crop='' if art else framing(cuts.get(f,'whole' if digital else fit))
++ crop='' if art or (stats.get('auto600') and not digital and f not in cuts) else framing(cuts.get(f,'whole' if digital else fit))
+  remote=not art and hasattr(resolve,'local') and not resolve.local.get(f)
+  cached=stats.get('native545') if remote else None
+@@ -1669,4 +1826,8 @@ def moments545(files,seq,cuts,fit,stats,resolve,width,ending,variant):
+     if not art and len(candidates)>1 and subject549(rgb) is not None:priority+=2
+     if not art:priority+=max(0,1-(candidates[0]-at)/60)
++    if not art and not digital and stats.get('auto600'):
++     sample=rgb[::5,::5].astype('int16')
++     fingers=(sample[:,:,0]-sample[:,:,1]>22)&(sample[:,:,0]-sample[:,:,2]>30)
++     priority-=20*fingers.mean()
+     if best is None or priority>best[0]:best=(priority,rgb,info[1],at)
+   except (sp.SubprocessError,ValueError,OSError):continue
+@@ -1683,7 +1844,13 @@ def moments545(files,seq,cuts,fit,stats,resolve,width,ending,variant):
+    if box:
+     l,t,r,b=box;h,w=rgb.shape[:2]
+-    cw=round(max((r-l+.12)*w,(b-t)*h*.66,w*.55));ch=round(max((b-t+.13)*h,h*.62))
++    ch=min(h,round(max((b-t)*1.18,.28)*h))
++    cw=min(w,round(max((r-l)*w*1.18,ch*9/16)))
+     i=max(0,min(w-cw,round((l+r)*w/2-cw/2)));j=max(0,min(h-ch,round((t+b)*h/2-ch/2)))
+     full=rgb[j:j+ch,i:i+cw]
++    if not art and not digital:
++     white=float(np.percentile(full[::6,::6].mean(2),90))
++     if 130<white<232:
++      lut=np.clip(np.arange(256)*min(1.085,232/white),0,255).astype('u1')
++      full=lut[full]
+   elif box:shots,full=focus549(rgb,box,variant,width)
+   else:shots=images545(rgb,regions,width,variant)
+diff --git a/test_auto800.py b/test_auto800.py
+new file mode 100644
+index 0000000..c874cc7
+--- /dev/null
++++ b/test_auto800.py
+@@ -0,0 +1,30 @@
++import engine as e
++import numpy as np
++import tempfile
++from pathlib import Path
++import subprocess as sp
++
++def run():
++ images=np.full((60,160,160,3),215,'u1')
++ for i,a in enumerate(images):
++  x=50+i//2
++  a[67:92,x+22:x+60]=[185,116,89]
++  a[79:82,x:x+23]=35
++  a[80,40:x]=147
++  a[:5]=0
++ p,q=e.tip800(images,(.3,.5))
++ assert q>.8 and np.max(abs(p[:,0]*160-50-np.arange(60)//2))<5
++ assert not e.tip800(images[:1].repeat(50,0),(.3,.5))[1]>.35
++ with tempfile.TemporaryDirectory() as folder:
++  path=Path(folder)/'test.mp4'
++  sp.run([e.FF,'-v','error','-f','lavfi','-i','color=white:s=720x480:r=30:d=3,drawbox=x=320:y=100:w=24:h=250:c=black:t=fill','-threads','2',str(path)],check=True)
++  for pair in [None,dict(path=path,speed=1,shift=0)]:
++   proc=e.video608(path,0,'',57,270,pair,(.5,.5),2,[.6,0,0,0,1.,.018])
++   frames=np.frombuffer(proc.communicate()[0],'u1').reshape(57,720,270)
++   spans=[]
++   for frame in frames[::8]:
++    y,x=np.where(frame[115:195,75:195]<50)
++    spans.append((x.min(),np.ptp(x)))
++   assert abs(spans[-1][0]-spans[0][0])>5 and np.ptp([w for x,w in spans])<=2
++ print('Tracking, confidence, constant scale and paired timing OK')
++if __name__=='__main__':run()
