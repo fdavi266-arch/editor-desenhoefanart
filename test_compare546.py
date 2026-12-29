@@ -31,7 +31,7 @@ def run():
     for rep in range(2):
      ed.compare546({f:f},dict(opts),sig,key,int(digital))
      assert ed.state.get('compare546')==key,ed.state
-    assert scans.call_count==1
+    assert scans.call_count==0 # direct sampling, even without a saved preview
     assert ed.result is None and not p.get('preview')
     for i in range(3):
      path=folder/(str(i)+'.mp4')

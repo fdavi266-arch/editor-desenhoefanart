@@ -243,7 +243,7 @@ def scan_cached(f,note,fit,mode,strength,identity,stats,resolve=None,gpu=False):
  if digital:identity=('digital534',identity) if identity is not None else None
  # Cache only small numeric arrays, never decoded video frames.
  def compute():
-  path=resolve(f) if resolve else f
+  path=resolve.analysis611(f) if hasattr(resolve,'analysis611') else resolve(f) if resolve else f
   def scan():return scan_pauses(path,note,fit) if mode=='pauses' else analyze(path,note,fit,strength if mode=='motion' else 'off',digital)
   device=choose_device(path,stats) if gpu else ''
   if device:
@@ -315,16 +315,18 @@ def choose_device(path,stats):
  key=(str(path),st.st_size,st.st_mtime_ns)
  cache=stats.setdefault('probes',{}) if stats is not None else {}
  if key in cache:return cache[key]
- reference=None
+ reference=None;cpu_time=None
  for device in ('Quick Sync','D3D11VA'):
-  rows,reason=sample(path,device)
+  t=time.monotonic();rows,reason=sample(path,device);gpu_time=time.monotonic()-t
   if rows:
    if reference is None:
-    reference,error=sample(path,'')
+    t=time.monotonic();reference,error=sample(path,'');cpu_time=time.monotonic()-t
     if not reference:
      record(stats,'Teste de referência CPU · '+error)
      break
    if rows==reference:
+    if cpu_time>.005 and gpu_time>=cpu_time:
+     record(stats,device+' · CPU mais rápida na amostra');continue
     cache[key]=device
     return device
    reason='pixels diferentes da CPU'
@@ -1221,6 +1223,9 @@ def motion601(files,seq,cuts,fit,stats,resolve,width,variant):
  focus=stats.get('focus601')
  art=stats.get('art534') if variant%3==0 else None
  label=[variant,n,focus,609,stats.get("points609"),str(art),Path(art).stat().st_mtime_ns if art else 0]
+ picked=stats.get('hook611',{})
+ if picked.get('style601')==label:
+  clock.update(style601=label,plan601=picked['plan601'],layout609=picked.get('layout609') or [])
  plan=clock.get('plan601') if clock.get('style601')==label else None
  if width!=1080 and 'heads604' in stats:
   import hashlib
@@ -1569,7 +1574,7 @@ def preview526(files,seq,folder,fit,cuts,audio,stats,resolve,identities,render_g
        if id(buf) not in seen:key.update(buf);seen.add(id(buf))
       return key.hexdigest()
     identity=identities[j] if identities else None
-    key=hashlib.sha256(repr((w,identity,crop,block.tolist(),pair,538,stats.get("artKey534"),end,remaining if end else 0)).encode()).hexdigest() if cache and identity else None
+    key=hashlib.sha256(repr((w,identity,crop,block.tolist(),pair,611,stats.get('artKey534') if remaining-len(block)<end else None,end if remaining-len(block)<end else 0,remaining if remaining-len(block)<end else 0)).encode()).hexdigest() if cache and identity else None
     return key
    for k,block in enumerate(blocks):keys.append(cachekey(block,total-done-120*k))
    def report(label,pending=0):
@@ -1810,7 +1815,7 @@ def _export(files,folder,seconds=59,ending=4,mode='motion',fit='center',audio=No
    retain545(seq,stats)
  if frames and stats.get('head601') and not stats.get('noDetail601'):
   stats['clock534']['reserved603']=stats['head601']
- if stats.get('auto600') or stats.get('clock534',{}).get('crop600'):
+ if 'compare546' not in stats and (stats.get('auto600') or stats.get('clock534',{}).get('crop600')):
   cuts=prepare600(files,seq,stats,cuts,fit,resolve,frame_plan)
  clock=(stats or {}).get('clock534',{}).get('left')
  # Decode time depends on the distance to the last selected source frame.
