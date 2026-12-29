@@ -554,8 +554,9 @@ class Compose534:
     self.bad=0;self.last=buf;self.prior=a
   if self.art is not None and left<=self.end:
    step=self.end-left+1
-   if step>=8:return self.art
-   return ((buf.astype('uint16')*(8-step)+np.frombuffer(self.art,'u1').astype('uint16')*step)//8).astype('uint8')
+   still=self.art(step) if callable(self.art) else self.art
+   if step>=8:return still
+   return ((buf.astype('uint16')*(8-step)+np.frombuffer(still,'u1').astype('uint16')*step)//8).astype('uint8')
   return buf
 
 def bridge534(dec,enc,compose,count,left,extra,selected,frames=None):
@@ -1163,7 +1164,7 @@ class Head601(dict):
   self.stream.seek(v)
   return self.stream.read(self.size)
 
-def sheet609(rgb):
+def sheet609(rgb,partial=False):
  # Work on a small luminance mask, reject ambiguous corners and full-frame whites.
  lum=rgb.astype('float32').mean(2)
  side=len(lum)
@@ -1179,18 +1180,22 @@ def sheet609(rgb):
  if min(b[0]-a[0],d[0]-c[0],c[1]-a[1],d[1]-b[1])<.36:return None
  if max(abs(a[0]-c[0]),abs(b[0]-d[0]),abs(a[1]-b[1]),abs(c[1]-d[1]))>.21:return None
  # A corner must be backed by paper along both edges, not an isolated reflection.
+ weak=0
  for start,end in ((a,b),(c,d),(a,c),(b,d)):
   edge=start+(end-start)*np.linspace(.05,.95,32)[:,None]
   pts=np.clip((edge*.94+np.mean(corners,axis=0)*.06)*side,0,side-1).astype(int)
-  if mask[pts[:,1],pts[:,0]].mean()<.77:return None
+  ratio=mask[pts[:,1],pts[:,0]].mean()
+  if ratio<.77:
+   if not partial or weak or ratio<.4:return None
+   weak+=1
  return corners
 
-def photo_filter609(path):
+def photo_filter609(path,lighting=True,partial=False):
  cmd=[FF,'-hide_banner','-threads','2','-filter_threads','1','-i',str(path),'-vf','showinfo=checksum=0,scale=320:320:flags=area,format=rgb24','-frames:v','1','-threads:v','1','-f','rawvideo','-']
  obs=sp.run(cmd,capture_output=True,check=True,timeout=30,creationflags=getattr(sp,'CREATE_NO_WINDOW',0))
  raw=np.frombuffer(obs.stdout,'u1').reshape(320,320,3)
  m=re.search(rb'Parsed_showinfo[^\n]*\bs:(\d+)x(\d+)',obs.stderr)
- corners=sheet609(raw)
+ corners=sheet609(raw,partial)
  vf=''
  if m and corners:
   sw,sh=map(int,m.groups())
@@ -1202,6 +1207,7 @@ def photo_filter609(path):
  # Subtle, capped lift of highlights. Avoid independent channel normalization.
  white=float(np.percentile(raw.mean(2),90))
  lift=min(.055,max(0,(242-white)/510))
+ if not lighting or not lift:return vf
  return vf+f"curves=all='0/0 0.5/{.5+lift*.6:.4f} 0.85/{.85+lift:.4f} 1/1',"
 
 def prepare609(path,correct,output=None,full=False):
@@ -1267,18 +1273,88 @@ def photo608(path,variant,focus,points=None,zooms=None):
   if len(result)==3:break
  return result
 
-def photo700(path,box,width,take):
+def framing701(path,digital=False,correct=True):
+ # Detect paper on a thumbnail. Keep all geometry in the corrected coordinate
+ # system so manual bounds match the same original in preview and export.
+ vf=photo_filter609(path,partial=True) if correct and not digital else ''
+ args=[FF,'-hide_banner','-threads','2','-filter_threads','1','-i',str(path),'-vf',vf+'showinfo=checksum=0,format=rgba,scale=480:480:flags=area,format=rgba','-frames:v','1','-threads:v','1','-f','rawvideo','-']
+ info=sp.run(args,capture_output=True,check=True,timeout=45,creationflags=getattr(sp,'CREATE_NO_WINDOW',0))
+ m=re.search(rb'Parsed_showinfo[^\n]*\bs:(\d+)x(\d+)',info.stderr)
+ if not m:raise ValueError('Não consegui medir a imagem final.')
+ sw,sh=map(int,m.groups())
+ if min(sw,sh)<4:raise ValueError('Imagem final muito pequena.')
+ a=np.frombuffer(info.stdout,'u1').reshape(480,480,4).astype('float32')
+ rgb=255-(255-a[:,:,:3])*a[:,:,3:4]/255
+ gray=rgb.mean(2)
+ if digital or a[:,:,3].mean()<240:
+  mark=rgb.min(2)<246
+ else:
+  # Strokes are darker than neighbouring paper. Reject coloured fingers,
+  # broad shadows and edge clutter, but retain slender pencil extremities.
+  neutral=np.ptp(rgb,axis=2)<33
+  mark=np.zeros_like(gray,bool)
+  for axis in (0,1):
+   mark|=np.minimum(np.roll(gray,5,axis),np.roll(gray,-5,axis))>gray+10
+  mark&=neutral
+  mark[:7]=False;mark[-7:]=False;mark[:,:7]=False;mark[:,-7:]=False
+  mark&=sum(np.roll(mark,(i,j),(0,1)).astype('uint8') for i in (-1,0,1) for j in (-1,0,1))>=3
+ ys,xs=np.where(mark)
+ rect=[0.,0.,1.,1.]
+ if len(xs)>25 and len(xs)<.85*480**2:
+  def axis701(z):
+   lo,hi=np.percentile(z,[0,100] if digital else [.1,99.9])
+   pad=max(6,(hi-lo)*.095)
+   return float(max(0,lo-pad)/480),float(min(480,hi+1+pad)/480)
+  l,r=axis701(xs);t,b=axis701(ys)
+  if r-l>.04 and b-t>.04:rect=[l,t,r,b]
+ return vf,sw,sh,rect
+
+def crop701(sw,sh,rect):
+ l,t,r,b=rect
+ x=int(sw*l)//2*2;y=int(sh*t)//2*2
+ return x,y,max(2,min(sw,int(np.ceil(r*sw)))-x),max(2,min(sh,int(np.ceil(b*sh)))-y)
+
+def preview701(path,digital,correct):
+ vf,sw,sh,rect=framing701(path,digital,correct)
+ args=[FF,'-v','error','-threads','2','-filter_threads','1','-i',str(path),'-vf',vf+'scale=960:960:force_original_aspect_ratio=decrease:flags=area,format=rgba','-frames:v','1','-threads:v','1','-c:v','png','-f','image2pipe','-']
+ return rect,sp.check_output(args,timeout=45,stderr=sp.DEVNULL,creationflags=getattr(sp,'CREATE_NO_WINDOW',0))
+
+def ending701(stats,width,end):
+ if not stats.get('original701'):return art534(stats['art534'],width)
+ path=stats['original701'];opts=stats.get('finish701',{})
+ def frames():
+  vf,sw,sh,rect=framing701(path,stats.get('digital600'),opts.get('correct',True))
+  box=crop701(sw,sh,opts.get('rect') or rect)
+  yield from photo700(path,box,width,end,vf,True,opts.get('motion',True))
+ # Decode once per render. A cached preview block or a manual cut may skip
+ # frames. Do not force decoding the photo if the whole ending was cached.
+ cursor=0;iterator=None;last=None
+ def get(step):
+  nonlocal cursor,iterator,last
+  if iterator is None or step<cursor:
+   if iterator:iterator.close()
+   iterator=frames();cursor=0
+  while cursor<step:
+   last=next(iterator);cursor+=1
+  return last
+ return get
+
+def photo700(path,box,width,take,prefix="",finish=False,motion=True):
  x,y,w,h=box
  # Decode once, composite transparency onto white, then ease into the
  # chosen region. A 2x working raster reduces rounding jitter.
- vf=f'format=rgba,crop={w}:{h}:{x}:{y},scale={width*2}:{width*32//9}:flags=lanczos,format=rgba'
+ vf=prefix+f'format=rgba,crop={w}:{h}:{x}:{y},scale={width*2}:{width*32//9}:flags=lanczos'
+ if finish:
+  vf+=':force_original_aspect_ratio=decrease:force_divisible_by=2,format=rgba,pad='+f'{width*2}:{width*32//9}:(ow-iw)/2:(oh-ih)/2:color=black'
+ vf+=',format=rgba'
  raw=sp.check_output([FF,'-v','error','-threads','2','-filter_threads','1','-i',str(path),'-vf',vf,'-frames:v','1','-threads:v','1','-f','rawvideo','-'],timeout=30,creationflags=getattr(sp,'CREATE_NO_WINDOW',0))
  a=np.frombuffer(raw,'u1').reshape(-1,4)
  rgb=np.empty((len(a),3),'u1')
  for start in range(0,len(a),65536):
   row=a[start:start+65536].astype('uint16')
   rgb[start:start+len(row)]=255-((255-row[:,:3])*row[:,3:4]+127)//255
- zoom=f"1+0.025*(1-cos(PI*on/{max(1,take-1)}))"
+ amount=(.02 if motion else 0) if finish else .025
+ zoom=f"1+{amount}*(1-cos(PI*on/{max(1,take-1)}))"
  vf=f"zoompan=z='{zoom}':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d={take}:s={width}x{width*16//9}:fps=30,format=yuv420p"
  proc=launch(['-v','error','-filter_threads',1,'-f','rawvideo','-pix_fmt','rgb24','-s',f'{width*2}x{width*32//9}','-i','pipe:0','-vf',vf,'-frames:v',take,'-threads:v',1,'-f','rawvideo','-'],stdin=sp.PIPE,stdout=sp.PIPE,stderr=sp.DEVNULL)
  try:
@@ -1673,7 +1749,7 @@ def preview526(files,seq,folder,fit,cuts,audio,stats,resolve,identities,render_g
  total=sum(map(len,seq))
  frames=stats.get('frames545',{})
  end=stats.get('end534',0)
- art=art534(stats['art534'],w) if end and stats.get('art534') else None
+ art=ending701(stats,w,end) if end and stats.get('art534') else None
  cache=stats.get('previewCache')
  callback=stats.get('partial')
  last=0;lastTime=0
@@ -2040,7 +2116,7 @@ def _export(files,folder,seconds=59,ending=4,mode='motion',fit='center',audio=No
  if quality=='preview':
   return preview526(files,seq,folder,fit,cuts,audio,stats,resolve,identities,render_gpu,timed,notify,base,started)
  W,H=1080,1920
- still=art534(art,W) if end and art else None
+ still=ending701(stats,W,end) if end and art else None
  out=folder/('Desenho_'+('Previa_' if W==720 else '')+time.strftime('%Y%m%d_%H%M%S')+'.mp4')
  with tempfile.TemporaryDirectory(dir=folder) as d:
   tmp=Path(d)/'video.mp4';log=Path(d)/'processo.log'

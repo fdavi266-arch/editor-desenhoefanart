@@ -774,6 +774,8 @@ def work(options):
   if art and (options.get('ending',4) or options.get('opening545') in ('auto','more1')):
    if not stamp(Path(art)):raise ValueError('Localize o desenho final ou retire a imagem.')
    art609(projects[current],stats)
+   opts701=projects[current].get('finish701',{})
+   stats.update(original701=str(art),finish701=opts701,artKey534=(701,str(art),stamp(Path(art)),opts701,stats['digital600']))
   if options['quality']=='preview':
    stats.update(partial=partial526,previewCache=session549()/'parts526',heads604=intro_cache604())
   if options['quality']=='full':options['captions']=caption_sheet(projects[current])
@@ -815,7 +817,7 @@ def work(options):
     if not rebuilding:projects[current].update(basePreview=None,manual=[])
     # A rebuilt preview has its own audio and replaces the previous visual mix.
     projects[current].pop('mix',None)
-    projects[current]['preview']=dict(frames603=round(stats["seconds601"]*30),layout602=True,layout600=True,layout549=True,selection=521,clock534=stats.get('clock534'),sound=audio_id(track),ids=[row[:n] for row,n in zip(stats['ids'],stats['segments'])],path=str(result),stamp=stamp(result),timeline=timeline(),seconds=count/30,segments=stats.get('segments',[]))
+    projects[current]['preview']=dict(layout701=True,frames603=round(stats["seconds601"]*30),layout602=True,layout600=True,layout549=True,selection=521,clock534=stats.get('clock534'),sound=audio_id(track),ids=[row[:n] for row,n in zip(stats['ids'],stats['segments'])],path=str(result),stamp=stamp(result),timeline=timeline(),seconds=count/30,segments=stats.get('segments',[]))
     saveproject()
    state.update(msg='Conferindo a montagem e o áudio…')
    review600(projects[current]['preview'],result,track,stats)
@@ -2776,6 +2778,7 @@ def resolved603(p,d=None):
 
 def pending603(p,prev):
  if not prev:return False
+ if p.get('art534') and not prev.get('layout701') and (p.get('prefs') or {}).get('ending',4):return True
  if prev.get('pending601') or not prev.get('layout602'):return True
  if (p.get('prefs') or {}).get('opening545') not in engine.OPENINGS546:return False
  head=resolved603(p)
@@ -3910,6 +3913,14 @@ def act(op,d):
    threading.Thread(target=select540,daemon=True).start();return
   threading.Thread(target=record528,args=(bool(d.get('mic')),projects[current].get('area540')),daemon=True).start();return
  if state['busy']:return
+ if op=='finish701':
+  p=projects[current];rect=d.get('rect')
+  if d.get('pid')!=current or not p.get('art534') or d.get('art')!=Path(p['art534']).name:raise ValueError('Abra novamente a imagem final.')
+  if rect is not None and not (isinstance(rect,list) and len(rect)==4 and all(type(v) in (int,float) and 0<=v<=1 for v in rect) and rect[2]-rect[0]>=.04 and rect[3]-rect[1]>=.04):raise ValueError('Confira os limites da folha.')
+  p['finish701']=dict(rect=rect,correct=d.get('correct') is True,motion=d.get('motion') is True)
+  for item in (p.get('preview'),p.get('basePreview')):
+   if item:item['pending601']=True
+  result=None;saveproject();state.update(msg='Encerramento salvo. Gere a prévia para conferir.');return
  if op=='photo609':
   p=projects[current];pts=d.get('points')
   if d.get('pid')!=current or not p.get('art534') or not isinstance(pts,list) or len(pts)>3:raise ValueError('Confira a imagem.')
@@ -3935,7 +3946,7 @@ def act(op,d):
    projects[current]['art534']=str(path)
    projects[current].setdefault('imports549',{})[str(path)]=stamp(path)
   else:projects[current].pop('art534',None)
-  projects[current].pop('photo609',None)
+  projects[current].pop('photo609',None);projects[current].pop('finish701',None)
   result=None;saveproject();state.update(msg='Desenho final atualizado. Gere a prévia novamente.');return
  if op in ('verify534','recover533','split533','tail533','align533'):action533(op,d);return
  if op in ('pair531','delay531','unlink531','calibrate532'):
@@ -4100,6 +4111,14 @@ class Handler(BaseHTTPRequestHandler):
   if self.path.split('?')[0]=='/'+token+'/icon':
    if '?small=' in self.path and not custom_icon():return self.reply(icon_file(HORNET_FACE),'image/x-icon')
    return self.reply(appicon(self.path.endswith('=white')),'image/png')
+  if self.path.split('?')[0]=='/'+token+'/finish701':
+   p=projects.get(current,{})
+   if p.get('art534') and not state['busy']:
+    try:
+     rect,png=engine.preview701(p['art534'],p.get('digital528',False),'correct=1' in self.path)
+     return self.reply(json.dumps(dict(rect=rect,image=base64.b64encode(png).decode())).encode(),'application/json')
+    except (OSError,ValueError,sp.SubprocessError):pass
+   return self.send_error(404)
   if self.path.split('?')[0]=='/'+token+'/photo609':
    p=projects.get(current,{})
    if p.get('art534') and not state['busy']:
@@ -4168,7 +4187,7 @@ class Handler(BaseHTTPRequestHandler):
      if op in ('new','rename','deleteproject','finish','duplicate','locate','frame','prefs','add','remove','up','down','mute','audio','folder','run'):saveproject()
    except Exception as e:state.update(msg=str(e))
    pump()
-   res=dict(state,photo609=projects[current].get('photo609',{}),area540=projects[current].get('area540'),art534=Path(projects[current].get('art534','')).name,recovery533=rows533(),last529=projects[current].get('capture529',''),digital528=projects[current].get('digital528',False),studio=studio_state(),perf=dict(renderGPU=up.cfg.get('render517',False),fastTemp=up.cfg.get('fastTemp514',False),idle=up.cfg.get('idle514',True),gpu=up.cfg.get('gpu514',False),proxy=up.cfg.get('proxy611',True),keep=up.cfg.get('keep611',True),preparing=proxyLabel611 or idleLabel),archive=archive_panel(),sync=dict(active=dict(activeJob),eco=engine.economical()),aiSeconds=int(time.monotonic()-state['aiStarted']) if state.get('aiStarted') else None,keyAccepted=keyAccepted,ai=ai_panel(),current=current,rev=revision,outputID=hashlib.sha256(str(result).encode()).hexdigest()[:20] if result else '',projects=[dict(**summary(p),digital=bool(p.get("digital528")),id=i,cover=cover(p),name=p['name'],final600=bool(result and str(result)==p.get('final525')),finished=p['finished'],count=len(p.get('clips',[]))) for i,p in projects.items()],savedIcon=icon.is_file(),icon=icon.stat().st_mtime_ns if custom_icon() else 0,dark=up.cfg.get("dark",False),window=up.cfg.get("window",True),meta=[dict(meta.get(f,{}),duo531=panel531(f),rect=cuts.get(f),bytes=(stamps.get(f) or [0])[0],driveStatus=drive_status(f),proxy611=bool(proxy611(f)),temporary=drive_ready(f) and not source(f),copies='Cópia no PC' if durable(f) else '',missing=not source(f)) for f in files],updates=up.status(),files=[f.name for f in files],audio=audio.name if audio else '',folder=str(target() if files else folder or 'Pasta do primeiro vídeo'),ready=bool(result))
+   res=dict(state,finish701=projects[current].get('finish701',{}),photo609=projects[current].get('photo609',{}),area540=projects[current].get('area540'),art534=Path(projects[current].get('art534','')).name,recovery533=rows533(),last529=projects[current].get('capture529',''),digital528=projects[current].get('digital528',False),studio=studio_state(),perf=dict(renderGPU=up.cfg.get('render517',False),fastTemp=up.cfg.get('fastTemp514',False),idle=up.cfg.get('idle514',True),gpu=up.cfg.get('gpu514',False),proxy=up.cfg.get('proxy611',True),keep=up.cfg.get('keep611',True),preparing=proxyLabel611 or idleLabel),archive=archive_panel(),sync=dict(active=dict(activeJob),eco=engine.economical()),aiSeconds=int(time.monotonic()-state['aiStarted']) if state.get('aiStarted') else None,keyAccepted=keyAccepted,ai=ai_panel(),current=current,rev=revision,outputID=hashlib.sha256(str(result).encode()).hexdigest()[:20] if result else '',projects=[dict(**summary(p),digital=bool(p.get("digital528")),id=i,cover=cover(p),name=p['name'],final600=bool(result and str(result)==p.get('final525')),finished=p['finished'],count=len(p.get('clips',[]))) for i,p in projects.items()],savedIcon=icon.is_file(),icon=icon.stat().st_mtime_ns if custom_icon() else 0,dark=up.cfg.get("dark",False),window=up.cfg.get("window",True),meta=[dict(meta.get(f,{}),duo531=panel531(f),rect=cuts.get(f),bytes=(stamps.get(f) or [0])[0],driveStatus=drive_status(f),proxy611=bool(proxy611(f)),temporary=drive_ready(f) and not source(f),copies='Cópia no PC' if durable(f) else '',missing=not source(f)) for f in files],updates=up.status(),files=[f.name for f in files],audio=audio.name if audio else '',folder=str(target() if files else folder or 'Pasta do primeiro vídeo'),ready=bool(result))
    try:self.reply(json.dumps(res).encode(),'application/json')
    finally:
     if res.get('closing'):server.shutdown()

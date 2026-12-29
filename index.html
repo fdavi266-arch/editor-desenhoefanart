@@ -624,6 +624,19 @@ video::cue(.h92){font-size:var(--hook92)}
 
 <label>Ritmo<select id="mode"><option value="pauses" selected>Uniforme sem pausas</option><option value="motion">Priorizar movimento</option><option value="uniform">Velocidade uniforme</option></select></label>
 <label id="paperControl" hidden>Priorizar traços que ficam na folha<select id="strength"><option value="off">Desligado · movimento original</option><option value="soft">Leve</option><option value="balanced" selected>Equilibrado</option><option value="strong">Forte · menos movimentos passageiros</option><option value="focus">Foco no desenho · reduzir gestos passageiros</option></select></label>
+<button id="adjust701" hidden onclick="open701()">Ajustar encerramento</button>
+<dialog id="box701" style="width:min(90vw,860px);max-height:90vh;overflow:auto">
+<div class="top"><h2>Imagem de encerramento</h2><button onclick="el('box701').close()">Cancelar</button></div>
+<p>Arraste as bordas para recortar ou o centro para mover. Deixe uma folga ao redor do desenho.</p>
+<div style="display:flex;gap:16px;align-items:center;justify-content:center">
+<canvas id="source701" style="background:white;cursor:crosshair;touch-action:none;max-width:62%;max-height:46vh"></canvas>
+<canvas id="view701" width="270" height="480" style="max-width:31%;max-height:46vh;background:black"></canvas></div>
+<div class="row"><button onclick="reset701()">Automático</button><button onclick="reset701(true)">Imagem inteira</button>
+<label id="light701"><input type="checkbox" id="correct701" onchange="load701()"> Corrigir luz e perspectiva se necessário</label>
+<label><input type="checkbox" id="motion701" onchange="draw701()"> Aproximar 4%</label></div>
+<label>Simular encerramento <input type="range" id="time701" min="0" max="100" value="100" oninput="draw701()"></label>
+<div class="top"><small id="note701"></small><button id="save701" class="primary" onclick="save701()">Aplicar</button></div>
+</dialog>
 <button id="photo609" hidden onclick="open609()">Escolher detalhes da abertura</button>
 <dialog id="photoBox609" style="width:min(90vw,900px);max-height:90vh;overflow:auto">
 <div class="top"><h2>Detalhes de Mistério</h2><button onclick="el('photoBox609').close()">Cancelar</button></div>
@@ -1014,7 +1027,7 @@ function editDesk(d){
 function warnings605(d){
  const a=d.ai,r=a.review600||{},warnings=new Set(r.warnings||[])
  const p=d.projects.find(x=>x.id===d.current)
- if(a.pending601)warnings.add('Atualize a prévia para conferir a nova abertura.')
+ if(a.pending601)warnings.add('Atualize a prévia para conferir as alterações.')
  if(a.stale)warnings.add('Reajuste a narração após a mudança de roteiro ou montagem.')
  if(d.audio&&a.previewID&&!r.voiceEnd&&!a.stale&&!warnings.size)warnings.add('Confira o áudio da prévia.')
  const note=el('warnings605')
@@ -1348,6 +1361,80 @@ function studioPanel(d,op){
 }
 let lines524=[],center539=null
 const tracks523=new WeakMap()
+let config701={},job701={},serial701=0,photo701=null,auto701,rect701,drag701
+function open701(){
+ job701={...config701,pid:activeId}
+ el('motion701').checked=job701.motion!==false
+ el('correct701').checked=!job701.digital&&job701.correct!==false
+ el('light701').hidden=job701.digital
+ el('box701').showModal()
+ load701(job701.rect)
+}
+async function load701(saved){
+ const serial=++serial701
+ photo701=null;el('save701').disabled=true;el('note701').textContent='Analisando a folha…'
+ for(const key of ['source701','view701'])el(key).getContext('2d').clearRect(0,0,el(key).width,el(key).height)
+ try{
+  const res=await fetch(location.pathname+'/finish701?correct='+Number(el('correct701').checked))
+  if(!res.ok)throw Error()
+  const data=await res.json(),pic=new Image()
+  pic.src='data:image/png;base64,'+data.image
+  await pic.decode()
+  if(serial!==serial701||activeId!==job701.pid)return
+  photo701=pic;auto701=data.rect;rect701=[...(saved||auto701)]
+  el('save701').disabled=false;draw701()
+ }catch(e){if(serial===serial701)el('note701').textContent='Confira a imagem original e tente novamente.'}
+}
+function reset701(all=false){
+ if(!photo701)return
+ rect701=all?[0,0,1,1]:[...auto701];draw701()
+}
+function draw701(){
+ if(!photo701)return
+ const c=el('source701'),v=el('view701'),g=c.getContext('2d'),q=v.getContext('2d')
+ const W=c.width=photo701.naturalWidth,H=c.height=photo701.naturalHeight
+ const [l,t,r,b]=rect701,x=l*W,y=t*H,w=(r-l)*W,h=(b-t)*H
+ g.drawImage(photo701,0,0);g.fillStyle='rgba(0,0,0,.57)'
+ g.beginPath();g.rect(0,0,W,H);g.rect(x,y,w,h);g.fill('evenodd')
+ g.strokeStyle='white';g.lineWidth=3;g.strokeRect(x,y,w,h)
+ for(const a of [x,x+w])for(const d of [y,y+h]){g.fillStyle='black';g.fillRect(a-9,d-9,18,18);g.fillStyle='white';g.fillRect(a-7,d-7,14,14)}
+ const k=Math.min(270/w,480/h)*(el('motion701').checked?1+.02*(1-Math.cos(Math.PI*Number(el('time701').value)/100)):1)
+ q.fillStyle='black';q.fillRect(0,0,270,480);q.fillStyle='white';q.fillRect(135-w*k/2,240-h*k/2,w*k,h*k)
+ q.drawImage(photo701,x,y,w,h,135-w*k/2,240-h*k/2,w*k,h*k)
+ el('note701').textContent=Number(el('ending').value)?'Confira se o desenho inteiro aparece no último quadro.':'Defina Final (s) acima de zero para mostrar a foto.'
+}
+function pos701(e){
+ const box=e.currentTarget.getBoundingClientRect()
+ return [(e.clientX-box.left)/box.width,(e.clientY-box.top)/box.height,12/box.width,12/box.height]
+}
+el('source701').onpointerdown=e=>{
+ if(!photo701)return
+ const [x,y,u,v]=pos701(e),[l,t,r,b]=rect701
+ const h=Math.abs(x-l)<u?0:Math.abs(x-r)<u?2:-1
+ const k=Math.abs(y-t)<v?1:Math.abs(y-b)<v?3:-1
+ if(h<0&&k<0&&(x<l||x>r||y<t||y>b))return
+ drag701={x,y,h,k,rect:[...rect701]};e.currentTarget.setPointerCapture(e.pointerId)
+}
+el('source701').onpointermove=e=>{
+ if(!drag701||!photo701)return
+ const [x,y]=pos701(e),{h,k,rect}=drag701,[l,t,r,b]=rect
+ const clamp=(a,m,M)=>Math.max(m,Math.min(M,a))
+ const dx=clamp(x-drag701.x,-l,1-r),dy=clamp(y-drag701.y,-t,1-b)
+ if(h<0&&k<0)rect701=[l+dx,t+dy,r+dx,b+dy]
+ else{
+  if(h>=0)rect701[h]=h===0?clamp(x,0,r-.05):clamp(x,l+.05,1)
+  if(k>=0)rect701[k]=k===1?clamp(y,0,b-.05):clamp(y,t+.05,1)
+ }
+ draw701()
+}
+el('source701').onlostpointercapture=()=>{drag701=null}
+el('box701').onclose=()=>{serial701++;photo701=null;drag701=null}
+function save701(){
+ if(!photo701||activeId!==job701.pid)return
+ const rect=rect701.every((n,i)=>n===auto701[i])?null:rect701.map(n=>Math.max(0,Math.min(1,n)))
+ send('finish701',{pid:job701.pid,art:job701.art,correct:el('correct701').checked,motion:el('motion701').checked,rect})
+ el('box701').close()
+}
 let config609={},points609=[],image609,owner609,zooms700=[],active700=0
 function adjust700(i,value){
  if(!points609[i])return
@@ -1905,12 +1992,15 @@ async function send(op,more={}){
  try{let r=await fetch(location.pathname,{method:'POST',headers:{'X-Editor':'local'},body:JSON.stringify({op,...more})});let d=await r.json();
  if(op==='exit'&&d.closing){document.querySelectorAll('dialog[open]').forEach(n=>n.close());if(d.window)window.close();poll=dirty=false;document.querySelector('main').textContent='Editor encerrado. Você pode fechar esta aba.';return}
  if(initial){el('window').checked=d.window;el('dark').checked=d.dark;document.body.classList.toggle('night',d.dark)}
+ config701={...d.finish701,art:d.art534,digital:!!d.digital528}
+ el('adjust701').hidden=!d.art534
+ el('adjust701').disabled=!!d.busy
  config609=d.photo609||{}
  el('photo609').hidden=!d.art534
  el('treat609').hidden=!!d.digital528
  el('legacyArt545').hidden=el('art534').hidden=!!d.digital528
  el('clear534').hidden=!d.art534
- el('art534').textContent=d.art534?d.art534+' · Foto usada em Mistério. Use 0 s para ocultar a imagem no final. Mantenha o arquivo no PC.':'Foto opcional para Mistério e finalização · JPG, PNG ou WebP.'
+ el('art534').textContent=d.art534?d.art534+' · Foto de Mistério e do encerramento. Use 0 s para ocultar a imagem no final. Mantenha o arquivo no PC.':'Foto opcional para Mistério e finalização · JPG, PNG ou WebP.'
  projectPanel(d);const old533=recSig533;render533(d);const changed=old533!==recSig533||JSON.stringify(info)!==JSON.stringify(d.meta)||initial;info=d.meta;
  if(changed){
  let l=el('list');l.replaceChildren();if(!d.files.length)l.innerHTML=`<button class="empty" onclick="send('add')"><svg aria-hidden="true" width="152" height="106" viewBox="0 0 152 106" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round">
