@@ -1,0 +1,21 @@
+name: Aplicar alterações 0.6.12
+on:
+  push:
+    branches: [preparar-0612]
+permissions:
+  contents: write
+jobs:
+  aplicar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - run: |
+          set -eu
+          echo '60f51e598d09fa74671dfcf904e6debc592647fccf443f8f5f5efbd53a208ad2  editor-0.6.12.patch' | sha256sum -c -
+          cp editor-0.6.12.patch "$RUNNER_TEMP/changes.patch"
+          git switch --detach 45c116cdefe298e7c908d1539a3f90c202febfdd
+          git apply --index "$RUNNER_TEMP/changes.patch"
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m '0.6.12 - Detalhes, traço em ação e evolução das aberturas'
+          git push origin HEAD:refs/heads/candidato-0612
