@@ -1,0 +1,21 @@
+name: Aplicar alterações 0.6.13
+on:
+  push:
+    branches: [preparar-0613]
+permissions:
+  contents: write
+jobs:
+  aplicar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - run: |
+          set -eu
+          echo 'fc241785f10d6f2ae94055f51e86a2322e317c8a9594a837ef13b4bf51d8dc66  editor-0.6.13.patch' | sha256sum -c -
+          cp editor-0.6.13.patch "$RUNNER_TEMP/changes.patch"
+          git switch --detach bf1766aadc353835d31862805b3128cb71abd609
+          git apply --index "$RUNNER_TEMP/changes.patch"
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m '0.6.13 - Busca progressiva e reaproveitamento de amostras nas aberturas'
+          git push origin HEAD:refs/heads/candidato-0613
