@@ -1,0 +1,480 @@
+diff --git a/VERSION b/VERSION
+index 39e898a..7486fdb 100644
+--- a/VERSION
++++ b/VERSION
+@@ -1 +1 @@
+-0.7.1
++0.7.2
+diff --git a/editor.py b/editor.py
+index 9b91936..b0360fc 100644
+--- a/editor.py
++++ b/editor.py
+@@ -2798,7 +2798,69 @@ def intro601(d):
+  return dict(seconds=seconds,region=region)
+ 
++def sources702():
++ pairs=pairs531();order,tails=render533(pairs)
++ rows=[]
++ for j,f in enumerate(order):
++  if str(f) in tails:continue
++  pair=pairs.get(str(f),{})
++  first=round(30*pair.get('begin',0))
++  last=int(30*(pair.get('end') or meta.get(f,{}).get('duration') or 0))-2
++  if last<=first:continue
++  rows.append(dict(j=j,first=first,last=last,name=f.name,paired=bool(pair),local=bool(proxy611(f) or source(f))))
++ return rows
++
++def key702():
++ # Preserve manually selected instants across changes of voice, photo,
++ # duration and speed. Invalidate on changed sources or coordinate space.
++ base=[current,(up.cfg.get('prefs') or defaults)['fit'],pairs531(),[(str(f),stamps.get(f),cuts.get(f)) for f in files]]
++ return hashlib.sha256(up.encode(base)).hexdigest()
++
++def settings702():
++ data=projects[current].get('manual702',{})
++ return data.get('styles',{}) if data.get('key')==key702() else {}
++
++frameLock702=threading.Lock()
++def image702(j,t,key,small):
++ with frameLock702:
++  with lock:
++   if state['busy'] or key!=key702():raise ValueError('Projeto alterado')
++   row=next((q for q in sources702() if q['j']==j),None)
++   if not row or not row['first']<=t<row['last']:raise ValueError('Tempo inválido')
++   f=render533(pairs531())[0][j]
++   src=proxy611(f) or source(f)
++   if not src:raise ValueError('Recupere o original no PC')
++   fit=cuts.get(f,'whole' if row['paired'] else (up.cfg.get('prefs') or defaults)['fit'])
++  size=160 if small else 800
++  vf=engine.framing(fit)+f'scale={size}:{size}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=area,setsar=1'
++  return sp.check_output([engine.FF,'-v','error','-threads','1','-filter_threads','1','-ss',str(t/30),'-i',str(src),'-an','-vf',vf,'-frames:v','1','-threads:v','1','-c:v','mjpeg','-q:v','3','-f','image2pipe','-'],timeout=16,stderr=sp.DEVNULL,creationflags=getattr(sp,'CREATE_NO_WINDOW',0))
++
++def store702(d):
++ global result
++ style=d.get('style');rows=d.get('rows')
++ if current!=d.get('pid') or d.get('key')!=key702():raise ValueError('A montagem mudou. Abra os ajustes novamente.')
++ if style not in ('alt','third') or not isinstance(rows,list) or len(rows) not in (0,1 if style=='alt' else 3):raise ValueError('Seleção incompleta.')
++ sources={q['j']:q for q in sources702()}
++ saved=[]
++ for row in rows:
++  if not isinstance(row,list) or len(row)!=7:raise ValueError('Enquadramento inválido.')
++  j,t,x,y,w,h,a=row
++  if type(j)!=int or type(t)!=int or j not in sources or not sources[j]['first']<=t<sources[j]['last']:raise ValueError('Confira o tempo escolhido.')
++  if not all(type(v) in (int,float) and 0<=v<=1 for v in (x,y,w,h)) or min(w,h)<.03 or type(a) not in (int,float) or not -30<=a<=30:raise ValueError('Confira o enquadramento.')
++  if saved and (j,t)<=tuple(saved[-1][:2]):raise ValueError('Escolha três momentos em ordem.')
++  saved.append(row+[sources[j]['last']])
++ styles=dict(settings702())
++ if saved:styles[style]=saved
++ else:styles.pop(style,None)
++ p=projects[current];p['manual702']=dict(key=d['key'],styles=styles)
++ if (up.cfg.get('prefs') or defaults).get('opening545')==style:
++  for item in (p.get('preview'),p.get('basePreview')):
++   if item:item['pending601']=True
++  result=None
++ state.pop('compare546',None)
++ saveproject();state.update(ack702=True,msg='Ajustes salvos. Compare e selecione a abertura.')
++
+ def spec601(head):
+  point={'top':[500,200],'middle':[500,500],'lower':[500,760],'left':[280,400],'right':[720,400]}
+- return dict(seconds601=head['seconds'],focus601=point.get(head['region']))
++ return dict(seconds601=head['seconds'],focus601=point.get(head['region']),manual702=settings702())
+ 
+ def save601(d,prefs):
+@@ -2842,5 +2904,5 @@ def start546(d):
+  opts=preferences(up.cfg.get('prefs') or defaults)
+  signature=timeline(True)
+- key=hashlib.sha256(up.encode([current,signature,batch,700,projects[current].get("photo609"),resolved603(projects[current],d.get('intro601',{})),audio_id(audio),edit_signature()])).hexdigest()[:32]
++ key=hashlib.sha256(up.encode([current,signature,batch,702,settings702(),projects[current].get("photo609"),resolved603(projects[current],d.get('intro601',{})),audio_id(audio),edit_signature()])).hexdigest()[:32]
+  engine.stop.clear()
+  state.update(busy=True,taskKind='video',taskLabel='Aberturas',progress=0,msg='Preparando comparação…')
+@@ -3914,4 +3976,5 @@ def act(op,d):
+   threading.Thread(target=record528,args=(bool(d.get('mic')),projects[current].get('area540')),daemon=True).start();return
+  if state['busy']:return
++ if op=='manual702':store702(d);return
+  if op=='finish701':
+   p=projects[current];rect=d.get('rect')
+@@ -4112,4 +4175,13 @@ class Handler(BaseHTTPRequestHandler):
+    if '?small=' in self.path and not custom_icon():return self.reply(icon_file(HORNET_FACE),'image/x-icon')
+    return self.reply(appicon(self.path.endswith('=white')),'image/png')
++  if self.path=='/'+token+'/sources702':
++   with lock:
++    data=dict(rows=sources702(),pid=current,key=key702(),styles=settings702())
++   return self.reply(json.dumps(data).encode(),'application/json')
++  if self.path.startswith('/'+token+'/image702/'):
++   try:
++    _,_,_,key,j,t,size=self.path.split('/')
++    return self.reply(image702(int(j),int(t),key,size=='s'),'image/jpeg')
++   except (ValueError,OSError,sp.SubprocessError):return self.send_error(404)
+   if self.path.split('?')[0]=='/'+token+'/finish701':
+    p=projects.get(current,{})
+@@ -4173,4 +4245,5 @@ class Handler(BaseHTTPRequestHandler):
+     d=json.loads(self.rfile.read(min(131072,int(self.headers['Content-Length']))))
+     op=d['op']
++    if op=='manual702':state.pop('ack702',None)
+     seen528=time.monotonic()
+     if op!='state':
+diff --git a/engine.py b/engine.py
+index bd9a5a4..16ee9f1 100644
+--- a/engine.py
++++ b/engine.py
+@@ -1051,6 +1051,10 @@ def search613(files,seq,cuts,fit,stats,resolve,variant,focus,memo,fractions,leve
+    ink,_,skin,_,_,strong,_=probe[:7]
+    if len(probe)>8:
+-    if probe[8]>.12:continue
+-    v=(v[0]-40*probe[8],*v[1:])
++    if probe[8]>.075:continue
++    v=(v[0]-60*probe[8],*v[1:])
++   ys,xs=np.where(ink&(skin<.28))
++   if len(xs)<100 or np.ptp(xs)<17 or np.ptp(ys)<52:continue
++   # Reject an isolated pencil edge or blank sheet as a sketch.
++   if np.count_nonzero(np.histogram2d(ys,xs,bins=5)[0]>=3)<6:continue
+    amount=float(((ink.astype(float)+strong)*(skin<.25)).sum())
+    stages.append((amount,v))
+@@ -1078,5 +1082,5 @@ def search613(files,seq,cuts,fit,stats,resolve,variant,focus,memo,fractions,leve
+   # Normalize the size of the ink envelope, using the same upper-body
+   # framing for all three phases. Hold a single clean observation per stage.
+-  layouts=[]
++  layouts=[];reference=None
+   for box in selected:
+    j,t=box[:2]
+@@ -1092,5 +1096,15 @@ def search613(files,seq,cuts,fit,stats,resolve,variant,focus,memo,fractions,leve
+    ratio=9/16/(.65 if str(files[j]) in pairs else 1)
+    span=min(.94,max(.36/aspect,portion*ratio/aspect))
+-   layouts.append([span,cx-.5,cy-.5,0,portion])
++   angle=0.
++   clean=probe[0]&(probe[2]<.28)
++   if reference is None:reference=(clean,aspect)
++   elif .91<aspect/reference[1]<1.1:
++    offset=align609(reference[0],clean,aspect)
++    if offset:
++     dx,dy,angle=offset
++     first=layouts[0]
++     cx=.5+first[1]+float(dx);cy=.5+first[2]+float(dy)
++     if .82<portion/first[4]<1.18:span,portion=first[0],first[4]
++   layouts.append([span,cx-.5,cy-.5,angle,portion])
+    if len(probe)>7:box[1]+=probe[7]
+   stats['layout609']=layouts
+@@ -1113,8 +1127,8 @@ def search613(files,seq,cuts,fit,stats,resolve,variant,focus,memo,fractions,leve
+      evidence[j,t]=activity700(locate(f),t,crop,take,str(f) in pairs)
+     score=evidence[j,t]
+-    if score<.32:continue
++    if score<.44:continue
+    else:score=1
+    approved.append((score,v))
+-   if score>=.8 or len(approved)>=3:break
++   if score>=.94 or len(approved)>=3:break
+   if not approved:return []
+   box=max(approved,key=lambda q:q[0])[1][2]
+@@ -1381,9 +1395,9 @@ def still608(path,box,width):
+  return still545(canvas,width)
+ 
+-def track608(gray,anchor,digital,span=.88):
++def track608(gray,anchor,digital,span=.88,vertical=None):
+  # Estimate the contact point from newly dark pixels near persistent strokes.
+  # Reject global changes, track locally, ease back on lost contact.
+  a=gray.astype('int16')
+- lower=np.array([span/2,.37 if span<=.70 else .44]);home=np.clip(np.asarray(anchor,float),lower,1-lower)
++ lower=np.array([span/2,vertical/2 if vertical else (.37 if span<=.70 else .44)]);home=np.clip(np.asarray(anchor,float),lower,1-lower)
+  pos=home.copy();last=np.asarray(anchor,float)
+  trail=[];lost=0
+@@ -1411,13 +1425,15 @@ def track608(gray,anchor,digital,span=.88):
+    distance=np.linalg.norm(pts-last,axis=1)
+    scores=(1+(after[y,x]<165)*2)*np.minimum(delta[y,x],100)/(1+120*distance**2)
+-   if distance.min()<min(.38,.19+.04*lost):
++   if vertical:
++    scores[distance>min(.22,.115+.02*lost)]=0
++   if scores.max()>0 and distance.min()<min(.38,.19+.04*lost):
+     best=pts[scores.argmax()]
+-    near=np.linalg.norm(pts-best,axis=1)<.04
++    near=(np.linalg.norm(pts-best,axis=1)<.04)&(scores>0)
+     last=np.average(pts[near],axis=0,weights=scores[near])
+     target=np.clip(last,lower,1-lower);lost=0
+    else:lost+=1
+   else:lost+=1
+-  if lost in (1,2) or (lost and span<=.70):target=pos
+-  if lost>4:last=np.asarray(anchor,float)
++  if lost in (1,2) or (lost and (span<=.70 or vertical)):target=pos
++  if lost>4 and not vertical:last=np.asarray(anchor,float)
+   pos+=np.clip((target-pos)*.42,-.012,.012)
+   trail.append(pos.copy())
+@@ -1436,11 +1452,18 @@ def activity700(path,at,crop,take,digital):
+  marks=[1<=contact612(gray[i:i+3],skin[i:i+3]).sum()<500 for i in range(len(a)-2)]
+  if not any(marks[:3]):return 0
+- return float(np.mean([any(group) for group in np.array_split(marks,min(6,len(marks)))]))
++ groups=np.array_split(marks,min(6,len(marks)))
++ # Favor sustained marks through the end over a burst followed by a lifted pencil.
++ if len(groups)>=4 and not any(any(g) for g in groups[-2:]):return 0
++ shake=float((np.mean(np.abs(np.diff(gray,axis=0))>25,axis=(1,2))>.15).mean())
++ return .65*float(np.mean([any(g) for g in groups]))+.35*float(np.mean(marks))-.6*shake
+ 
+-def camera608(path,at,crop,take,anchor,digital,span):
++def camera608(path,at,crop,take,anchor,digital,span,vertical=None):
+  vf=crop+'fps=10,scale=160:160:flags=area,format=gray'
+  try:
+   raw=sp.check_output([FF,'-v','error','-threads','2','-filter_threads','1','-ss',str(at/30),'-i',str(path),'-an','-vf',vf,'-frames:v',str((take+2)//3),'-threads:v','1','-f','rawvideo','-'],timeout=15,stderr=sp.DEVNULL,creationflags=getattr(sp,'CREATE_NO_WINDOW',0))
+-  return track608(np.frombuffer(raw,'u1').reshape(-1,160,160),anchor,digital,span)
++  track=track608(np.frombuffer(raw,'u1').reshape(-1,160,160),anchor,digital,span,vertical)
++  if len(track)<5:return track
++  smooth=np.pad(track,((2,2),(0,0)),mode='edge')
++  return sum(smooth[i:i+len(track)]*v for i,v in enumerate((1,2,3,2,1)))/9
+  except (sp.SubprocessError,OSError,ValueError):return []
+ 
+@@ -1458,5 +1481,5 @@ def video608(path,at,crop,take,width,pair,anchor,mode,layout=None):
+  if angle:crop+=f'rotate={angle:.7f}:fillcolor=black,'
+  anchor=(anchor[0]+dx,anchor[1]+dy)
+- track=camera608(path,at,crop,take,anchor,bool(pair),span) if mode==1 else []
++ track=camera608(path,at,crop,take,anchor,bool(pair),span,layout[4] if layout and len(layout)>4 else .88) if mode==1 else []
+  if not len(track):track=np.array([anchor])
+  x=pan608(track[:,0],'w');y=pan608(track[:,1],'h')
+@@ -1477,4 +1500,14 @@ def video608(path,at,crop,take,width,pair,anchor,mode,layout=None):
+  return launch(args+['-an','-frames:v',take,'-threads:v',1,'-f','rawvideo','-'],stdout=sp.PIPE,stderr=sp.DEVNULL)
+ 
++def manual702(rows,mode,n,stats):
++ plan=[];layouts=[]
++ for j,t,x,y,span,height,rotation,last in rows:
++  if t+(n if mode==1 else 1)>last:
++   raise WeakHook612('O trecho acaba antes da abertura. Escolha um início mais cedo.')
++  plan.append([j,t,0,0,160,160])
++  layouts.append([span,x-.5,y-.5,float(np.deg2rad(rotation)),height])
++ stats['layout609']=layouts
++ return plan
++
+ def motion601(files,seq,cuts,fit,stats,resolve,width,variant):
+  clock=stats["clock534"]
+@@ -1490,4 +1523,6 @@ def motion601(files,seq,cuts,fit,stats,resolve,width,variant):
+  art=stats.get('art534') if variant%3==0 else None
+  label=[variant,n,focus,700,stats.get("zoom700"),stats.get("points609"),str(art),Path(art).stat().st_mtime_ns if art else 0]
++ manual=stats.get('manual702',{}).get(OPENINGS546[variant])
++ if variant%3:label.extend([702,manual])
+  picked=stats.get('hook611',{})
+  if picked.get('style601')==label:
+@@ -1519,5 +1554,6 @@ def motion601(files,seq,cuts,fit,stats,resolve,width,variant):
+   stats["verify700"]=True
+   plan=photo608(art,variant,focus,stats.get("points609"),stats.get("zoom700")) if art else []
+-  if plan:plan=plan[:min(len(plan),max(1,n//12))]
++  if manual:plan=manual702(manual,variant%3,n,stats)
++  if plan and not manual:plan=plan[:min(len(plan),max(1,n//12))]
+   if not plan and not (art and stats.get("points609")):plan=plan601(files,seq,cuts,fit,stats,resolve,variant,focus)
+   layout=stats.get('layout609',[]) if plan and plan[0][0]!=-1 else []
+diff --git a/index.html b/index.html
+index 7023f70..050a141 100644
+--- a/index.html
++++ b/index.html
+@@ -736,4 +736,21 @@ video::cue(.h92){font-size:var(--hook92)}
+ <label id="cropGroup540" hidden><input type="checkbox" id="all540"> Aplicar a todas as gravações da mesa deste projeto, inclusive as próximas</label><div class="row"><button onclick="applyFrame(true)">Usar padrão geral</button><button class="primary" onclick="applyFrame(false)">Aplicar ao vídeo</button></div>
+ </dialog>
++<dialog id="manual702" style="width:min(900px,94vw);max-height:94vh;overflow:auto">
++<div class="top"><h2 id="title702"></h2><button onclick="el('manual702').close()">Fechar</button></div>
++<small id="hint702"></small>
++<div class="row" id="slots702"></div>
++<select id="clip702" aria-label="Gravação" onchange="clip702change()"></select>
++<div id="gallery702" style="display:flex;gap:5px;overflow-x:auto;padding:6px 0"></div>
++<div class="row"><input id="seek702" type="range" style="flex:1" step="1" aria-label="Momento" oninput="seek702change(+this.value,true)">
++<label>Segundos <input type="number" step="0.01" id="sec702" style="width:106px" onchange="seek702change(Math.round(+this.value*30))"></label></div>
++<div style="display:flex;align-items:center;justify-content:center;gap:14px;margin:10px 0">
++<canvas id="main702" style="max-width:65%;max-height:36vh;cursor:crosshair;touch-action:none"></canvas>
++<canvas width="216" height="384" id="view702" style="max-width:30%;max-height:36vh"></canvas></div>
++<div class="row"><label>Zoom <input id="zoom702" type="range" min="1" max="3" step=".01" oninput="draw702()"></label>
++<label id="tilt702">Rotação <input id="angle702" type="range" min="-30" max="30" step=".5" oninput="draw702()"></label>
++<button id="keep702" onclick="keep702()">Marcar quadro</button></div>
++<p id="note702" role="status"></p>
++<div class="top"><button onclick="save702(true)">Voltar ao automático</button><button class="primary" id="apply702" onclick="save702(false)">Aplicar e comparar</button></div>
++</dialog>
+ <dialog id="compareDialog546" aria-label="Comparar aberturas">
+ <div class="top"><h2>Comparar aberturas</h2><button onclick="el('compareDialog546').close()">Fechar</button></div>
+@@ -744,5 +761,5 @@ video::cue(.h92){font-size:var(--hook92)}
+ <input id="time603" type="number" min="0.5" max="12" step="0.01" value="3" onchange="compare546(batch546)"></label>
+ <small id="hint603"></small>
+-<small>Detalhes das gravações · O desenho completo fica para o encerramento. As regiões são aproximadas.</small>
++<div class="row"><button id="trace702" onclick="open702('alt')">Ajustar Traço em ação</button><button id="steps702" onclick="open702('third')">Ajustar Evolução</button></div>
+ <p id="compareNote546"  role="status"></p>
+ <progress hidden id="progress546" max="100"></progress>
+@@ -1362,4 +1379,125 @@ function studioPanel(d,op){
+ let lines524=[],center539=null
+ const tracks523=new WeakMap()
++let data702=null,style702,slot702,chosen702,point702,img702,serial702=0,timer702,span702,angle702,dirty702=false
++const isTrace702=()=>style702==='alt'
++const row702=()=>data702.rows.find(r=>r.j===+el('clip702').value)
++const url702=(t,size)=>location.pathname+'/image702/'+data702.key+'/'+row702().j+'/'+t+'/'+size
++const note702=t=>el('note702').textContent=t
++const clamp702=(v,l,h)=>Math.max(l,Math.min(h,v))
++function slots702(){
++ const holder=el('slots702');holder.replaceChildren()
++ const names=isTrace702()?['Início']:['1 · Esboço','2 · Contornos','3 · Sombras']
++ names.forEach((name,i)=>{
++  const b=document.createElement('button'),v=chosen702[i]
++  b.textContent=name+(v?' · '+(v[1]/30).toFixed(2)+' s':'')
++  b.className=i===slot702?'primary':''
++  b.onclick=()=>select702(i);holder.append(b)
++ })
++ el('apply702').disabled=dirty702||!names.every((_,i)=>chosen702[i])
++}
++async function open702(style){
++ if(waiting546||pending)return
++ for(const v of el('options546').querySelectorAll('video'))v.pause()
++ try{
++  const res=await fetch(location.pathname+'/sources702')
++  data702=await res.json()
++  if(!data702.rows.some(r=>r.local))throw Error()
++ }catch(e){el('compareNote546').textContent='Para escolher os quadros, conecte o pendrive ou recupere as gravações no PC.';return}
++ style702=style;chosen702=(data702.styles[style]||[]).map(r=>r.slice(0,7))
++ el('clip702').replaceChildren(...data702.rows.map(r=>{const o=new Option((r.j+1)+' · '+r.name+(r.local?'':' · Somente Drive'),r.j);o.disabled=!r.local;return o}))
++ el('title702').textContent=isTrace702()?'Traço em ação':'Evolução'
++ el('hint702').textContent=isTrace702()?'Escolha o início dos '+intro601().seconds.toFixed(2)+' s contínuos. Clique na ponta do lápis e marque o início.':'Marque três quadros em ordem. Clique no mesmo ponto do personagem em cada etapa e ajuste o zoom e a rotação.'
++ el('tilt702').hidden=isTrace702()
++ el('keep702').textContent=isTrace702()?'Marcar início':'Marcar quadro'
++ el('manual702').showModal();select702(0)
++}
++function select702(i){
++ slot702=i;dirty702=false;slots702()
++ const v=chosen702[i],rows=data702.rows.filter(q=>q.local)
++ el('clip702').value=(rows.find(r=>r.j===v?.[0])||rows[Math.round((rows.length-1)*i/2)]).j
++ clip702change(v)
++}
++function clip702change(v){
++ el('gallery702').dataset.batch=''
++ const r=row702(),s=el('seek702'),end=r.last-(isTrace702()?Math.round(intro601().seconds*30):1)
++ s.min=r.first;s.max=Math.max(end,r.first)
++ el('gallery702').replaceChildren()
++ if(end<r.first){serial702++;img702=null;el('keep702').disabled=true;note702('Gravação curta demais para a abertura.');return}
++ if(!v)dirty702=true
++ const from=r.first,range=end-from
++ point702=v&&v[0]===r.j?[v[2],v[3]]:[.5,.5]
++ el('angle702').value=v?.[6]||0
++ el('zoom702').value=v?1/v[5]:1.25
++ seek702change(v&&v[0]===r.j?v[1]:Math.round(from+range*[.15,.5,.83][slot702]),false,true)
++ const holder=el('gallery702'),batch=holder.dataset.batch=String(serial702)
++ ;(async()=>{
++  for(let k=0;k<8;k++){
++   if(holder.dataset.batch!==batch||!el('manual702').open)return
++   const t=Math.round(from+range*k/7),im=new Image(),b=document.createElement('button')
++   b.style.cssText='padding:3px;min-width:82px;flex:1'
++   im.style.cssText='width:100%;height:49px;object-fit:contain;display:block'
++   b.onclick=()=>seek702change(t);b.append(im,(t/30).toFixed(1)+' s');holder.append(b)
++   im.src=url702(t,'s')
++   try{await im.decode()}catch(e){b.disabled=true}
++  }
++ })()
++}
++function seek702change(t,delay=false,initial=false){
++ const s=el('seek702');s.value=clamp702(t,+s.min,+s.max)
++ el('sec702').value=(s.value/30).toFixed(2)
++ if(!initial)dirty702=true
++ slots702();clearTimeout(timer702);const serial=++serial702
++ img702=null;el('keep702').disabled=true;note702('Carregando quadro…')
++ timer702=setTimeout(async()=>{
++  try{
++   const img=new Image();img.src=url702(s.value,'l');await img.decode()
++   if(serial!==serial702)return
++   img702=img;draw702(false);el('keep702').disabled=false
++   note702(row702().paired?'A tela aparece acima da câmera sincronizada na montagem.':'Confira o recorte à direita.')
++  }catch(e){if(serial===serial702)note702('Quadro indisponível. Tente outro momento.')}
++ },delay?180:0)
++}
++function draw702(edit=true){
++ if(!img702)return
++ if(edit){dirty702=true;slots702()}
++ const c=el('main702'),g=c.getContext('2d'),v=el('view702'),q=v.getContext('2d')
++ const W=c.width=img702.naturalWidth,H=c.height=img702.naturalHeight
++ v.height=row702().paired?250:384
++ angle702=+el('angle702').value
++ g.fillStyle='black';g.fillRect(0,0,W,H)
++ g.save();g.translate(W/2,H/2);g.rotate(angle702*Math.PI/180);g.drawImage(img702,-W/2,-H/2);g.restore()
++ const h=H/el('zoom702').value,w=Math.min(W,Math.max(h*v.width/v.height,H*.36))
++ const x=point702[0]*W,y=point702[1]*H,l=clamp702(x-w/2,0,W-w),t=clamp702(y-h/2,0,H-h)
++ span702=[w/W,h/H]
++ const k=Math.min(v.width/w,v.height/h)
++ q.fillStyle='black';q.fillRect(0,0,v.width,v.height);q.drawImage(c,l,t,w,h,(v.width-w*k)/2,(v.height-h*k)/2,w*k,h*k)
++ g.fillStyle='rgba(0,0,0,.48)';g.beginPath();g.rect(0,0,W,H);g.rect(l,t,w,h);g.fill('evenodd')
++ g.strokeStyle='white';g.lineWidth=3;g.strokeRect(l,t,w,h)
++ g.beginPath();g.arc(x,y,9,0,2*Math.PI);g.stroke();g.lineWidth=1;g.strokeStyle='black';g.stroke()
++}
++el('main702').onpointerdown=e=>{
++ if(!img702)return
++ const b=e.currentTarget.getBoundingClientRect()
++ point702=[clamp702((e.clientX-b.left)/b.width,0,1),clamp702((e.clientY-b.top)/b.height,0,1)]
++ draw702()
++}
++el('manual702').onclose=()=>{serial702++;clearTimeout(timer702);img702=null}
++function keep702(){
++ if(!img702)return
++ chosen702[slot702]=[row702().j,+el('seek702').value,...point702,...span702,angle702]
++ dirty702=false;slots702()
++ if(!isTrace702()&&slot702<2&&!chosen702[slot702+1])select702(slot702+1)
++ else note702('Seleção marcada. Aplique para conferir a abertura.')
++}
++async function save702(reset){
++ if(pending||!data702)return
++ if(!reset&&(dirty702||!Array.from({length:isTrace702()?1:3},(_,i)=>chosen702[i]).every(Boolean)))return note702('Marque cada quadro antes de aplicar.')
++ const rows=reset?[]:chosen702
++ if(rows.some((v,i)=>i&&(v[0]<rows[i-1][0]||v[0]===rows[i-1][0]&&v[1]<=rows[i-1][1])))return note702('Escolha os quadros em ordem cronológica.')
++ const reply=await send('manual702',{pid:data702.pid,key:data702.key,style:style702,rows})
++ if(!el('manual702').open)return
++ if(!reply?.ack702)return note702(reply?.msg||'Tente aplicar novamente.')
++ el('manual702').close();compare546(0)
++}
+ let config701={},job701={},serial701=0,photo701=null,auto701,rect701,drag701
+ function open701(){
+@@ -2072,4 +2210,5 @@ async function send(op,more={}){
+  status544(d,op);el('progress').value=d.progress;el('cancel').hidden=!d.busy;el('show').hidden=el('play').hidden=!d.ready;
+  taskProgress(d);syncPanel(d);document.querySelectorAll('button,input,select').forEach(b=>b.disabled=d.busy&&!b.classList.contains('answer530')&&!['stop540','cancel','stopCloud','stopAI','stop525','peekStop','stop546'].includes(b.id)&&b.textContent!=='Fechar');drawUpdate(d.updates,d.busy);renderAI(d,op);studioPanel(d,op);el('paperControl').hidden=el('mode').value!=='motion';speed();if(d.sync.active.drive)document.querySelectorAll('#drives button:not(#drivePause),#driveAuto').forEach(b=>b.disabled=true);if(d.partial526)el('bigScreen').disabled=false;show525(d);updatePeek(d,op);update546(d,op);warnings605(d);poll=d.busy||!!d.perf.preparing||!!d.sync.active.id||d.updates.working;
++ if(op==='manual702')return d
+  }catch(e){if(waiting546){waiting546=false;el('compareNote546').textContent='Comunicação interrompida. Feche e tente novamente.'}if(op==='aiKey')el('keyFeedback').textContent='Falha de comunicação com o editor. Tente novamente.';poll=false;el('msg').hidden=false;el('status').hidden=false;el('msg').textContent='Conexão local interrompida. Abra o editor novamente.'}finally{pending=false}}
+ send('state')
+diff --git a/test_manual702.py b/test_manual702.py
+new file mode 100644
+index 0000000..5864156
+--- /dev/null
++++ b/test_manual702.py
+@@ -0,0 +1,51 @@
++import tempfile,subprocess as sp,types,sys,json
++from unittest.mock import patch
++from pathlib import Path
++import engine as e
++
++def run():
++ with tempfile.TemporaryDirectory() as td:
++  root=Path(td)
++  cfg={}
++  up=types.SimpleNamespace(STORE=root,cfg=cfg,working=False,save=cfg.update,atomic=lambda f,data:None,encode=lambda x:json.dumps(x).encode())
++  with patch.dict(sys.modules,updates=up):
++   import editor as ed
++   ed.newproject('Teste',dict(ed.defaults,seconds=10,ending=1,fit='center'))
++   for i in range(2):
++    f=root/('%s.mp4'%i)
++    sp.run([e.FF,'-v','error','-f','lavfi','-i','testsrc2=size=480x360:rate=30:duration=9','-threads','1',f],check=True)
++    ed.files.append(f);ed.stamps[f]=ed.stamp(f);ed.meta[f]=dict(duration=9)
++   ed.saveproject()
++   key=ed.key702()
++   assert ed.image702(1,30,key,True).startswith(b'\xff\xd8')
++   assert ed.image702(0,45,key,False).startswith(b'\xff\xd8')
++   def save(style,rows):ed.act('manual702',dict(pid=ed.current,key=key,style=style,rows=rows))
++   save('alt',[[1,36,.34,.55,.5,.78,0]])
++   stages=[[0,12,.4,.5,.45,.8,-4],[0,105,.45,.55,.5,.81,2],[1,127,.45,.6,.47,.76,0]]
++   save('third',stages)
++   try:save('third',stages[::-1]);raise AssertionError()
++   except ValueError:pass
++   ed.activate(ed.current)
++   manual=ed.settings702()
++   assert len(manual)==2
++   movies=list(ed.files)
++   for style in ('alt','third'):
++    for digital in (False,True):
++     pairs={str(f):dict(path=str(f),speed=1,shift=0,begin=0,end=9) for f in movies} if digital else {}
++     expected=None
++     for quality in ('preview','full'):
++      path=root/(style+str(digital)+quality);path.mkdir()
++      st=dict(auto600=True,manual702=manual,seconds601=5.7,pairs531=pairs)
++      if quality=='preview':st['compare546']={}
++      with patch.object(e,'plan601',side_effect=AssertionError('manual ignored')):
++       out,n=e.export(movies,path,quality=quality,stats=st,frame_plan=[list(range(150))]*2,seconds=10,ending=1,opening545=style,fit='center')
++      clock=st['clock534']
++      assert [v[:2] for v in clock['plan601']]==[v[:2] for v in manual[style]]
++      assert n==e.samples526(out)==(171 if quality=='preview' else 300)
++      if expected:assert expected==clock['layout609']
++      expected=clock['layout609']
++      print(style,digital,quality,'ok',flush=True)
++   save('alt',[])
++   assert list(ed.settings702())==['third']
++   ed.files.reverse();assert not ed.settings702()
++if __name__=='__main__':run()

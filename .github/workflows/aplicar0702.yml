@@ -1,0 +1,21 @@
+name: Aplicar alterações 0.7.2
+on:
+  push:
+    branches: [preparar-0702]
+permissions:
+  contents: write
+jobs:
+  aplicar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - run: |
+          set -eu
+          echo '26d7200dbff83fd51b64caefc84ce1117eee8f09e6b45601ec65fcfc3edbf333  editor-0.7.2.patch' | sha256sum -c -
+          cp editor-0.7.2.patch "$RUNNER_TEMP/changes.patch"
+          git switch --detach e6ac62faf9d602bacadcc6934952762ee06c1925
+          git apply --index "$RUNNER_TEMP/changes.patch"
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m '0.7.2 - Traço em ação e Evolução com seleção manual e automática'
+          git push origin HEAD:refs/heads/candidato-0702
