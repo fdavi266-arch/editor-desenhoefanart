@@ -775,7 +775,7 @@ def work(options):
    if not stamp(Path(art)):raise ValueError('Localize o desenho final ou retire a imagem.')
    art609(projects[current],stats)
    opts701=projects[current].get('finish701',{})
-   stats.update(original701=str(art),finish701=opts701,artKey534=(701,str(art),stamp(Path(art)),opts701,stats['digital600']))
+   stats.update(original701=str(art),finish701=opts701,artKey534=(800,str(art),stamp(Path(art)),opts701,stats['digital600']))
   if options['quality']=='preview':
    stats.update(partial=partial526,previewCache=session549()/'parts526',heads604=intro_cache604())
   if options['quality']=='full':options['captions']=caption_sheet(projects[current])
@@ -817,7 +817,7 @@ def work(options):
     if not rebuilding:projects[current].update(basePreview=None,manual=[])
     # A rebuilt preview has its own audio and replaces the previous visual mix.
     projects[current].pop('mix',None)
-    projects[current]['preview']=dict(layout701=True,frames603=round(stats["seconds601"]*30),layout602=True,layout600=True,layout549=True,selection=521,clock534=stats.get('clock534'),sound=audio_id(track),ids=[row[:n] for row,n in zip(stats['ids'],stats['segments'])],path=str(result),stamp=stamp(result),timeline=timeline(),seconds=count/30,segments=stats.get('segments',[]))
+    projects[current]['preview']=dict(layout800=True,layout701=True,frames603=round(stats["seconds601"]*30),layout602=True,layout600=True,layout549=True,selection=521,clock534=stats.get('clock534'),sound=audio_id(track),ids=[row[:n] for row,n in zip(stats['ids'],stats['segments'])],path=str(result),stamp=stamp(result),timeline=timeline(),seconds=count/30,segments=stats.get('segments',[]))
     saveproject()
    state.update(msg='Conferindo a montagem e o áudio…')
    review600(projects[current]['preview'],result,track,stats)
@@ -2778,6 +2778,7 @@ def resolved603(p,d=None):
 
 def pending603(p,prev):
  if not prev:return False
+ if not prev.get('layout800') and (p.get('art534') or (p.get('prefs') or {}).get('opening545') in engine.OPENINGS546):return True
  if p.get('art534') and not prev.get('layout701') and (p.get('prefs') or {}).get('ending',4):return True
  if prev.get('pending601') or not prev.get('layout602'):return True
  if (p.get('prefs') or {}).get('opening545') not in engine.OPENINGS546:return False
