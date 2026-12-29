@@ -38,6 +38,6 @@ def run():
     if pair:assert y[:,-70:].mean()>150
     else:
      band=np.ptp(np.flatnonzero(y[0].mean(1)>80))+1
-     assert (70<=band<=78 if mode==0 else 146<=band<=154),band
+     assert (112<=band<=121 if mode==0 else 146<=band<=154),band
   print('Photo detail, pencil motion, lost contact, digital split and framing OK')
 if __name__=='__main__':run()

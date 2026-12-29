@@ -403,6 +403,21 @@ def check600():
  except (OSError,ValueError,sp.SubprocessError) as exc:state.update(msg=str(exc))
  finally:state.update(busy=False)
 
+def art609(p,stats):
+ path=Path(p['art534'])
+ opts=p.get('photo609',{})
+ if opts.get('correct') and not p.get('digital528'):
+  key=hashlib.sha256(up.encode([str(path),stamp(path),609])).hexdigest()
+  dest=session549()/('photo609-'+key+'.png')
+  if not dest.exists():
+   with tempfile.TemporaryDirectory(dir=session549()) as td:
+    tmp=Path(td)/'photo.png'
+    engine.prepare609(path,True,tmp)
+    engine.check()
+    tmp.replace(dest)
+  path=dest
+ stats.update(art534=str(path),points609=opts.get('points',[]),artKey534=(str(path),stamp(path)))
+
 def work(options):
  global result
  try:
@@ -443,7 +458,7 @@ def work(options):
   art=projects[current].get('art534')
   if art and (options.get('ending',4) or options.get('opening545') in ('auto','more1')):
    if not stamp(Path(art)):raise ValueError('Localize o desenho final ou retire a imagem.')
-   stats.update(art534=art,artKey534=(art,stamp(Path(art))))
+   art609(projects[current],stats)
   if options['quality']=='preview':
    stats.update(partial=partial526,previewCache=session549()/'parts526',heads604=intro_cache604())
   if options['quality']=='full':options['captions']=caption_sheet(projects[current])
@@ -2065,7 +2080,7 @@ def extra549(path,final,sig,kind):
  if os.name=='nt' and ctypes.windll.kernel32.GetDriveTypeW(str(path.anchor)) not in (2,3):return False
  if kind=='Cache':
   if path not in caches549(projects[current]) and not session549() in path.parents:return False
-  if path.suffix not in ('.mp4','.npy','.jpg','.ts','.mkv'):return False
+  if path.suffix not in ('.mp4','.npy','.jpg','.ts','.mkv') and not (path.parent==session549() and re.fullmatch(r'photo609-[a-f0-9]{64}\.png',path.name)):return False
  elif kind=='Exportação final':
   if final is not None or export607(projects[current])!=(path,sig):return False
  elif inputs549(projects[current]).get(path)!=(kind,sig):return False
@@ -2434,7 +2449,7 @@ def start546(d):
  if not all(inputs.values()) and not d.get('download'):raise ValueError('Confirme o uso temporário do Drive.')
  opts=preferences(up.cfg.get('prefs') or defaults)
  signature=timeline(True)
- key=hashlib.sha256(up.encode([current,signature,batch,604,resolved603(projects[current],d.get('intro601',{})),audio_id(audio),edit_signature()])).hexdigest()[:32]
+ key=hashlib.sha256(up.encode([current,signature,batch,609,projects[current].get("photo609"),resolved603(projects[current],d.get('intro601',{})),audio_id(audio),edit_signature()])).hexdigest()[:32]
  engine.stop.clear()
  state.update(busy=True,taskKind='video',taskLabel='Aberturas',progress=0,msg='Preparando comparação…')
  threading.Thread(target=compare546,args=(inputs,opts,signature,key,batch,resolved603(projects[current],d.get('intro601',{}))),daemon=True).start()
@@ -2463,6 +2478,7 @@ def compare546(inputs,opts,signature,key,batch,head=None):
      def notify(n,msg):state.update(progress=min(99,int((100*i+n)/3)),msg=f'Abertura {i+1}/3 · '+msg)
      opts['opening545']=choice
      stats=dict(auto600=True,digital600=projects[current].get('digital528',False),analysis549=shared.setdefault('analysis549',set()),pairs531=dict(pairs),tails533=tails,compare546=shared,art534=art,native545=session549()/('native545-'+signature+'.npy'))
+     if art:art609(projects[current],stats)
      stats.update(spec601(head),heads604=intro_cache604())
      saved=preview_info()
      if saved and saved.get('ids'):
@@ -3478,6 +3494,19 @@ def act(op,d):
    threading.Thread(target=select540,daemon=True).start();return
   threading.Thread(target=record528,args=(bool(d.get('mic')),projects[current].get('area540')),daemon=True).start();return
  if state['busy']:return
+ if op=='photo609':
+  p=projects[current];pts=d.get('points')
+  if d.get('pid')!=current or not p.get('art534') or not isinstance(pts,list) or len(pts)>3:raise ValueError('Confira a imagem.')
+  if not all(isinstance(pt,list) and len(pt)==2 and all(type(v) in (float,int) and 0<=v<=1 for v in pt) for pt in pts):raise ValueError('Ponto inválido.')
+  p['photo609']=dict(points=pts,correct=d.get('correct') is True and not p.get('digital528'))
+  for preview in (p.get('preview'),p.get('basePreview')):
+   if preview:
+    preview['pending601']=True
+    clock=preview.get('clock534') or {}
+    for key in ('plan601','style601','layout609','points545'):clock.pop(key,None)
+  heads604.pop(current,None)
+  state.pop('compare546',None)
+  result=None;saveproject();state.update(msg='Detalhes salvos. Compare as aberturas novamente.');return
  if op in ('art534','clear534'):
   if op=='art534':
    chosen=pick('icon')
@@ -3488,6 +3517,7 @@ def act(op,d):
    projects[current]['art534']=str(path)
    projects[current].setdefault('imports549',{})[str(path)]=stamp(path)
   else:projects[current].pop('art534',None)
+  projects[current].pop('photo609',None)
   result=None;saveproject();state.update(msg='Desenho final atualizado. Gere a prévia novamente.');return
  if op in ('verify534','recover533','split533','tail533','align533'):action533(op,d);return
  if op in ('pair531','delay531','unlink531','calibrate532'):
@@ -3652,6 +3682,12 @@ class Handler(BaseHTTPRequestHandler):
   if self.path.split('?')[0]=='/'+token+'/icon':
    if '?small=' in self.path and not custom_icon():return self.reply(icon_file(HORNET_FACE),'image/x-icon')
    return self.reply(appicon(self.path.endswith('=white')),'image/png')
+  if self.path.split('?')[0]=='/'+token+'/photo609':
+   p=projects.get(current,{})
+   if p.get('art534') and not state['busy']:
+    try:return self.reply(engine.prepare609(p['art534'],'correct=1' in self.path and not p.get('digital528')),'image/png')
+    except (OSError,ValueError,sp.SubprocessError):pass
+   return self.send_error(404)
   if self.path.startswith('/'+token+'/voice/'):
    track=audio
    if track and track.parent==up.STORE/'narracoes' and str(track)==projects[current].get('mixTrack') and re.fullmatch(r'Voz_[a-f0-9]+[.]wav',track.name) and self.path=='/'+token+'/voice/'+track.name and track.is_file():
@@ -3714,7 +3750,7 @@ class Handler(BaseHTTPRequestHandler):
      if op in ('new','rename','deleteproject','finish','duplicate','locate','frame','prefs','add','remove','up','down','mute','audio','folder','run'):saveproject()
    except Exception as e:state.update(msg=str(e))
    pump()
-   res=dict(state,area540=projects[current].get('area540'),art534=Path(projects[current].get('art534','')).name,recovery533=rows533(),last529=projects[current].get('capture529',''),digital528=projects[current].get('digital528',False),studio=studio_state(),perf=dict(renderGPU=up.cfg.get('render517',False),fastTemp=up.cfg.get('fastTemp514',False),idle=up.cfg.get('idle514',False),gpu=up.cfg.get('gpu514',False),preparing=idleLabel),archive=archive_panel(),sync=dict(active=dict(activeJob),eco=engine.economical()),aiSeconds=int(time.monotonic()-state['aiStarted']) if state.get('aiStarted') else None,keyAccepted=keyAccepted,ai=ai_panel(),current=current,rev=revision,outputID=hashlib.sha256(str(result).encode()).hexdigest()[:20] if result else '',projects=[dict(**summary(p),digital=bool(p.get("digital528")),id=i,cover=cover(p),name=p['name'],final600=bool(result and str(result)==p.get('final525')),finished=p['finished'],count=len(p.get('clips',[]))) for i,p in projects.items()],savedIcon=icon.is_file(),icon=icon.stat().st_mtime_ns if custom_icon() else 0,dark=up.cfg.get("dark",False),window=up.cfg.get("window",True),meta=[dict(meta.get(f,{}),duo531=panel531(f),rect=cuts.get(f),bytes=(stamps.get(f) or [0])[0],driveStatus=drive_status(f),temporary=drive_ready(f) and not source(f),copies='Cópia no PC' if durable(f) else '',missing=not source(f)) for f in files],updates=up.status(),files=[f.name for f in files],audio=audio.name if audio else '',folder=str(target() if files else folder or 'Pasta do primeiro vídeo'),ready=bool(result))
+   res=dict(state,photo609=projects[current].get('photo609',{}),area540=projects[current].get('area540'),art534=Path(projects[current].get('art534','')).name,recovery533=rows533(),last529=projects[current].get('capture529',''),digital528=projects[current].get('digital528',False),studio=studio_state(),perf=dict(renderGPU=up.cfg.get('render517',False),fastTemp=up.cfg.get('fastTemp514',False),idle=up.cfg.get('idle514',False),gpu=up.cfg.get('gpu514',False),preparing=idleLabel),archive=archive_panel(),sync=dict(active=dict(activeJob),eco=engine.economical()),aiSeconds=int(time.monotonic()-state['aiStarted']) if state.get('aiStarted') else None,keyAccepted=keyAccepted,ai=ai_panel(),current=current,rev=revision,outputID=hashlib.sha256(str(result).encode()).hexdigest()[:20] if result else '',projects=[dict(**summary(p),digital=bool(p.get("digital528")),id=i,cover=cover(p),name=p['name'],final600=bool(result and str(result)==p.get('final525')),finished=p['finished'],count=len(p.get('clips',[]))) for i,p in projects.items()],savedIcon=icon.is_file(),icon=icon.stat().st_mtime_ns if custom_icon() else 0,dark=up.cfg.get("dark",False),window=up.cfg.get("window",True),meta=[dict(meta.get(f,{}),duo531=panel531(f),rect=cuts.get(f),bytes=(stamps.get(f) or [0])[0],driveStatus=drive_status(f),temporary=drive_ready(f) and not source(f),copies='Cópia no PC' if durable(f) else '',missing=not source(f)) for f in files],updates=up.status(),files=[f.name for f in files],audio=audio.name if audio else '',folder=str(target() if files else folder or 'Pasta do primeiro vídeo'),ready=bool(result))
    try:self.reply(json.dumps(res).encode(),'application/json')
    finally:
     if res.get('closing'):server.shutdown()

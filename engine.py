@@ -848,6 +848,53 @@ def probe601(path,at,crop,digital):
  tip=(gray.min(0)<95)&(gray.max(0)-gray.min(0)>55)&~skin.any(0)
  return valid,motion,skin.mean(0),sw,sh,strong,tip
 
+def align609(ref,cur,aspect):
+ # Match persistent lines, testing small rigid transforms on the preview only.
+ y,x=np.nonzero(ref)
+ if len(x)<35 or cur.sum()<35 or not .4<=aspect<=3:return
+ step=max(1,len(x)//850)
+ x=(x[::step]-80)*aspect;y=y[::step]-80
+ padded=np.pad(cur,26)
+ best=None
+ for deg in (0,-2,2,-4,4):
+  a=np.deg2rad(deg);c=np.cos(a);s=np.sin(a)
+  ix=np.rint((x*c-y*s)/aspect+106).astype(int)
+  iy=np.rint(x*s+y*c+106).astype(int)
+  def score(dx,dy):
+   hit=padded[iy+dy,ix+dx].mean()
+   return float(hit-.002*(abs(dx)+abs(dy)+abs(deg)))
+  _,dx,dy=max((score(i,j),i,j) for i in range(-12,13,2) for j in range(-12,13,2))
+  v,dx,dy=max((score(i,j),i,j) for i in range(dx-1,dx+2) for j in range(dy-1,dy+2))
+  if best is None or v>best[0]:best=v,dx,dy,float(a)
+ if best[0]<max(.19,float(cur.mean())+.10):return
+ _,dx,dy,a=best
+ return [(dx*np.cos(a)+dy*np.sin(a)/aspect)/160,(dy*np.cos(a)-dx*np.sin(a)*aspect)/160,-a]
+
+def layout609(selected,memo,mode):
+ layouts=[];reference=None
+ for j,t,*_ in selected:
+  sample=next((v for (i,k,_),v in memo.items() if i==j and k==t),None)
+  if sample is None:return []
+  ink,_,skin,sw,sh,strong,_=sample
+  ratio=sw/sh
+  y,x=np.where(ink&(skin<.28))
+  # Only trim side space beyond the detected strokes. Preserve the original
+  # scale on already tight footage or if no reliable envelope was found.
+  span=(np.percentile(x,98)-np.percentile(x,2)+22)/160 if len(x)>30 else 1.
+  fraction=min(.88,max(.88/ratio,float(span)))
+  dx=dy=a=0.
+  if mode==2:
+   if reference is None:reference=(ink,ratio)
+   transform=align609(reference[0],ink,ratio) if layouts and .92<ratio/reference[1]<1.08 else None
+   if transform:dx,dy,a=transform
+   elif layouts:layouts.append(None);continue
+  layouts.append([float(fraction),float(dx),float(dy),a])
+ if mode==2:
+  common=max(q[0] for q in layouts if q)
+  for q in layouts:
+   if q:q[0]=common
+ return layouts
+
 def plan601(files,seq,cuts,fit,stats,resolve,variant,focus):
  pairs=stats.get('pairs531',{})
  available=[i for i,f in enumerate(files) if len(seq[i]) and str(f) not in stats.get('tails533',{})]
@@ -957,6 +1004,15 @@ def plan601(files,seq,cuts,fit,stats,resolve,variant,focus):
   if len(selected)<minimum:
    raise ValueError('Poucos detalhes diferentes para o gancho. Escolha outra região ou reduza a duração.')
   if variant%3==2:selected.sort(key=lambda box:box[:2])
+ layout=layout609(selected,memo,variant%3)
+ if layout and variant%3==2:
+  # Retain enough footage for the requested duration. When registration is
+  # uncertain, prefer a steady crop over a guessed transform.
+  good=[(q,r) for q,r in zip(selected,layout) if r]
+  if len(good)>=max(2,int(np.ceil(seconds/3))):
+   selected=[q for q,r in good];layout=[r for q,r in good]
+  else:layout=[[layout[0][0],0,0,0] for q in selected]
+ stats['layout609']=layout
  return selected
 
 class Head601(dict):
@@ -972,7 +1028,55 @@ class Head601(dict):
   self.stream.seek(v)
   return self.stream.read(self.size)
 
-def photo608(path,variant,focus):
+def sheet609(rgb):
+ # Work on a small luminance mask, reject ambiguous corners and full-frame whites.
+ lum=rgb.astype('float32').mean(2)
+ side=len(lum)
+ mask=(lum>max(110,np.percentile(lum,85)*.76))&(np.ptp(rgb,axis=2)<65)
+ if not .24<mask.mean()<.96:return None
+ y,x=np.where(mask)
+ corners=[]
+ for dx,dy in ((1,1),(-1,1),(1,-1),(-1,-1)):
+  score=dx*x+dy*y
+  near=score<=np.percentile(score,.15)
+  corners.append([float(np.median(x[near])/side),float(np.median(y[near])/side)])
+ a,b,c,d=np.array(corners)
+ if min(b[0]-a[0],d[0]-c[0],c[1]-a[1],d[1]-b[1])<.36:return None
+ if max(abs(a[0]-c[0]),abs(b[0]-d[0]),abs(a[1]-b[1]),abs(c[1]-d[1]))>.21:return None
+ # A corner must be backed by paper along both edges, not an isolated reflection.
+ for start,end in ((a,b),(c,d),(a,c),(b,d)):
+  edge=start+(end-start)*np.linspace(.05,.95,32)[:,None]
+  pts=np.clip((edge*.94+np.mean(corners,axis=0)*.06)*side,0,side-1).astype(int)
+  if mask[pts[:,1],pts[:,0]].mean()<.77:return None
+ return corners
+
+def photo_filter609(path):
+ cmd=[FF,'-hide_banner','-threads','2','-filter_threads','1','-i',str(path),'-vf','showinfo=checksum=0,scale=320:320:flags=area,format=rgb24','-frames:v','1','-threads:v','1','-f','rawvideo','-']
+ obs=sp.run(cmd,capture_output=True,check=True,timeout=30,creationflags=getattr(sp,'CREATE_NO_WINDOW',0))
+ raw=np.frombuffer(obs.stdout,'u1').reshape(320,320,3)
+ m=re.search(rb'Parsed_showinfo[^\n]*\bs:(\d+)x(\d+)',obs.stderr)
+ corners=sheet609(raw)
+ vf=''
+ if m and corners:
+  sw,sh=map(int,m.groups())
+  pts=np.array(corners)*[sw,sh]
+  a,b,c,d=pts
+  w=int((np.linalg.norm(a-b)+np.linalg.norm(c-d))/4)*2
+  h=int((np.linalg.norm(a-c)+np.linalg.norm(b-d))/4)*2
+  vf='perspective='+':'.join(f'{v:.3f}' for v in pts.flat)+f':interpolation=cubic,scale={w}:{h}:flags=lanczos,'
+ # Subtle, capped lift of highlights. Avoid independent channel normalization.
+ white=float(np.percentile(raw.mean(2),90))
+ lift=min(.055,max(0,(242-white)/510))
+ return vf+f"curves=all='0/0 0.5/{.5+lift*.6:.4f} 0.85/{.85+lift:.4f} 1/1',"
+
+def prepare609(path,correct,output=None):
+ vf=photo_filter609(path) if correct else ''
+ if not output:vf+='scale=900:900:force_original_aspect_ratio=decrease:flags=area,'
+ cmd=[FF,'-v','error','-threads','2','-filter_threads','1','-i',str(path),'-vf',vf+'format=rgba','-frames:v','1','-threads:v','1','-c:v','png','-compression_level','2']
+ cmd+=['-y',str(output)] if output else ['-f','image2pipe','-']
+ return sp.check_output(cmd,stderr=sp.DEVNULL,timeout=60,creationflags=getattr(sp,'CREATE_NO_WINDOW',0))
+
+def photo608(path,variant,focus,points=None):
  # Detect contrast on a thumbnail, but crop the original after EXIF rotation.
  p=sp.run([FF,'-hide_banner','-threads','2','-filter_threads','1','-i',str(path),
   '-vf','showinfo=checksum=0,scale=240:240:flags=area,format=rgba','-frames:v','1','-threads:v','1','-f','rawvideo','-'],
@@ -985,8 +1089,13 @@ def photo608(path,variant,focus):
  edge=np.maximum(abs(np.diff(g,axis=0,prepend=g[:1])),abs(np.diff(g,axis=1,prepend=g[:,:1])))
  edge[:10]=edge[-10:]=0;edge[:,:10]=edge[:,-10:]=0
  edge=np.clip(edge-12,0,90)
- if (edge>0).sum()<40 or min(sw,sh)<360:return []
- w=min(1080,sw//4*2);h=min(1920,sh//4*2)
+ if min(sw,sh)<360 or (not points and (edge>0).sum()<40):return []
+ w=min(1080,sw//4*2);h=min(1920,sh//3*2)
+ if points:
+  return [[-1,0,int(np.clip(px*sw-w/2,0,sw-w))//2*2,int(np.clip(py*sh-h/2,0,sh-h))//2*2,w,h] for px,py in points]
+ # Prefer crisp distributed lines over noise, broad shadows or a single page edge.
+ edge*=np.minimum(1,edge/32)
+ edge[:18]*=.35;edge[-18:]*=.35;edge[:,:18]*=.35;edge[:,-18:]*=.35
  ww=max(2,round(240*w/sw));hh=max(2,round(240*h/sh))
  total=edge.sum()
  boxes=[]
@@ -997,6 +1106,8 @@ def photo608(path,variant,focus):
    cx=(x+ww/2)/240;cy=(y+hh/2)/240
    fx,fy=(focus[0]/1000,focus[1]/1000) if focus else (.5,.6 if variant else .36)
    score=area.mean()*(1+area[hh//4:3*hh//4,ww//4:3*ww//4].mean()/50)/(1+(8 if focus else 2)*((cx-fx)**2+(cy-fy)**2))
+   spread=np.count_nonzero([tile.mean()>.55 for row in np.array_split(area,3) for tile in np.array_split(row,3,axis=1)])
+   score*=.4+.6*spread/9
    boxes.append((score,2*int(min(sw-w,x*sw/240)/2),2*int(min(sh-h,y*sh/240)/2)))
  result=[]
  for _,x,y in sorted(boxes,reverse=True):
@@ -1018,11 +1129,11 @@ def still608(path,box,width):
  canvas[j:j+dh,i:i+dw]=255-((255-a[:,:,:3]).astype('uint16')*a[:,:,3:4]+127)//255
  return still545(canvas,width)
 
-def track608(gray,anchor,digital):
+def track608(gray,anchor,digital,span=.88):
  # Estimate the contact point from newly dark pixels near persistent strokes.
  # Reject global changes, track locally, ease back on lost contact.
  a=gray.astype('int16')
- home=np.clip(np.asarray(anchor,float),.44,.56)
+ lower=np.array([span/2,.44]);home=np.clip(np.asarray(anchor,float),lower,1-lower)
  pos=home.copy();last=np.asarray(anchor,float)
  trail=[];lost=0
  for k,frame in enumerate(a):
@@ -1031,6 +1142,14 @@ def track608(gray,anchor,digital):
   delta=prev-frame
   mask=(delta>16)&(frame<190)
   if not digital:mask&=(frame<130)|(after<180)
+  # Thin contact marks survive the next samples. A translating opaque block
+  # or hand has broad dark neighbours and no thin, persistent trail.
+  ink=frame<190
+  thin=np.zeros_like(mask)
+  for axis in (0,1):
+   thin|=(~np.roll(ink,3,axis))&(~np.roll(ink,-3,axis))
+  mask&=thin&(after<190)
+  mask[:4]=False;mask[-4:]=False;mask[:,:4]=False;mask[:,-4:]=False
   y,x=np.where(mask)
   target=home
   if 1<=len(x)<.065*frame.size:
@@ -1041,7 +1160,7 @@ def track608(gray,anchor,digital):
     best=pts[scores.argmax()]
     near=np.linalg.norm(pts-best,axis=1)<.04
     last=np.average(pts[near],axis=0,weights=scores[near])
-    target=np.clip(last,.44,.56);lost=0
+    target=np.clip(last,lower,1-lower);lost=0
    else:lost+=1
   else:lost+=1
   if lost in (1,2):target=pos
@@ -1050,11 +1169,11 @@ def track608(gray,anchor,digital):
   trail.append(pos.copy())
  return np.asarray(trail)
 
-def camera608(path,at,crop,take,anchor,digital):
+def camera608(path,at,crop,take,anchor,digital,span):
  vf=crop+'fps=10,scale=160:160:flags=area,format=gray'
  try:
   raw=sp.check_output([FF,'-v','error','-threads','2','-filter_threads','1','-ss',str(at/30),'-i',str(path),'-an','-vf',vf,'-frames:v',str((take+2)//3),'-threads:v','1','-f','rawvideo','-'],timeout=15,stderr=sp.DEVNULL,creationflags=getattr(sp,'CREATE_NO_WINDOW',0))
-  return track608(np.frombuffer(raw,'u1').reshape(-1,160,160),anchor,digital)
+  return track608(np.frombuffer(raw,'u1').reshape(-1,160,160),anchor,digital,span)
  except (sp.SubprocessError,OSError,ValueError):return []
 
 def pan608(values,axis):
@@ -1064,16 +1183,18 @@ def pan608(values,axis):
   if abs(d)>.00005:s+=f'{d:+.6f}*clip(n/3-{k},0,1)'
  return f"'clip(({s})*i{axis}-o{axis}/2,0,i{axis}-o{axis})'"
 
-def video608(path,at,crop,take,width,pair,anchor,mode):
+def video608(path,at,crop,take,width,pair,anchor,mode,layout=None):
  height=width*16//9
  top=height*13//20 if pair else height
- track=camera608(path,at,crop,take,anchor,bool(pair)) if mode==1 else []
+ span,dx,dy,angle=layout or [.88,0,0,0]
+ if angle:crop+=f'rotate={angle:.7f}:fillcolor=black,'
+ anchor=(anchor[0]+dx,anchor[1]+dy)
+ track=camera608(path,at,crop,take,anchor,bool(pair),span) if mode==1 else []
  if not len(track):track=np.array([anchor])
  x=pan608(track[:,0],'w');y=pan608(track[:,1],'h')
- # 88% of the user crop = 1.136x. Mystery hides rows without enlarging further.
- fraction=.44 if mode==0 else .88
+ fraction=.68 if mode==0 else .88
  scale='fast_bilinear' if width==270 else 'lanczos'
- vf=crop+f'fps=30,crop=ceil(iw*.44)*2:ceil(ih*{fraction/2})*2:{x}:{y},'
+ vf=crop+f'fps=30,crop=ceil(iw*{span/2:.6f})*2:ceil(ih*{fraction/2})*2:{x}:{y},'
  vf+=f'scale={width}:{top}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags={scale},pad={width}:{top}:(ow-iw)/2:(oh-ih)/2:black,setsar=1,format=yuv420p'
  args=['-v','error','-threads',2,'-filter_threads',1,'-ss',f'{at/30:.6f}','-i',path]
  if pair:
@@ -1099,7 +1220,7 @@ def motion601(files,seq,cuts,fit,stats,resolve,width,variant):
  stats['head601']=n
  focus=stats.get('focus601')
  art=stats.get('art534') if variant%3==0 else None
- label=[variant,n,focus,608,str(art),Path(art).stat().st_mtime_ns if art else 0]
+ label=[variant,n,focus,609,stats.get("points609"),str(art),Path(art).stat().st_mtime_ns if art else 0]
  plan=clock.get('plan601') if clock.get('style601')==label else None
  if width!=1080 and 'heads604' in stats:
   import hashlib
@@ -1110,7 +1231,7 @@ def motion601(files,seq,cuts,fit,stats,resolve,width,variant):
    try:
     path=entry[2]
     if path.stat().st_size==entry[3] and samples526(path)==n:
-     clock.update(style601=label,plan601=entry[1])
+     clock.update(style601=label,plan601=entry[1],layout609=entry[4])
      stats['ready604']=path
      return
    except (OSError,ValueError):pass
@@ -1120,15 +1241,16 @@ def motion601(files,seq,cuts,fit,stats,resolve,width,variant):
     with tempfile.TemporaryDirectory(dir=folder) as d:
      tmp=Path(d)/'silent.mp4'
      shutil.copyfile(path,tmp);tmp.replace(dest)
-    bank[variant]=(key,selected,dest,dest.stat().st_size)
+    bank[variant]=(key,selected,dest,dest.stat().st_size,clock.get('layout609',[]))
    except OSError:pass
   stats['store604']=store604
  if plan is None:
-  plan=photo608(art,variant,focus) if art else []
-  if plan:plan=plan[:max(2,int(np.ceil(n/45)))]
+  plan=photo608(art,variant,focus,stats.get("points609")) if art else []
+  if plan:plan=plan[:min(len(plan),max(1,n//12))]
   if not plan:plan=plan601(files,seq,cuts,fit,stats,resolve,variant,focus)
-  if variant==5:plan=plan[::-1]
-  clock.update(style601=label,plan601=plan)
+  layout=stats.get('layout609',[]) if plan and plan[0][0]!=-1 else []
+  if variant==5:plan=plan[::-1];layout=layout[::-1]
+  clock.update(style601=label,plan601=plan,layout609=layout)
  if not plan:
   record(stats,'Sem detalhe seguro. Mantido o processo original.')
   stats['noDetail601']=True
@@ -1154,7 +1276,8 @@ def motion601(files,seq,cuts,fit,stats,resolve,width,variant):
   crop=framing(cuts.get(f,'whole' if pair else fit))
   if variant%3==2:_,_,x,y,w,h0=plan[0]
   anchor=((x+w/2)/160,(y+h0/2)/160)
-  proc=video608(path,at,crop,take,width,pair,anchor,variant%3)
+  layout=clock.get('layout609',[])
+  proc=video608(path,at,crop,take,width,pair,anchor,variant%3,layout[k] if k<len(layout) else None)
   try:
    for i in range(take):
     check();data=proc.stdout.read(size)
