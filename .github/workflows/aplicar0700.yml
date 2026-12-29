@@ -1,0 +1,21 @@
+name: Aplicar alterações 0.7.0
+on:
+  push:
+    branches: [preparar-0700]
+permissions:
+  contents: write
+jobs:
+  aplicar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - run: |
+          set -eu
+          echo '29916b00dcc42647dc6c00fbd53e7444046db63a59e4aa6074aa9faaf0cc1fa6  editor-0.7.0.patch' | sha256sum -c -
+          cp editor-0.7.0.patch "$RUNNER_TEMP/changes.patch"
+          git switch --detach 8c0f546b031ec21771881cc32e03daf1dc12edc9
+          git apply --index "$RUNNER_TEMP/changes.patch"
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m '0.7.0 - Recortes 9x16, traço contínuo e evolução alinhada'
+          git push origin HEAD:refs/heads/candidato-0700
