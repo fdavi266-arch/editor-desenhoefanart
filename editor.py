@@ -731,7 +731,7 @@ def art609(p,stats):
     engine.check()
     tmp.replace(dest)
   path=dest
- stats.update(art534=str(path),points609=opts.get('points',[]),artKey534=(str(path),stamp(path)))
+ stats.update(art534=str(path),points609=opts.get('points',[]),zoom700=opts.get('zooms',[]),artKey534=(str(path),stamp(path)))
 
 def work(options):
  global result
@@ -2838,7 +2838,7 @@ def start546(d):
  if not all(path or proxy611(f) for f,path in inputs.items()) and not d.get('download'):raise ValueError('Confirme o uso temporário do Drive.')
  opts=preferences(up.cfg.get('prefs') or defaults)
  signature=timeline(True)
- key=hashlib.sha256(up.encode([current,signature,batch,613,projects[current].get("photo609"),resolved603(projects[current],d.get('intro601',{})),audio_id(audio),edit_signature()])).hexdigest()[:32]
+ key=hashlib.sha256(up.encode([current,signature,batch,700,projects[current].get("photo609"),resolved603(projects[current],d.get('intro601',{})),audio_id(audio),edit_signature()])).hexdigest()[:32]
  engine.stop.clear()
  state.update(busy=True,taskKind='video',taskLabel='Aberturas',progress=0,msg='Preparando comparação…')
  threading.Thread(target=compare546,args=(inputs,opts,signature,key,batch,resolved603(projects[current],d.get('intro601',{}))),daemon=True).start()
@@ -3914,7 +3914,9 @@ def act(op,d):
   p=projects[current];pts=d.get('points')
   if d.get('pid')!=current or not p.get('art534') or not isinstance(pts,list) or len(pts)>3:raise ValueError('Confira a imagem.')
   if not all(isinstance(pt,list) and len(pt)==2 and all(type(v) in (float,int) and 0<=v<=1 for v in pt) for pt in pts):raise ValueError('Ponto inválido.')
-  p['photo609']=dict(points=pts,correct=d.get('correct') is True and not p.get('digital528'))
+  zooms=d.get('zooms',[3]*len(pts))
+  if not isinstance(zooms,list) or len(zooms)!=len(pts) or not all(type(z) in (int,float) and 1<=z<=12 for z in zooms):raise ValueError('Zoom inválido.')
+  p['photo609']=dict(points=pts,zooms=zooms,correct=d.get('correct') is True and not p.get('digital528'))
   for preview in (p.get('preview'),p.get('basePreview')):
    if preview:
     preview['pending601']=True
@@ -4101,7 +4103,7 @@ class Handler(BaseHTTPRequestHandler):
   if self.path.split('?')[0]=='/'+token+'/photo609':
    p=projects.get(current,{})
    if p.get('art534') and not state['busy']:
-    try:return self.reply(engine.prepare609(p['art534'],'correct=1' in self.path and not p.get('digital528')),'image/png')
+    try:return self.reply(engine.prepare609(p['art534'],'correct=1' in self.path and not p.get('digital528'),full='full=1' in self.path),'image/png')
     except (OSError,ValueError,sp.SubprocessError):pass
    return self.send_error(404)
   if self.path.startswith('/'+token+'/voice/'):

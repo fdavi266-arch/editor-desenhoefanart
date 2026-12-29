@@ -14,6 +14,7 @@ for(const v of [el('film'),el('option')]){
 const c=el('detail609')
 c.getContext=()=>new Proxy({},{get(){return ()=>{}}})
 c.getBoundingClientRect=()=>({width:250,height:450,left:20,top:10})
+for(let i=0;i<3;i++)el('crop700'+i).getContext=c.getContext
 eval(s.slice(s.indexOf('let config609='),s.indexOf("for(const video of [screenPlayer,el('film')]){",s.indexOf('function showCaption()')))+`
 open609();image609.onload()
 c.setPointerCapture=()=>{}
@@ -21,7 +22,10 @@ for(let i=0;i<4;i++)c.onpointerdown({currentTarget:c,clientX:45+i*50,clientY:235
 c.onpointerdown({currentTarget:c,clientX:95,clientY:235})
 c.onpointermove({currentTarget:c,clientX:120,clientY:100})
 c.onlostpointercapture()
+c.onwheel({preventDefault(){},deltaY:-1})
+assert.deepEqual(bounds700({naturalWidth:3000,naturalHeight:4000},.5,.5,3),[1130,1344,738,1312])
 save609();showCaption()`)
+assert.deepEqual(saved.zooms,[3,3.2,3])
 assert.deepEqual(saved.points,[[.1,.5],[.4,.2],[.5,.5]])
 assert.deepEqual(tracks523.get(el('option')).track.cues.map(c=>[c.a,c.b]),[[0,1],[4,6]])
 assert.equal(tracks523.get(el('film')).track.cues.length,3)

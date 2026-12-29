@@ -19,7 +19,7 @@ def run():
   def ff(*args):sp.run([e.FF,'-loglevel','error','-filter_threads','1',*map(str,args)],check=True)
   ff('-f','lavfi','-i','color=white:s=3000x4000,drawgrid=w=210:h=265:t=9:c=black','-frames:v','1','-threads','1',art)
   boxes=e.photo608(art,0,None)
-  assert len(boxes)>=2 and boxes[0][4:]==[1080,1920],boxes
+  assert len(boxes)>=2 and all(720<=w<=1080 and w*16==h*9 for *_,w,h in boxes),boxes
   for width in [270,1080]:
    raw=e.still608(art,boxes[0][2:],width)
    assert len(raw)==width*(width*16//9)*3//2 and np.std(np.frombuffer(raw,'u1')[:width*width])>10

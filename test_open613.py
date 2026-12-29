@@ -23,7 +23,7 @@ def run():
    return ink,ink*(.3 if active else 0),empty,1280,720,ink,ink&(x==65)&active
   with patch.object(e,'probe601',side_effect=probe):
    shots=plan(state)
-   assert len(shots)>=2 and len(set(times))==len(times)==batch,(batch,shots,len(times))
+   assert len(shots)==1 and len(set(times))==len(times)==batch,(batch,shots,len(times))
    assert progress[-1]==batch
    assert plan(state)==shots and len(times)==batch
    assert not plan(state,2) # identical ink at every stage

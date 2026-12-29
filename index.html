@@ -625,15 +625,19 @@ video::cue(.h92){font-size:var(--hook92)}
 <label>Ritmo<select id="mode"><option value="pauses" selected>Uniforme sem pausas</option><option value="motion">Priorizar movimento</option><option value="uniform">Velocidade uniforme</option></select></label>
 <label id="paperControl" hidden>Priorizar traços que ficam na folha<select id="strength"><option value="off">Desligado · movimento original</option><option value="soft">Leve</option><option value="balanced" selected>Equilibrado</option><option value="strong">Forte · menos movimentos passageiros</option><option value="focus">Foco no desenho · reduzir gestos passageiros</option></select></label>
 <button id="photo609" hidden onclick="open609()">Escolher detalhes da abertura</button>
-<dialog id="photoBox609" style="max-width:min(94vw,820px)">
+<dialog id="photoBox609" style="width:min(90vw,900px);max-height:90vh;overflow:auto">
 <div class="top"><h2>Detalhes de Mistério</h2><button onclick="el('photoBox609').close()">Cancelar</button></div>
-<p>Clique em até três regiões na ordem desejada. Arraste um ponto para reposicionar. Sem marcações, a escolha é automática.</p>
+<p>Marque até três detalhes na ordem desejada. Arraste o ponto e use a roda do mouse para ajustar o zoom.</p>
 <div style="display:flex;gap:14px;align-items:center;justify-content:center">
 <div id="before609" hidden style="max-width:45%"><small>Original</small><img id="original609" style="display:block;max-width:100%;max-height:48vh;background:white"></div>
-<canvas id="detail609" style="width:auto;height:auto;max-width:100%;max-height:48vh;cursor:crosshair;touch-action:none;background:white;object-fit:contain"></canvas></div>
+<canvas id="detail609" style="width:auto;height:auto;max-width:100%;max-height:38vh;cursor:crosshair;touch-action:none;background:white;object-fit:contain"></canvas></div>
 <label id="treat609"><input type="checkbox" id="correct609" onchange="load609(true)"> Ajustar luz e corrigir perspectiva se detectar a folha</label>
-<small id="note609"></small>
-<div class="row"><button onclick="points609.pop();paint609()">Desfazer ponto</button><button onclick="points609=[];paint609()">Automático</button>
+<div class="row" id="frames700" style="justify-content:center;gap:16px">
+<div id="frame7000" hidden style="text-align:center"><canvas id="crop7000" width="162" height="288" style="height:16vh;background:white;cursor:pointer" onclick="active700=0;paint609()"></canvas>
+<label>Detalhe 1 <input type="range" min="1" max="12" step="0.1" id="zoom7000" style="width:96px" oninput="adjust700(0,this.value)"></label><small id="info7000"></small></div><div id="frame7001" hidden style="text-align:center"><canvas id="crop7001" width="162" height="288" style="height:16vh;background:white;cursor:pointer" onclick="active700=1;paint609()"></canvas>
+<label>Detalhe 2 <input type="range" min="1" max="12" step="0.1" id="zoom7001" style="width:96px" oninput="adjust700(1,this.value)"></label><small id="info7001"></small></div><div id="frame7002" hidden style="text-align:center"><canvas id="crop7002" width="162" height="288" style="height:16vh;background:white;cursor:pointer" onclick="active700=2;paint609()"></canvas>
+<label>Detalhe 3 <input type="range" min="1" max="12" step="0.1" id="zoom7002" style="width:96px" oninput="adjust700(2,this.value)"></label><small id="info7002"></small></div></div><small id="note609"></small>
+<div class="row"><button onclick="points609.pop();zooms700.pop();paint609()">Desfazer ponto</button><button onclick="points609=[];zooms700=[];paint609()">Automático</button>
 <button id="apply609" class="primary" onclick="save609()">Aplicar</button></div></dialog>
 <div class="top intro546"><div><b>Abertura inteligente</b><small id="selected546"></small></div><button onclick="compare546(0)">Comparar aberturas</button></div>
 <select hidden aria-label="Abertura inteligente" id="opening545"><option value="auto">Mistério</option><option value="alt">Traço em ação</option><option value="third">Evolução</option><option value="more1">Mistério II</option><option value="more2">Traço em ação II</option><option value="more3">Reverso</option><option value="off">Desligada</option><option value="legacy">Desligada · projeto anterior</option></select>
@@ -1344,16 +1348,25 @@ function studioPanel(d,op){
 }
 let lines524=[],center539=null
 const tracks523=new WeakMap()
-let config609={},points609=[],image609,owner609
+let config609={},points609=[],image609,owner609,zooms700=[],active700=0
+function adjust700(i,value){
+ if(!points609[i])return
+ active700=i;zooms700[i]=Math.max(1,Math.min(12,Math.round(Number(value)*10)/10));paint609()
+}
+function bounds700(pic,a,b,z){
+ const W=pic.naturalWidth,H=pic.naturalHeight,u=Math.max(1,Math.floor(Math.min(W/18,H/32)/z)),w=u*18,h=u*32
+ return [Math.floor(Math.max(0,Math.min(W-w,a*W-w/2))/2)*2,Math.floor(Math.max(0,Math.min(H-h,b*H-h/2))/2)*2,w,h]
+}
 function open609(){
  owner609=activeId
  points609=[...(config609.points||[])]
+ zooms700=points609.map((_,i)=>config609.zooms?.[i]||3);active700=0
  el('correct609').checked=!!config609.correct
  el('photoBox609').showModal()
  load609(false)
 }
 function load609(reset){
- if(reset)points609=[]
+ if(reset){points609=[];zooms700=[];active700=0}
  const fix=el('correct609').checked,c=el('detail609'),pic=image609=new Image()
  el('before609').hidden=!fix
  if(fix)el('original609').src=location.pathname+'/photo609'
@@ -1361,17 +1374,28 @@ function load609(reset){
  c.hidden=true;el('apply609').disabled=true;el('note609').textContent='Preparando imagem…'
  pic.onload=()=>{if(image609===pic){c.hidden=false;el('apply609').disabled=false;paint609()}}
  pic.onerror=()=>{if(image609===pic)el('note609').textContent='Confira o arquivo e tente novamente.'}
- pic.src=location.pathname+'/photo609?correct='+Number(fix)
+ pic.src=location.pathname+'/photo609?full=1&correct='+Number(fix)
 }
 function paint609(){
  const c=el('detail609'),pic=image609
  if(!pic?.naturalWidth)return
- c.width=pic.naturalWidth;c.height=pic.naturalHeight
+ const scale=Math.min(1,1100/Math.max(pic.naturalWidth,pic.naturalHeight))
+ c.width=Math.round(pic.naturalWidth*scale);c.height=Math.round(pic.naturalHeight*scale)
+ for(let i=0;i<3;i++)el('frame700'+i).hidden=i>=points609.length
+ active700=Math.max(0,Math.min(active700,points609.length-1))
  const ctx=c.getContext('2d')
- ctx.drawImage(pic,0,0)
+ ctx.drawImage(pic,0,0,c.width,c.height)
  ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='bold 22px Arial'
  points609.forEach(([a,b],i)=>{
-  const x=a*c.width,y=b*c.height
+  const x=a*c.width,y=b*c.height,z=zooms700[i]||3
+  const [l,t,w,h]=bounds700(pic,a,b,z),thumb=el('crop700'+i)
+  ctx.lineWidth=4;ctx.strokeStyle='#111';ctx.strokeRect(l*scale,t*scale,w*scale,h*scale)
+  ctx.lineWidth=i===active700?2:1;ctx.strokeStyle='white';ctx.strokeRect(l*scale,t*scale,w*scale,h*scale)
+  const g=thumb.getContext('2d')
+  g.clearRect(0,0,162,288);g.drawImage(pic,l,t,w,h,0,0,162,288)
+  el('zoom700'+i).value=z
+  el('info700'+i).textContent=z.toFixed(1)+'× · '+w+' × '+h+' · '+(w>=1134?'Nítido':w>=720?'Ampliação leve':'Pode perder nitidez')
+  thumb.style.outline=i===active700?'2px solid currentColor':'none'
   ctx.beginPath();ctx.arc(x,y,19,0,Math.PI*2);ctx.fillStyle='#101010';ctx.fill();ctx.strokeStyle='white';ctx.lineWidth=3;ctx.stroke();ctx.fillStyle='white';ctx.fillText(i+1,x,y)
  })
  el('note609').textContent=points609.length?points609.length+' de 3 detalhes · Ajustar a perspectiva redefine os pontos.':'Seleção automática'
@@ -1386,7 +1410,7 @@ el('detail609').onpointerdown=e=>{
  let i=points609.findIndex(([x,y])=>Math.hypot((x-pt[0])*r.width,(y-pt[1])*r.height)<16)
  if(i<0)i=points609.length
  if(i>=3)return
- drag612=i;e.currentTarget.setPointerCapture(e.pointerId)
+ active700=i;zooms700[i]??=3;drag612=i;e.currentTarget.setPointerCapture(e.pointerId)
  points609[i]=pt;paint609()
 }
 el('detail609').onpointermove=e=>{
@@ -1394,10 +1418,14 @@ el('detail609').onpointermove=e=>{
  points609[drag612]=pos612(e);paint609()
 }
 el('detail609').onlostpointercapture=()=>{drag612=null}
+el('detail609').onwheel=e=>{
+ if(!points609.length)return
+ e.preventDefault();adjust700(active700,zooms700[active700]-Math.sign(e.deltaY)*.2)
+}
 function save609(){
  if(!image609?.naturalWidth||owner609!==activeId)return
  el('photoBox609').close()
- send('photo609',{pid:owner609,points:points609,correct:el('correct609').checked})
+ send('photo609',{pid:owner609,points:points609,zooms:zooms700,correct:el('correct609').checked})
 }
 function captions523(video,rows,top,scale,color,opening=false){
  const enabled=capValid&&(opening||!burned)&&el('capOn').checked&&rows.length>0

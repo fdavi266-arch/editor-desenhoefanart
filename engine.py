@@ -867,7 +867,12 @@ def probe601(path,at,crop,digital):
  if (move>38).mean()>.22:return
  motion=np.clip(move.mean(0)-2,0,26)/26
  tip=contact612(gray,skin)
- return valid,motion.astype(np.float32),skin.mean(0,dtype=np.float32),sw,sh,strong,tip
+ # Pick a real, unobstructed instant for the three still stages.
+ yy,xx=np.where(valid)
+ l,r=np.percentile(xx,[4,96]).astype(int);t,b=np.percentile(yy,[4,96]).astype(int)
+ coverage=skin[:,t:b+1,l:r+1].mean((1,2))
+ clean=int(np.argmin(coverage))
+ return valid,motion.astype(np.float32),skin.mean(0,dtype=np.float32),sw,sh,strong,tip,round((clean+.5)*15),float(coverage[clean])
 
 def align609(ref,cur,aspect):
  # Match persistent lines, testing small rigid transforms on the preview only.
@@ -896,7 +901,7 @@ def layout609(selected,memo,mode):
  for j,t,*_ in selected:
   sample=next((v for (i,k,_),v in memo.items() if i==j and k==t),None)
   if sample is None:return []
-  ink,_,skin,sw,sh,strong,_=sample
+  ink,_,skin,sw,sh,strong,_=sample[:7]
   ratio=sw/sh
   y,x=np.where(ink&(skin<.28))
   # Only trim side space beyond the detected strokes. Preserve the original
@@ -966,7 +971,7 @@ def search613(files,seq,cuts,fit,stats,resolve,variant,focus,memo,fractions,leve
    try:memo[key]=probe601(locate(f),at,crop,digital)
    except (ValueError,OSError,sp.SubprocessError):memo[key]=None
   if memo[key] is None:continue
-  ink,motion,skin,sw,sh,strong,tip=memo[key]
+  ink,motion,skin,sw,sh,strong,tip=memo[key][:7]
   ys,xs=np.where(ink)
   t,b=np.percentile(ys,[3,97]);l,r=np.percentile(xs,[3,97])
   # Limit both the span and the fraction of all detected lines in a shot.
@@ -1041,7 +1046,11 @@ def search613(files,seq,cuts,fit,stats,resolve,variant,focus,memo,fractions,leve
    bytime[j,at]=v
   stages=[]
   for (j,at),v in sorted(bytime.items()):
-   ink,_,skin,_,_,strong,_=next(val for (i,t,_),val in memo.items() if i==j and t==at)
+   probe=next(val for (i,t,_),val in memo.items() if i==j and t==at)
+   ink,_,skin,_,_,strong,_=probe[:7]
+   if len(probe)>8:
+    if probe[8]>.12:continue
+    v=(v[0]-40*probe[8],*v[1:])
    amount=float(((ink.astype(float)+strong)*(skin<.25)).sum())
    stages.append((amount,v))
   # Keep separate early, middle and late pools, bounded even for 72 probes.
@@ -1061,12 +1070,60 @@ def search613(files,seq,cuts,fit,stats,resolve,variant,focus,memo,fractions,leve
     if b-a<max(15-level*2,a*(.14-.02*level)) or v[3]-u[3]<.1:return False
     if u[2][0]==v[2][0] and v[2][1]-u[2][1]<30:return False
    return True
-  groups=(g for g in itertools.combinations(stages,max(3,minimum)) if valid(g))
+  groups=(g for g in itertools.combinations(stages,3) if valid(g))
   best=max(groups,key=lambda g:sum(v[0] for _,v in g)+12*(g[-1][1][3]-g[0][1][3])+6*(1-g[0][0]/g[-1][0]),default=None)
   if not best:return []
-  selected=[v[2] for _,v in best]
+  selected=[v[2][:] for _,v in best]
+  # Normalize the size of the ink envelope, using the same upper-body
+  # framing for all three phases. Hold a single clean observation per stage.
+  layouts=[]
+  for box in selected:
+   j,t=box[:2]
+   probe=next(val for (i,k,_),val in memo.items() if i==j and k==t)
+   ys,xs=np.where(probe[0]&(probe[2]<.28))
+   if len(xs)<25:return []
+   l,r=np.percentile(xs,[3,97])/160;top,bottom=np.percentile(ys,[3,97])/160
+   height=float(bottom-top)
+   if height<.31:return []
+   cy=float(top+.39*height);cx=float((l+r)/2)
+   portion=min(.86,max(.36,height*.79))
+   aspect=probe[3]/probe[4]
+   ratio=9/16/(.65 if str(files[j]) in pairs else 1)
+   span=min(.94,max(.36/aspect,portion*ratio/aspect))
+   layouts.append([span,cx-.5,cy-.5,0,portion])
+   if len(probe)>7:box[1]+=probe[7]
+  stats['layout609']=layouts
+  return selected
+ elif mode==1:
+  # One uninterrupted recording, with enough material through the cue.
+  take=round(seconds*30)
+  ranked=sorted((v for v in options if v[1]>0 and v[2][1]+take<=seq[v[2][0]][-1]+1),
+                key=lambda v:v[0]+min(.55,v[1])*20,reverse=True)
+  tried=set();approved=[]
+  evidence=stats.setdefault('activity700',{})
+  for v in ranked:
+   box=v[2];j,t=box[:2]
+   if (j,t) in tried:continue
+   tried.add((j,t))
+   if stats.get('verify700'):
+    if (j,t) not in evidence:
+     if len(evidence)>=10:continue
+     f=files[j];crop=framing(cuts.get(f,'whole' if str(f) in pairs else fit))
+     evidence[j,t]=activity700(locate(f),t,crop,take,str(f) in pairs)
+    score=evidence[j,t]
+    if score<.32:continue
+   else:score=1
+   approved.append((score,v))
+   if score>=.8 or len(approved)>=3:break
+  if not approved:return []
+  box=max(approved,key=lambda q:q[0])[1][2]
+  j,t=box[:2]
+  probe=next(val for (i,k,_),val in memo.items() if i==j and k==t)
+  ratio=9/16/(.65 if str(files[j]) in pairs else 1)
+  span=min(.88,max(.50,.82*ratio)/(probe[3]/probe[4]))
+  stats['layout609']=[[span,0,0,0,.82]]
+  return [box]
  else:
-  if mode==1:options=[v for v in options if v[1]>0]
   selected=[]
   while len(selected)<desired and options:
    pool=unused()
@@ -1074,8 +1131,6 @@ def search613(files,seq,cuts,fit,stats,resolve,variant,focus,memo,fractions,leve
    selected.append(pick(pool,mode==1))
   if len(selected)<minimum:return []
  layout=layout609(selected,memo,mode)
- if mode==2 and layout and not all(layout):
-  layout=[[layout[0][0],0,0,0] for _ in selected]
  # Keep the contact/detail central and reduce side margins. For evolution
  # lock the lens across shots. Derive limits from the real aspect ratio.
  for q,(j,t,*_) in zip(layout,selected):
@@ -1092,8 +1147,6 @@ def search613(files,seq,cuts,fit,stats,resolve,variant,focus,memo,fractions,leve
    if height<.48-.035*level:return []
    fraction=min(fraction,height*.88)
   q.append(fraction)
- if mode==2:
-  for q in layout:q[4]=min(row[4] for row in layout)
  stats['layout609']=layout
  return selected
 
@@ -1151,14 +1204,21 @@ def photo_filter609(path):
  lift=min(.055,max(0,(242-white)/510))
  return vf+f"curves=all='0/0 0.5/{.5+lift*.6:.4f} 0.85/{.85+lift:.4f} 1/1',"
 
-def prepare609(path,correct,output=None):
+def prepare609(path,correct,output=None,full=False):
  vf=photo_filter609(path) if correct else ''
- if not output:vf+='scale=900:900:force_original_aspect_ratio=decrease:flags=area,'
+ if not output and not full:vf+='scale=900:900:force_original_aspect_ratio=decrease:flags=area,'
  cmd=[FF,'-v','error','-threads','2','-filter_threads','1','-i',str(path),'-vf',vf+'format=rgba','-frames:v','1','-threads:v','1','-c:v','png','-compression_level','2']
  cmd+=['-y',str(output)] if output else ['-f','image2pipe','-']
  return sp.check_output(cmd,stderr=sp.DEVNULL,timeout=60,creationflags=getattr(sp,'CREATE_NO_WINDOW',0))
 
-def photo608(path,variant,focus,points=None):
+def box700(sw,sh,px,py,zoom):
+ units=max(1,int(min(sw/18,sh/32)/zoom))
+ w,h=18*units,32*units
+ x=max(0,min(sw-w,int(px*sw-w/2)))//2*2
+ y=max(0,min(sh-h,int(py*sh-h/2)))//2*2
+ return [-1,0,x,y,w,h]
+
+def photo608(path,variant,focus,points=None,zooms=None):
  # Detect contrast on a thumbnail, but crop the original after EXIF rotation.
  p=sp.run([FF,'-hide_banner','-threads','2','-filter_threads','1','-i',str(path),
   '-vf','showinfo=checksum=0,scale=240:240:flags=area,format=rgba','-frames:v','1','-threads:v','1','-f','rawvideo','-'],
@@ -1171,22 +1231,16 @@ def photo608(path,variant,focus,points=None):
  edge=np.maximum(abs(np.diff(g,axis=0,prepend=g[:1])),abs(np.diff(g,axis=1,prepend=g[:,:1])))
  edge[:10]=edge[-10:]=0;edge[:,:10]=edge[:,-10:]=0
  edge=np.clip(edge-12,0,90)
- if min(sw,sh)<360 or (not points and (edge>0).sum()<40):return []
- w=min(1080,sw//4*2);h=min(1920,sh//3*2)
- # Bound detail size by the footprint of the drawing, not the page.
+ if points and min(sw,sh)>=32:
+  return [box700(sw,sh,px,py,zooms[i] if zooms and i<len(zooms) else 3) for i,(px,py) in enumerate(points)]
+ if min(sw,sh)<360:return []
  ys,xs=np.where(edge>5)
  if len(xs)<40:return []
  left,right=np.percentile(xs,[3,97]);top,bottom=np.percentile(ys,[3,97])
- # Preserve native pixels. For a compact figure cut a smaller window,
- # centered on the ink, without upscaling it in still608.
- w=min(w,max(2,int((right-left+1)*sw*.49/480)*2))
- coverage=(right-left+1)/240
- # A broad drawing can fill the height while still hiding most of its width.
- vertical=.38+.18*float(np.clip((coverage-.62)/.20,0,1))
- h=min(h,max(2,int((bottom-top+1)*sh*vertical/480)*2))
- if min(w,h)<96:return []
- if points:
-  return [[-1,0,int(np.clip(px*sw-w/2,0,sw-w))//2*2,int(np.clip(py*sh-h/2,0,sh-h))//2*2,w,h] for px,py in points]
+ # Favor isolated details, cap automatic magnification on lower-res sources.
+ target=min((right-left+1)*sw*.32/240,(bottom-top+1)*sh*.31*9/(240*16))
+ units=int(min(sw/18,sh/32,60,max(min(40,sh/64,sw/36),target/18)))
+ w,h=units*18,units*32
  # Prefer crisp distributed lines over noise, broad shadows or a single page edge.
  edge*=np.minimum(1,edge/32)
  edge[:18]*=.35;edge[-18:]*=.35;edge[:,:18]*=.35;edge[:,-18:]*=.35
@@ -1196,7 +1250,7 @@ def photo608(path,variant,focus,points=None):
  for y in range(0,241-hh,5):
   for x in range(0,241-ww,5):
    area=edge[y:y+hh,x:x+ww]
-   if not .055*total<=area.sum()<=.42*total:continue
+   if not .018*total<=area.sum()<=.50*total:continue
    center=area[hh//4:3*hh//4,ww//4:3*ww//4]
    if not center.size or center.sum()<.14*area.sum() or (area>4).mean()<.028:continue
    cx=(x+ww/2)/240;cy=(y+hh/2)/240
@@ -1212,6 +1266,30 @@ def photo608(path,variant,focus,points=None):
   result.append([-1,0,x,y,w,h])
   if len(result)==3:break
  return result
+
+def photo700(path,box,width,take):
+ x,y,w,h=box
+ # Decode once, composite transparency onto white, then ease into the
+ # chosen region. A 2x working raster reduces rounding jitter.
+ vf=f'format=rgba,crop={w}:{h}:{x}:{y},scale={width*2}:{width*32//9}:flags=lanczos,format=rgba'
+ raw=sp.check_output([FF,'-v','error','-threads','2','-filter_threads','1','-i',str(path),'-vf',vf,'-frames:v','1','-threads:v','1','-f','rawvideo','-'],timeout=30,creationflags=getattr(sp,'CREATE_NO_WINDOW',0))
+ a=np.frombuffer(raw,'u1').reshape(-1,4)
+ rgb=np.empty((len(a),3),'u1')
+ for start in range(0,len(a),65536):
+  row=a[start:start+65536].astype('uint16')
+  rgb[start:start+len(row)]=255-((255-row[:,:3])*row[:,3:4]+127)//255
+ zoom=f"1+0.025*(1-cos(PI*on/{max(1,take-1)}))"
+ vf=f"zoompan=z='{zoom}':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d={take}:s={width}x{width*16//9}:fps=30,format=yuv420p"
+ proc=launch(['-v','error','-filter_threads',1,'-f','rawvideo','-pix_fmt','rgb24','-s',f'{width*2}x{width*32//9}','-i','pipe:0','-vf',vf,'-frames:v',take,'-threads:v',1,'-f','rawvideo','-'],stdin=sp.PIPE,stdout=sp.PIPE,stderr=sp.DEVNULL)
+ try:
+  proc.stdin.write(memoryview(rgb));proc.stdin.close()
+  for i in range(take):
+   check();data=proc.stdout.read(width*(width*16//9)*3//2)
+   if len(data)!=width*(width*16//9)*3//2:raise ValueError('Falha ao animar o detalhe.')
+   yield data
+ finally:
+  if proc.poll() is None:proc.kill()
+  proc.wait()
 
 def still608(path,box,width):
  x,y,w,h=box
@@ -1269,6 +1347,20 @@ def track608(gray,anchor,digital,span=.88):
   trail.append(pos.copy())
  return np.asarray(trail)
 
+def activity700(path,at,crop,take,digital):
+ check()
+ vf=crop+'fps=6,scale=160:160:flags=area,format=rgb24'
+ try:
+  raw=sp.check_output([FF,'-v','error','-threads','2','-filter_threads','1','-ss',str(at/30),'-i',str(path),'-an','-vf',vf,'-frames:v',str(max(3,(take+4)//5)),'-threads:v','1','-f','rawvideo','-'],timeout=20,stderr=sp.DEVNULL,creationflags=getattr(sp,'CREATE_NO_WINDOW',0))
+ except (sp.SubprocessError,OSError):return 0
+ a=np.frombuffer(raw,'u1').reshape(-1,160,160,3).astype('float32')
+ if len(a)<max(3,take//5):return 0
+ gray=a.mean(3);skin=(a[:,:,:,0]-a[:,:,:,2]>26)&(a[:,:,:,0]>75)
+ if digital:skin.fill(False)
+ marks=[1<=contact612(gray[i:i+3],skin[i:i+3]).sum()<500 for i in range(len(a)-2)]
+ if not any(marks[:3]):return 0
+ return float(np.mean([any(group) for group in np.array_split(marks,min(6,len(marks)))]))
+
 def camera608(path,at,crop,take,anchor,digital,span):
  vf=crop+'fps=10,scale=160:160:flags=area,format=gray'
  try:
@@ -1320,7 +1412,7 @@ def motion601(files,seq,cuts,fit,stats,resolve,width,variant):
  stats['head601']=n
  focus=stats.get('focus601')
  art=stats.get('art534') if variant%3==0 else None
- label=[variant,n,focus,613,stats.get("points609"),str(art),Path(art).stat().st_mtime_ns if art else 0]
+ label=[variant,n,focus,700,stats.get("zoom700"),stats.get("points609"),str(art),Path(art).stat().st_mtime_ns if art else 0]
  picked=stats.get('hook611',{})
  if picked.get('style601')==label:
   clock.update(style601=label,plan601=picked['plan601'],layout609=picked.get('layout609') or [])
@@ -1348,7 +1440,8 @@ def motion601(files,seq,cuts,fit,stats,resolve,width,variant):
    except OSError:pass
   stats['store604']=store604
  if plan is None:
-  plan=photo608(art,variant,focus,stats.get("points609")) if art else []
+  stats["verify700"]=True
+  plan=photo608(art,variant,focus,stats.get("points609"),stats.get("zoom700")) if art else []
   if plan:plan=plan[:min(len(plan),max(1,n//12))]
   if not plan and not (art and stats.get("points609")):plan=plan601(files,seq,cuts,fit,stats,resolve,variant,focus)
   layout=stats.get('layout609',[]) if plan and plan[0][0]!=-1 else []
@@ -1369,26 +1462,29 @@ def motion601(files,seq,cuts,fit,stats,resolve,width,variant):
   check()
   take=n*(k+1)//len(plan)-offset
   if j==-1:
-   data=still608(art,(x,y,w,h0),width)
-   pointer=stream.tell() if stream else data
-   if stream:stream.write(data)
-   for i in range(take):
-    frames[length-offset]=pointer;offset+=1
+   for data in photo700(art,(x,y,w,h0),width,take):
+    if stream:
+     frames[length-offset]=stream.tell();stream.write(data)
+    else:frames[length-offset]=data
+    offset+=1
    continue
   f=files[j];pair=stats.get('pairs531',{}).get(str(f))
   path=resolve(f) if resolve else f
   if pair and hasattr(resolve,'paired533'):pair=resolve.paired533(f,pair)
   crop=framing(cuts.get(f,'whole' if pair else fit))
-  if variant%3==2:_,_,x,y,w,h0=plan[0]
   anchor=((x+w/2)/160,(y+h0/2)/160)
   layout=clock.get('layout609',[])
-  proc=video608(path,at,crop,take,width,pair,anchor,variant%3,layout[k] if k<len(layout) else None)
+  freeze=variant%3==2
+  if freeze:anchor=(.5,.5)
+  proc=video608(path,at,crop,1 if freeze else take,width,pair,anchor,variant%3,layout[k] if k<len(layout) else None)
   try:
    for i in range(take):
-    check();data=proc.stdout.read(size)
+    check()
+    if not freeze or i==0:data=proc.stdout.read(size)
     if len(data)!=size:raise ValueError('Trecho curto demais para a abertura. Reduza a duração ou escolha outra região.')
     if stream:
-     frames[length-offset]=stream.tell();stream.write(data)
+     if not freeze or i==0:pointer=stream.tell();stream.write(data)
+     frames[length-offset]=pointer
     else:frames[length-offset]=data
     offset+=1
    if proc.wait(timeout=15):raise ValueError('Falha na leitura do detalhe.')
