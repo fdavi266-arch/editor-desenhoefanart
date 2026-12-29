@@ -1,0 +1,427 @@
+diff --git a/VERSION b/VERSION
+index faef31a..39e898a 100644
+--- a/VERSION
++++ b/VERSION
+@@ -1 +1 @@
+-0.7.0
++0.7.1
+diff --git a/editor.py b/editor.py
+index 6bb589a..9b91936 100644
+--- a/editor.py
++++ b/editor.py
+@@ -775,4 +775,6 @@ def work(options):
+    if not stamp(Path(art)):raise ValueError('Localize o desenho final ou retire a imagem.')
+    art609(projects[current],stats)
++   opts701=projects[current].get('finish701',{})
++   stats.update(original701=str(art),finish701=opts701,artKey534=(701,str(art),stamp(Path(art)),opts701,stats['digital600']))
+   if options['quality']=='preview':
+    stats.update(partial=partial526,previewCache=session549()/'parts526',heads604=intro_cache604())
+@@ -816,5 +818,5 @@ def work(options):
+     # A rebuilt preview has its own audio and replaces the previous visual mix.
+     projects[current].pop('mix',None)
+-    projects[current]['preview']=dict(frames603=round(stats["seconds601"]*30),layout602=True,layout600=True,layout549=True,selection=521,clock534=stats.get('clock534'),sound=audio_id(track),ids=[row[:n] for row,n in zip(stats['ids'],stats['segments'])],path=str(result),stamp=stamp(result),timeline=timeline(),seconds=count/30,segments=stats.get('segments',[]))
++    projects[current]['preview']=dict(layout701=True,frames603=round(stats["seconds601"]*30),layout602=True,layout600=True,layout549=True,selection=521,clock534=stats.get('clock534'),sound=audio_id(track),ids=[row[:n] for row,n in zip(stats['ids'],stats['segments'])],path=str(result),stamp=stamp(result),timeline=timeline(),seconds=count/30,segments=stats.get('segments',[]))
+     saveproject()
+    state.update(msg='Conferindo a montagem e o áudio…')
+@@ -2777,4 +2779,5 @@ def resolved603(p,d=None):
+ def pending603(p,prev):
+  if not prev:return False
++ if p.get('art534') and not prev.get('layout701') and (p.get('prefs') or {}).get('ending',4):return True
+  if prev.get('pending601') or not prev.get('layout602'):return True
+  if (p.get('prefs') or {}).get('opening545') not in engine.OPENINGS546:return False
+@@ -3911,4 +3914,12 @@ def act(op,d):
+   threading.Thread(target=record528,args=(bool(d.get('mic')),projects[current].get('area540')),daemon=True).start();return
+  if state['busy']:return
++ if op=='finish701':
++  p=projects[current];rect=d.get('rect')
++  if d.get('pid')!=current or not p.get('art534') or d.get('art')!=Path(p['art534']).name:raise ValueError('Abra novamente a imagem final.')
++  if rect is not None and not (isinstance(rect,list) and len(rect)==4 and all(type(v) in (int,float) and 0<=v<=1 for v in rect) and rect[2]-rect[0]>=.04 and rect[3]-rect[1]>=.04):raise ValueError('Confira os limites da folha.')
++  p['finish701']=dict(rect=rect,correct=d.get('correct') is True,motion=d.get('motion') is True)
++  for item in (p.get('preview'),p.get('basePreview')):
++   if item:item['pending601']=True
++  result=None;saveproject();state.update(msg='Encerramento salvo. Gere a prévia para conferir.');return
+  if op=='photo609':
+   p=projects[current];pts=d.get('points')
+@@ -3936,5 +3947,5 @@ def act(op,d):
+    projects[current].setdefault('imports549',{})[str(path)]=stamp(path)
+   else:projects[current].pop('art534',None)
+-  projects[current].pop('photo609',None)
++  projects[current].pop('photo609',None);projects[current].pop('finish701',None)
+   result=None;saveproject();state.update(msg='Desenho final atualizado. Gere a prévia novamente.');return
+  if op in ('verify534','recover533','split533','tail533','align533'):action533(op,d);return
+@@ -4101,4 +4112,12 @@ class Handler(BaseHTTPRequestHandler):
+    if '?small=' in self.path and not custom_icon():return self.reply(icon_file(HORNET_FACE),'image/x-icon')
+    return self.reply(appicon(self.path.endswith('=white')),'image/png')
++  if self.path.split('?')[0]=='/'+token+'/finish701':
++   p=projects.get(current,{})
++   if p.get('art534') and not state['busy']:
++    try:
++     rect,png=engine.preview701(p['art534'],p.get('digital528',False),'correct=1' in self.path)
++     return self.reply(json.dumps(dict(rect=rect,image=base64.b64encode(png).decode())).encode(),'application/json')
++    except (OSError,ValueError,sp.SubprocessError):pass
++   return self.send_error(404)
+   if self.path.split('?')[0]=='/'+token+'/photo609':
+    p=projects.get(current,{})
+@@ -4169,5 +4188,5 @@ class Handler(BaseHTTPRequestHandler):
+    except Exception as e:state.update(msg=str(e))
+    pump()
+-   res=dict(state,photo609=projects[current].get('photo609',{}),area540=projects[current].get('area540'),art534=Path(projects[current].get('art534','')).name,recovery533=rows533(),last529=projects[current].get('capture529',''),digital528=projects[current].get('digital528',False),studio=studio_state(),perf=dict(renderGPU=up.cfg.get('render517',False),fastTemp=up.cfg.get('fastTemp514',False),idle=up.cfg.get('idle514',True),gpu=up.cfg.get('gpu514',False),proxy=up.cfg.get('proxy611',True),keep=up.cfg.get('keep611',True),preparing=proxyLabel611 or idleLabel),archive=archive_panel(),sync=dict(active=dict(activeJob),eco=engine.economical()),aiSeconds=int(time.monotonic()-state['aiStarted']) if state.get('aiStarted') else None,keyAccepted=keyAccepted,ai=ai_panel(),current=current,rev=revision,outputID=hashlib.sha256(str(result).encode()).hexdigest()[:20] if result else '',projects=[dict(**summary(p),digital=bool(p.get("digital528")),id=i,cover=cover(p),name=p['name'],final600=bool(result and str(result)==p.get('final525')),finished=p['finished'],count=len(p.get('clips',[]))) for i,p in projects.items()],savedIcon=icon.is_file(),icon=icon.stat().st_mtime_ns if custom_icon() else 0,dark=up.cfg.get("dark",False),window=up.cfg.get("window",True),meta=[dict(meta.get(f,{}),duo531=panel531(f),rect=cuts.get(f),bytes=(stamps.get(f) or [0])[0],driveStatus=drive_status(f),proxy611=bool(proxy611(f)),temporary=drive_ready(f) and not source(f),copies='Cópia no PC' if durable(f) else '',missing=not source(f)) for f in files],updates=up.status(),files=[f.name for f in files],audio=audio.name if audio else '',folder=str(target() if files else folder or 'Pasta do primeiro vídeo'),ready=bool(result))
++   res=dict(state,finish701=projects[current].get('finish701',{}),photo609=projects[current].get('photo609',{}),area540=projects[current].get('area540'),art534=Path(projects[current].get('art534','')).name,recovery533=rows533(),last529=projects[current].get('capture529',''),digital528=projects[current].get('digital528',False),studio=studio_state(),perf=dict(renderGPU=up.cfg.get('render517',False),fastTemp=up.cfg.get('fastTemp514',False),idle=up.cfg.get('idle514',True),gpu=up.cfg.get('gpu514',False),proxy=up.cfg.get('proxy611',True),keep=up.cfg.get('keep611',True),preparing=proxyLabel611 or idleLabel),archive=archive_panel(),sync=dict(active=dict(activeJob),eco=engine.economical()),aiSeconds=int(time.monotonic()-state['aiStarted']) if state.get('aiStarted') else None,keyAccepted=keyAccepted,ai=ai_panel(),current=current,rev=revision,outputID=hashlib.sha256(str(result).encode()).hexdigest()[:20] if result else '',projects=[dict(**summary(p),digital=bool(p.get("digital528")),id=i,cover=cover(p),name=p['name'],final600=bool(result and str(result)==p.get('final525')),finished=p['finished'],count=len(p.get('clips',[]))) for i,p in projects.items()],savedIcon=icon.is_file(),icon=icon.stat().st_mtime_ns if custom_icon() else 0,dark=up.cfg.get("dark",False),window=up.cfg.get("window",True),meta=[dict(meta.get(f,{}),duo531=panel531(f),rect=cuts.get(f),bytes=(stamps.get(f) or [0])[0],driveStatus=drive_status(f),proxy611=bool(proxy611(f)),temporary=drive_ready(f) and not source(f),copies='Cópia no PC' if durable(f) else '',missing=not source(f)) for f in files],updates=up.status(),files=[f.name for f in files],audio=audio.name if audio else '',folder=str(target() if files else folder or 'Pasta do primeiro vídeo'),ready=bool(result))
+    try:self.reply(json.dumps(res).encode(),'application/json')
+    finally:
+diff --git a/engine.py b/engine.py
+index 8d12979..bd9a5a4 100644
+--- a/engine.py
++++ b/engine.py
+@@ -555,6 +555,7 @@ class Compose534:
+   if self.art is not None and left<=self.end:
+    step=self.end-left+1
+-   if step>=8:return self.art
+-   return ((buf.astype('uint16')*(8-step)+np.frombuffer(self.art,'u1').astype('uint16')*step)//8).astype('uint8')
++   still=self.art(step) if callable(self.art) else self.art
++   if step>=8:return still
++   return ((buf.astype('uint16')*(8-step)+np.frombuffer(still,'u1').astype('uint16')*step)//8).astype('uint8')
+   return buf
+ 
+@@ -1164,5 +1165,5 @@ class Head601(dict):
+   return self.stream.read(self.size)
+ 
+-def sheet609(rgb):
++def sheet609(rgb,partial=False):
+  # Work on a small luminance mask, reject ambiguous corners and full-frame whites.
+  lum=rgb.astype('float32').mean(2)
+@@ -1180,16 +1181,20 @@ def sheet609(rgb):
+  if max(abs(a[0]-c[0]),abs(b[0]-d[0]),abs(a[1]-b[1]),abs(c[1]-d[1]))>.21:return None
+  # A corner must be backed by paper along both edges, not an isolated reflection.
++ weak=0
+  for start,end in ((a,b),(c,d),(a,c),(b,d)):
+   edge=start+(end-start)*np.linspace(.05,.95,32)[:,None]
+   pts=np.clip((edge*.94+np.mean(corners,axis=0)*.06)*side,0,side-1).astype(int)
+-  if mask[pts[:,1],pts[:,0]].mean()<.77:return None
++  ratio=mask[pts[:,1],pts[:,0]].mean()
++  if ratio<.77:
++   if not partial or weak or ratio<.4:return None
++   weak+=1
+  return corners
+ 
+-def photo_filter609(path):
++def photo_filter609(path,lighting=True,partial=False):
+  cmd=[FF,'-hide_banner','-threads','2','-filter_threads','1','-i',str(path),'-vf','showinfo=checksum=0,scale=320:320:flags=area,format=rgb24','-frames:v','1','-threads:v','1','-f','rawvideo','-']
+  obs=sp.run(cmd,capture_output=True,check=True,timeout=30,creationflags=getattr(sp,'CREATE_NO_WINDOW',0))
+  raw=np.frombuffer(obs.stdout,'u1').reshape(320,320,3)
+  m=re.search(rb'Parsed_showinfo[^\n]*\bs:(\d+)x(\d+)',obs.stderr)
+- corners=sheet609(raw)
++ corners=sheet609(raw,partial)
+  vf=''
+  if m and corners:
+@@ -1203,4 +1208,5 @@ def photo_filter609(path):
+  white=float(np.percentile(raw.mean(2),90))
+  lift=min(.055,max(0,(242-white)/510))
++ if not lighting or not lift:return vf
+  return vf+f"curves=all='0/0 0.5/{.5+lift*.6:.4f} 0.85/{.85+lift:.4f} 1/1',"
+ 
+@@ -1268,9 +1274,78 @@ def photo608(path,variant,focus,points=None,zooms=None):
+  return result
+ 
+-def photo700(path,box,width,take):
++def framing701(path,digital=False,correct=True):
++ # Detect paper on a thumbnail. Keep all geometry in the corrected coordinate
++ # system so manual bounds match the same original in preview and export.
++ vf=photo_filter609(path,partial=True) if correct and not digital else ''
++ args=[FF,'-hide_banner','-threads','2','-filter_threads','1','-i',str(path),'-vf',vf+'showinfo=checksum=0,format=rgba,scale=480:480:flags=area,format=rgba','-frames:v','1','-threads:v','1','-f','rawvideo','-']
++ info=sp.run(args,capture_output=True,check=True,timeout=45,creationflags=getattr(sp,'CREATE_NO_WINDOW',0))
++ m=re.search(rb'Parsed_showinfo[^\n]*\bs:(\d+)x(\d+)',info.stderr)
++ if not m:raise ValueError('Não consegui medir a imagem final.')
++ sw,sh=map(int,m.groups())
++ if min(sw,sh)<4:raise ValueError('Imagem final muito pequena.')
++ a=np.frombuffer(info.stdout,'u1').reshape(480,480,4).astype('float32')
++ rgb=255-(255-a[:,:,:3])*a[:,:,3:4]/255
++ gray=rgb.mean(2)
++ if digital or a[:,:,3].mean()<240:
++  mark=rgb.min(2)<246
++ else:
++  # Strokes are darker than neighbouring paper. Reject coloured fingers,
++  # broad shadows and edge clutter, but retain slender pencil extremities.
++  neutral=np.ptp(rgb,axis=2)<33
++  mark=np.zeros_like(gray,bool)
++  for axis in (0,1):
++   mark|=np.minimum(np.roll(gray,5,axis),np.roll(gray,-5,axis))>gray+10
++  mark&=neutral
++  mark[:7]=False;mark[-7:]=False;mark[:,:7]=False;mark[:,-7:]=False
++  mark&=sum(np.roll(mark,(i,j),(0,1)).astype('uint8') for i in (-1,0,1) for j in (-1,0,1))>=3
++ ys,xs=np.where(mark)
++ rect=[0.,0.,1.,1.]
++ if len(xs)>25 and len(xs)<.85*480**2:
++  def axis701(z):
++   lo,hi=np.percentile(z,[0,100] if digital else [.1,99.9])
++   pad=max(6,(hi-lo)*.095)
++   return float(max(0,lo-pad)/480),float(min(480,hi+1+pad)/480)
++  l,r=axis701(xs);t,b=axis701(ys)
++  if r-l>.04 and b-t>.04:rect=[l,t,r,b]
++ return vf,sw,sh,rect
++
++def crop701(sw,sh,rect):
++ l,t,r,b=rect
++ x=int(sw*l)//2*2;y=int(sh*t)//2*2
++ return x,y,max(2,min(sw,int(np.ceil(r*sw)))-x),max(2,min(sh,int(np.ceil(b*sh)))-y)
++
++def preview701(path,digital,correct):
++ vf,sw,sh,rect=framing701(path,digital,correct)
++ args=[FF,'-v','error','-threads','2','-filter_threads','1','-i',str(path),'-vf',vf+'scale=960:960:force_original_aspect_ratio=decrease:flags=area,format=rgba','-frames:v','1','-threads:v','1','-c:v','png','-f','image2pipe','-']
++ return rect,sp.check_output(args,timeout=45,stderr=sp.DEVNULL,creationflags=getattr(sp,'CREATE_NO_WINDOW',0))
++
++def ending701(stats,width,end):
++ if not stats.get('original701'):return art534(stats['art534'],width)
++ path=stats['original701'];opts=stats.get('finish701',{})
++ def frames():
++  vf,sw,sh,rect=framing701(path,stats.get('digital600'),opts.get('correct',True))
++  box=crop701(sw,sh,opts.get('rect') or rect)
++  yield from photo700(path,box,width,end,vf,True,opts.get('motion',True))
++ # Decode once per render. A cached preview block or a manual cut may skip
++ # frames. Do not force decoding the photo if the whole ending was cached.
++ cursor=0;iterator=None;last=None
++ def get(step):
++  nonlocal cursor,iterator,last
++  if iterator is None or step<cursor:
++   if iterator:iterator.close()
++   iterator=frames();cursor=0
++  while cursor<step:
++   last=next(iterator);cursor+=1
++  return last
++ return get
++
++def photo700(path,box,width,take,prefix="",finish=False,motion=True):
+  x,y,w,h=box
+  # Decode once, composite transparency onto white, then ease into the
+  # chosen region. A 2x working raster reduces rounding jitter.
+- vf=f'format=rgba,crop={w}:{h}:{x}:{y},scale={width*2}:{width*32//9}:flags=lanczos,format=rgba'
++ vf=prefix+f'format=rgba,crop={w}:{h}:{x}:{y},scale={width*2}:{width*32//9}:flags=lanczos'
++ if finish:
++  vf+=':force_original_aspect_ratio=decrease:force_divisible_by=2,format=rgba,pad='+f'{width*2}:{width*32//9}:(ow-iw)/2:(oh-ih)/2:color=black'
++ vf+=',format=rgba'
+  raw=sp.check_output([FF,'-v','error','-threads','2','-filter_threads','1','-i',str(path),'-vf',vf,'-frames:v','1','-threads:v','1','-f','rawvideo','-'],timeout=30,creationflags=getattr(sp,'CREATE_NO_WINDOW',0))
+  a=np.frombuffer(raw,'u1').reshape(-1,4)
+@@ -1279,5 +1354,6 @@ def photo700(path,box,width,take):
+   row=a[start:start+65536].astype('uint16')
+   rgb[start:start+len(row)]=255-((255-row[:,:3])*row[:,3:4]+127)//255
+- zoom=f"1+0.025*(1-cos(PI*on/{max(1,take-1)}))"
++ amount=(.02 if motion else 0) if finish else .025
++ zoom=f"1+{amount}*(1-cos(PI*on/{max(1,take-1)}))"
+  vf=f"zoompan=z='{zoom}':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d={take}:s={width}x{width*16//9}:fps=30,format=yuv420p"
+  proc=launch(['-v','error','-filter_threads',1,'-f','rawvideo','-pix_fmt','rgb24','-s',f'{width*2}x{width*32//9}','-i','pipe:0','-vf',vf,'-frames:v',take,'-threads:v',1,'-f','rawvideo','-'],stdin=sp.PIPE,stdout=sp.PIPE,stderr=sp.DEVNULL)
+@@ -1674,5 +1750,5 @@ def preview526(files,seq,folder,fit,cuts,audio,stats,resolve,identities,render_g
+  frames=stats.get('frames545',{})
+  end=stats.get('end534',0)
+- art=art534(stats['art534'],w) if end and stats.get('art534') else None
++ art=ending701(stats,w,end) if end and stats.get('art534') else None
+  cache=stats.get('previewCache')
+  callback=stats.get('partial')
+@@ -2041,5 +2117,5 @@ def _export(files,folder,seconds=59,ending=4,mode='motion',fit='center',audio=No
+   return preview526(files,seq,folder,fit,cuts,audio,stats,resolve,identities,render_gpu,timed,notify,base,started)
+  W,H=1080,1920
+- still=art534(art,W) if end and art else None
++ still=ending701(stats,W,end) if end and art else None
+  out=folder/('Desenho_'+('Previa_' if W==720 else '')+time.strftime('%Y%m%d_%H%M%S')+'.mp4')
+  with tempfile.TemporaryDirectory(dir=folder) as d:
+diff --git a/index.html b/index.html
+index e0f38a5..7023f70 100644
+--- a/index.html
++++ b/index.html
+@@ -625,4 +625,17 @@ video::cue(.h92){font-size:var(--hook92)}
+ <label>Ritmo<select id="mode"><option value="pauses" selected>Uniforme sem pausas</option><option value="motion">Priorizar movimento</option><option value="uniform">Velocidade uniforme</option></select></label>
+ <label id="paperControl" hidden>Priorizar traços que ficam na folha<select id="strength"><option value="off">Desligado · movimento original</option><option value="soft">Leve</option><option value="balanced" selected>Equilibrado</option><option value="strong">Forte · menos movimentos passageiros</option><option value="focus">Foco no desenho · reduzir gestos passageiros</option></select></label>
++<button id="adjust701" hidden onclick="open701()">Ajustar encerramento</button>
++<dialog id="box701" style="width:min(90vw,860px);max-height:90vh;overflow:auto">
++<div class="top"><h2>Imagem de encerramento</h2><button onclick="el('box701').close()">Cancelar</button></div>
++<p>Arraste as bordas para recortar ou o centro para mover. Deixe uma folga ao redor do desenho.</p>
++<div style="display:flex;gap:16px;align-items:center;justify-content:center">
++<canvas id="source701" style="background:white;cursor:crosshair;touch-action:none;max-width:62%;max-height:46vh"></canvas>
++<canvas id="view701" width="270" height="480" style="max-width:31%;max-height:46vh;background:black"></canvas></div>
++<div class="row"><button onclick="reset701()">Automático</button><button onclick="reset701(true)">Imagem inteira</button>
++<label id="light701"><input type="checkbox" id="correct701" onchange="load701()"> Corrigir luz e perspectiva se necessário</label>
++<label><input type="checkbox" id="motion701" onchange="draw701()"> Aproximar 4%</label></div>
++<label>Simular encerramento <input type="range" id="time701" min="0" max="100" value="100" oninput="draw701()"></label>
++<div class="top"><small id="note701"></small><button id="save701" class="primary" onclick="save701()">Aplicar</button></div>
++</dialog>
+ <button id="photo609" hidden onclick="open609()">Escolher detalhes da abertura</button>
+ <dialog id="photoBox609" style="width:min(90vw,900px);max-height:90vh;overflow:auto">
+@@ -1015,5 +1028,5 @@ function warnings605(d){
+  const a=d.ai,r=a.review600||{},warnings=new Set(r.warnings||[])
+  const p=d.projects.find(x=>x.id===d.current)
+- if(a.pending601)warnings.add('Atualize a prévia para conferir a nova abertura.')
++ if(a.pending601)warnings.add('Atualize a prévia para conferir as alterações.')
+  if(a.stale)warnings.add('Reajuste a narração após a mudança de roteiro ou montagem.')
+  if(d.audio&&a.previewID&&!r.voiceEnd&&!a.stale&&!warnings.size)warnings.add('Confira o áudio da prévia.')
+@@ -1349,4 +1362,78 @@ function studioPanel(d,op){
+ let lines524=[],center539=null
+ const tracks523=new WeakMap()
++let config701={},job701={},serial701=0,photo701=null,auto701,rect701,drag701
++function open701(){
++ job701={...config701,pid:activeId}
++ el('motion701').checked=job701.motion!==false
++ el('correct701').checked=!job701.digital&&job701.correct!==false
++ el('light701').hidden=job701.digital
++ el('box701').showModal()
++ load701(job701.rect)
++}
++async function load701(saved){
++ const serial=++serial701
++ photo701=null;el('save701').disabled=true;el('note701').textContent='Analisando a folha…'
++ for(const key of ['source701','view701'])el(key).getContext('2d').clearRect(0,0,el(key).width,el(key).height)
++ try{
++  const res=await fetch(location.pathname+'/finish701?correct='+Number(el('correct701').checked))
++  if(!res.ok)throw Error()
++  const data=await res.json(),pic=new Image()
++  pic.src='data:image/png;base64,'+data.image
++  await pic.decode()
++  if(serial!==serial701||activeId!==job701.pid)return
++  photo701=pic;auto701=data.rect;rect701=[...(saved||auto701)]
++  el('save701').disabled=false;draw701()
++ }catch(e){if(serial===serial701)el('note701').textContent='Confira a imagem original e tente novamente.'}
++}
++function reset701(all=false){
++ if(!photo701)return
++ rect701=all?[0,0,1,1]:[...auto701];draw701()
++}
++function draw701(){
++ if(!photo701)return
++ const c=el('source701'),v=el('view701'),g=c.getContext('2d'),q=v.getContext('2d')
++ const W=c.width=photo701.naturalWidth,H=c.height=photo701.naturalHeight
++ const [l,t,r,b]=rect701,x=l*W,y=t*H,w=(r-l)*W,h=(b-t)*H
++ g.drawImage(photo701,0,0);g.fillStyle='rgba(0,0,0,.57)'
++ g.beginPath();g.rect(0,0,W,H);g.rect(x,y,w,h);g.fill('evenodd')
++ g.strokeStyle='white';g.lineWidth=3;g.strokeRect(x,y,w,h)
++ for(const a of [x,x+w])for(const d of [y,y+h]){g.fillStyle='black';g.fillRect(a-9,d-9,18,18);g.fillStyle='white';g.fillRect(a-7,d-7,14,14)}
++ const k=Math.min(270/w,480/h)*(el('motion701').checked?1+.02*(1-Math.cos(Math.PI*Number(el('time701').value)/100)):1)
++ q.fillStyle='black';q.fillRect(0,0,270,480);q.fillStyle='white';q.fillRect(135-w*k/2,240-h*k/2,w*k,h*k)
++ q.drawImage(photo701,x,y,w,h,135-w*k/2,240-h*k/2,w*k,h*k)
++ el('note701').textContent=Number(el('ending').value)?'Confira se o desenho inteiro aparece no último quadro.':'Defina Final (s) acima de zero para mostrar a foto.'
++}
++function pos701(e){
++ const box=e.currentTarget.getBoundingClientRect()
++ return [(e.clientX-box.left)/box.width,(e.clientY-box.top)/box.height,12/box.width,12/box.height]
++}
++el('source701').onpointerdown=e=>{
++ if(!photo701)return
++ const [x,y,u,v]=pos701(e),[l,t,r,b]=rect701
++ const h=Math.abs(x-l)<u?0:Math.abs(x-r)<u?2:-1
++ const k=Math.abs(y-t)<v?1:Math.abs(y-b)<v?3:-1
++ if(h<0&&k<0&&(x<l||x>r||y<t||y>b))return
++ drag701={x,y,h,k,rect:[...rect701]};e.currentTarget.setPointerCapture(e.pointerId)
++}
++el('source701').onpointermove=e=>{
++ if(!drag701||!photo701)return
++ const [x,y]=pos701(e),{h,k,rect}=drag701,[l,t,r,b]=rect
++ const clamp=(a,m,M)=>Math.max(m,Math.min(M,a))
++ const dx=clamp(x-drag701.x,-l,1-r),dy=clamp(y-drag701.y,-t,1-b)
++ if(h<0&&k<0)rect701=[l+dx,t+dy,r+dx,b+dy]
++ else{
++  if(h>=0)rect701[h]=h===0?clamp(x,0,r-.05):clamp(x,l+.05,1)
++  if(k>=0)rect701[k]=k===1?clamp(y,0,b-.05):clamp(y,t+.05,1)
++ }
++ draw701()
++}
++el('source701').onlostpointercapture=()=>{drag701=null}
++el('box701').onclose=()=>{serial701++;photo701=null;drag701=null}
++function save701(){
++ if(!photo701||activeId!==job701.pid)return
++ const rect=rect701.every((n,i)=>n===auto701[i])?null:rect701.map(n=>Math.max(0,Math.min(1,n)))
++ send('finish701',{pid:job701.pid,art:job701.art,correct:el('correct701').checked,motion:el('motion701').checked,rect})
++ el('box701').close()
++}
+ let config609={},points609=[],image609,owner609,zooms700=[],active700=0
+ function adjust700(i,value){
+@@ -1906,4 +1993,7 @@ async function send(op,more={}){
+  if(op==='exit'&&d.closing){document.querySelectorAll('dialog[open]').forEach(n=>n.close());if(d.window)window.close();poll=dirty=false;document.querySelector('main').textContent='Editor encerrado. Você pode fechar esta aba.';return}
+  if(initial){el('window').checked=d.window;el('dark').checked=d.dark;document.body.classList.toggle('night',d.dark)}
++ config701={...d.finish701,art:d.art534,digital:!!d.digital528}
++ el('adjust701').hidden=!d.art534
++ el('adjust701').disabled=!!d.busy
+  config609=d.photo609||{}
+  el('photo609').hidden=!d.art534
+@@ -1911,5 +2001,5 @@ async function send(op,more={}){
+  el('legacyArt545').hidden=el('art534').hidden=!!d.digital528
+  el('clear534').hidden=!d.art534
+- el('art534').textContent=d.art534?d.art534+' · Foto usada em Mistério. Use 0 s para ocultar a imagem no final. Mantenha o arquivo no PC.':'Foto opcional para Mistério e finalização · JPG, PNG ou WebP.'
++ el('art534').textContent=d.art534?d.art534+' · Foto de Mistério e do encerramento. Use 0 s para ocultar a imagem no final. Mantenha o arquivo no PC.':'Foto opcional para Mistério e finalização · JPG, PNG ou WebP.'
+  projectPanel(d);const old533=recSig533;render533(d);const changed=old533!==recSig533||JSON.stringify(info)!==JSON.stringify(d.meta)||initial;info=d.meta;
+  if(changed){
+diff --git a/test_finish701.js b/test_finish701.js
+new file mode 100644
+index 0000000..8c03f23
+--- /dev/null
++++ b/test_finish701.js
+@@ -0,0 +1,23 @@
++const fs=require('node:fs'),assert=require('node:assert/strict')
++const source=fs.readFileSync('index.html','utf8')
++const nodes={},activeId='kenshin',el=id=>nodes[id]??={value:100,checked:true,style:{},close(){},getContext(){return new Proxy({},{get(){return ()=>{}}})}}
++let saved
++function send(op,d){assert.equal(op,'finish701');saved=d}
++eval(source.slice(source.indexOf('let config701='),source.indexOf('let config609='))+`
++photo701={naturalWidth:800,naturalHeight:600}
++job701={pid:activeId,art:'test.jpg'}
++auto701=[.15,.1,.85,.9]
++reset701()
++const c=el('source701')
++c.getBoundingClientRect=()=>({width:800,height:600,left:0,top:0})
++c.setPointerCapture=()=>{}
++c.onpointerdown({currentTarget:c,clientX:120,clientY:60})
++c.onpointermove({currentTarget:c,clientX:240,clientY:120})
++c.onlostpointercapture()
++save701()
++assert.deepEqual(saved.rect,[.3,.2,.85,.9])
++reset701()
++save701()
++assert.equal(saved.rect,null)
++`)
++console.log('Manual bounds and automatic reset OK')
+diff --git a/test_finish701.py b/test_finish701.py
+new file mode 100644
+index 0000000..1620646
+--- /dev/null
++++ b/test_finish701.py
+@@ -0,0 +1,44 @@
++import engine as e, tempfile,subprocess as sp
++from pathlib import Path
++import numpy as np
++def run():
++ with tempfile.TemporaryDirectory() as tmp:
++  root=Path(tmp)
++  def ff(*args):
++   return sp.check_output([e.FF,'-v','error','-filter_threads','1','-threads','2',*map(str,args)])
++  photo=root/'sheet.jpg';film=root/'clip.mp4'
++  ff('-f','lavfi','-i','color=0x674331:s=1800x1200,drawbox=x=120:y=70:w=1560:h=1060:c=0xcacaca:t=fill,drawbox=x=630:y=184:w=380:h=818:c=black:t=10,drawbox=x=650:y=240:w=220:h=345:c=black:t=18,drawbox=x=1490:y=380:w=220:h=540:c=0xc78053:t=fill','-frames:v',1,'-threads','1',photo)
++  initial=photo.read_bytes()
++  vf,w,h,rect=e.framing701(photo)
++  print(vf,w,h,rect,flush=True)
++  assert 'perspective' in vf and 'curves' in vf and rect[2]<.8
++  assert not e.framing701(photo,True)[0]
++  bounds,png=e.preview701(photo,False,True)
++  assert bounds==rect and png.startswith(b'\x89PNG')
++  ff('-f','lavfi','-i','color=blue:s=640x480:d=8:r=30','-threads','2',film)
++  for digital,quality in [(False,'preview'),(True,'preview'),(False,'full')]:
++   pair={str(film):dict(path=str(film),shift=0,speed=1,begin=0,end=7)} if digital else {}
++   stats=dict(auto600=True,art534=str(photo),original701=str(photo),digital600=digital,pairs531=pair,finish701=dict(rect=[.31,.1,.60,.9]) if digital else {})
++   d=root/(str(digital)+quality);d.mkdir()
++   out,n=e.export([film],d,seconds=10,ending=1,frame_plan=[list(range(180))],stats=stats,quality=quality)
++   frames=np.frombuffer(ff('-i',out,'-vf','scale=90:160','-pix_fmt','rgb24','-threads','1','-f','rawvideo','-'),'u1').reshape(-1,160,90,3)
++   assert len(frames)==n==180
++   assert frames[-1,70,45].min()>155 and frames[-1].mean()>110
++   assert np.ptp(frames[-1],axis=2).mean()<8
++   assert abs(frames[-1].astype(float)-frames[-21]).mean()>2
++   print(digital,quality,'ok',flush=True)
++  assert initial==photo.read_bytes()
++  import sys,types,json
++  from unittest.mock import patch
++  cfg={}
++  up=types.SimpleNamespace(STORE=root,cfg=cfg,working=False,save=cfg.update,atomic=lambda f,data:None,encode=lambda x:json.dumps(x).encode())
++  with patch.dict(sys.modules,updates=up):
++   import editor as ed
++   ed.newproject('Test',dict(ed.defaults,seconds=10,ending=2))
++   project=ed.projects[ed.current]
++   project.update(art534=str(photo),photo609=dict(points=[[.5,.5]],zooms=[3]),preview=dict(layout602=True,layout701=True,ids=[[1,2]]))
++   ed.act('finish701',dict(pid=ed.current,art=photo.name,rect=[.3,.05,.7,.95],motion=False,correct=True))
++   assert project['finish701']['rect']==[.3,.05,.7,.95] and project['photo609']['zooms']==[3]
++   assert ed.pending603(project,project['preview']) and project['preview']['ids']==[[1,2]]
++   print('Independent edits and preview invalidation OK')
++if __name__=='__main__':run()
