@@ -189,7 +189,7 @@ footer{margin:14px 0}
 }
 @media(max-width:460px){#rail #tasks .taskMeter span,.taskStrip .taskMeter span{display:none}#rail #tasks .taskMeter,.taskStrip .taskMeter{grid-template-columns:18px 1fr;text-align:center;min-width:56px}}
 #drives h2{margin:0;font-size:18px}#drives button,#drives details,#drives label{margin-top:12px}
-#profiles article{padding:12px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+#profiles .top{flex-wrap:wrap}#profiles article{padding:12px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
 #profiles article button{margin:0 0 0 8px;font-size:12px;padding:5px 9px}
 #profiles progress{display:block;width:100%;height:7px;margin-top:8px;accent-color:var(--ink)}
 #spaceTitle{display:block;font-size:18px;margin-top:12px}
@@ -552,9 +552,10 @@ video::cue(.h92){font-size:var(--hook92)}
 <section id="status" hidden><strong id="msg" role="status"></strong><progress id="progress" max="100"></progress><button id="cancel" onclick="send('cancel')">Cancelar</button> <button id="play" class="primary" onclick="watch()">Assistir</button> <button id="show" onclick="send('show')">Abrir pasta</button></section><dialog id="archiveDialog" aria-label="Armazenamento"><div class="top"><h2><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M6 19A5 5 0 0 1 5 9A7 7 0 0 1 18.5 10A4.5 4.5 0 0 1 18 19Z"/></svg>Central de armazenamento</h2><button onclick="el('archiveDialog').close()">Fechar</button></div><p id="cloudMsg" role="status"></p><button id="stopCloud" hidden onclick="send('cancel')">Cancelar</button>
 <section class="vaultBox" id="drives">
 <div class="top"><h2>Google Drive</h2><small id="driveTotal"></small></div>
-<strong id="spaceTitle"></strong><div id="profiles"></div>
+<p role="status" id="driveResult610" hidden></p><strong id="spaceTitle"></strong><div id="profiles"></div>
 <p id="driveInfo"></p>
 <button id="driveAuth" onclick="send('driveAuth')">Adicionar conta</button>
+<small id="reconnect610">Para renovar o acesso, clique em Reconectar ao lado da conta e escolha o mesmo e-mail se o Google solicitar.</small>
 <button id="driveRefresh" onclick="send('driveRefresh')">Atualizar espaço</button>
 <details id="driveSetup"><summary>Como conectar gratuitamente</summary>
 <p>1. No <a target="_blank" rel="noreferrer" href="https://console.cloud.google.com/">Google Cloud</a>, crie um projeto sem faturamento e ative a Google Drive API no nível padrão.</p>
@@ -1064,11 +1065,14 @@ function syncLabel(t,x){
 }
 let profilesKey=''
 function drivePanel(a,d){
+ const driveResult=el('driveResult610')
+ driveResult.hidden=d.taskLabel!=='Google Drive'||!d.msg
+ driveResult.textContent=driveResult.hidden?'':d.msg
  const ready=a.profiles.filter(x=>!x.status),free=ready.reduce((n,x)=>n+Math.max(0,x.limit-x.used),0)
  const max=Math.max(0,...ready.map(x=>x.limit-x.used))
  const need=Math.max(0,...d.meta.map((m,i)=>a.rows[i].drive?0:m.bytes))
  el('driveAuto').checked=a.automatic
- el('driveRefresh').hidden=!a.auth
+ el('reconnect610').hidden=el('driveRefresh').hidden=!a.auth
  el('drivePause').hidden=!d.sync.active.drive
  el('driveSend').hidden=!!d.sync.active.drive
  el('spaceTitle').textContent=ready.length?units(free)+' livres em '+ready.length+' conta(s)':a.auth?'Atualize o espaço das contas':'Conecte sua primeira conta'
@@ -1081,7 +1085,10 @@ function drivePanel(a,d){
   const row=document.createElement('article'),head=document.createElement('div'),name=document.createElement('b'),note=document.createElement('small'),bar=document.createElement('progress'),forget=document.createElement('button')
   head.className='top';name.textContent=x.label;forget.textContent='Desconectar'
   forget.onclick=()=>{if(confirm('Remover a autorização de '+x.label+' deste PC? Para recuperar os vídeos, reconecte a mesma conta.'))send('driveForget',{id:x.id})}
-  head.append(name,forget);row.append(head)
+  const reconnect=document.createElement('button'),actions=document.createElement('div')
+  reconnect.textContent='Reconectar'
+  reconnect.onclick=()=>send('driveAuth',{id:x.id})
+  actions.append(reconnect,forget);head.append(name,actions);row.append(head)
   note.textContent=x.status||units(Math.max(0,x.limit-x.used))+' livres · '+units(x.used)+' de '+units(x.limit)+' usados'
   row.append(note)
   if(!x.status){bar.max=x.limit;bar.value=x.used;bar.setAttribute('aria-label','Espaço usado por '+x.label);row.append(bar)}
@@ -1095,7 +1102,7 @@ function syncPanel(d){
  el('manageSync').textContent='Gerenciar arquivos'
  const a=d.archive,pc=a.rows.filter(x=>x.pc).length,gd=a.rows.filter(x=>x.drive).length
  el('driveControls').hidden=!a.auth
- drivePanel(a,d);el('driveAuth').textContent=a.auth?'+ Adicionar ou reconectar conta':'+ Adicionar conta com JSON'
+ drivePanel(a,d);el('driveAuth').textContent='+ Adicionar conta com JSON'
  el('pcTotal').textContent=pc+' de '+n+' no PC'
  el('driveTotal').textContent=(a.auth?'Autorização salva · ':'')+gd+' de '+n+' conferidos no envio'
  const rows=a.rows.map((x,i)=>d.files[i]+'  ·  '+(x.pc?'PC ✓':'PC —')+'  ·  '+(x.status?x.status.label:'Drive —')).join('\n')

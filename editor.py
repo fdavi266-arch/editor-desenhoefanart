@@ -6,7 +6,136 @@ token=secrets.token_urlsafe(24)
 files=[];audio=None;folder=None;result=None
 state=dict(busy=False,msg='',progress=0)
 lock=threading.Lock()
+editor610=0
+filters610={
+ 'google':('Google OAuth','*.json','Downloads'),
+ 'icon':('Imagem','*.png;*.jpg;*.jpeg;*.webp','Pictures'),
+ 'art':('Desenho finalizado','*.png;*.jpg;*.jpeg;*.webp','Pictures'),
+ 'add':('Vídeos','*.mp4;*.m4v;*.mov;*.mkv;*.webm;*.avi','Videos'),
+ 'locate':('Localizar vídeo','*.mp4;*.m4v;*.mov;*.mkv;*.webm;*.avi','Videos'),
+ 'update':('Atualização','*.zip','Downloads'),
+ 'audio':('Áudio','*.mp3;*.wav;*.m4a;*.aac;*.flac','Music'),
+ 'folder':('Escolher pasta para exportar','*.*','Videos')
+}
+
+def start610(kind):
+ saved=up.cfg.get('folders610',{}).get(kind)
+ for path in (Path(saved) if saved else None,Path.home()/filters610[kind][2],Path.home()):
+  if path and path.is_absolute() and path.is_dir():return path
+
+def bounds610(area,owner,dpi):
+ l,t,r,b=area
+ x,y,X,Y=owner
+ w=min(round(900*dpi/96),round(.88*(r-l)))
+ h=min(round(610*dpi/96),round(.85*(b-t)))
+ return max(l,min(r-w,(x+X-w)//2)),max(t,min(b-h,(y+Y-h)//2)),w,h
+
+def position610(tid,parent,done):
+ # Track only the native dialog on this request thread, once per opening.
+ from ctypes import wintypes as w
+ c=ctypes;u=c.windll.user32
+ class Monitor(c.Structure):
+  _fields_=[('size',w.DWORD),('screen',w.RECT),('work',w.RECT),('flags',w.DWORD)]
+ found=[]
+ @c.WINFUNCTYPE(w.BOOL,w.HWND,w.LPARAM)
+ def visit(hwnd,_):
+  h=w.HWND(hwnd);name=c.create_unicode_buffer(64)
+  u.GetClassNameW(h,name,64)
+  if name.value=='#32770' and u.IsWindowVisible(h):
+   found.append(h);return False
+  return True
+ for _ in range(160):
+  if done.wait(.04):return
+  u.EnumThreadWindows(tid,visit,0)
+  if not found:continue
+  h=found[0]
+  if done.wait(.06) or not u.IsWindow(h):return
+  u.MonitorFromWindow.restype=w.HANDLE
+  info=Monitor();info.size=c.sizeof(info)
+  mon=u.MonitorFromWindow(parent if parent.value else h,2)
+  if not mon or not u.GetMonitorInfoW(w.HANDLE(mon),c.byref(info)):return
+  def coords(rect):return rect.left,rect.top,rect.right,rect.bottom
+  area=coords(info.work);rect=w.RECT()
+  owner=coords(rect) if parent.value and u.GetWindowRect(parent,c.byref(rect)) else area
+  dpi=u.GetDpiForWindow(h) if hasattr(u,'GetDpiForWindow') else 96
+  if u.IsZoomed(h):u.ShowWindow(h,9)
+  u.SetWindowPos(h,None,*bounds610(area,owner,dpi or 96),0x40)
+  u.SetForegroundWindow(h)
+  return
+
+def native610(kind,initial):
+ # Windows common item dialog, including the resizable folder selector.
+ import uuid
+ c=ctypes;ptr=c.c_void_p;byref=c.byref;word=c.c_uint32
+ ole=c.windll.ole32;u=c.windll.user32
+ def guid(s):return uuid.UUID(s).bytes_le
+ def check(hr):
+  if hr<0:raise OSError('Seletor do Windows indisponível.')
+ def call(obj,index,types=(),*args):
+  table=c.cast(obj,c.POINTER(c.POINTER(ptr)))[0]
+  return c.WINFUNCTYPE(c.c_long,ptr,*types)(table[index])(obj,*args)
+ def release(obj):
+  if obj.value:call(obj,2)
+ def path_of(item):
+  raw=ptr()
+  try:
+   check(call(item,5,(word,ptr),0x80058000,byref(raw))) # SIGDN_FILESYSPATH
+   return Path(c.wstring_at(raw))
+  finally:
+   if raw.value:ole.CoTaskMemFree(raw)
+ check(ole.CoInitializeEx(None,6))
+ dialog=ptr();folder=ptr();items=ptr()
+ try:
+  check(ole.CoCreateInstance(guid('DC1C5A9C-E88A-4DDE-A5A1-60F82A20AEF7'),None,1,guid('D57C7288-D4AD-4768-BE02-9D969532D960'),byref(dialog)))
+  label,pattern,_=filters610[kind]
+  options=word()
+  check(call(dialog,10,(ptr,),byref(options)))
+  flags=options.value|0x40|8|0x800 # filesystem, preserve cwd, existing path
+  if kind=='folder':flags|=0x20
+  else:
+   class Spec(c.Structure):
+    _fields_=[('label',c.c_wchar_p),('pattern',c.c_wchar_p)]
+   spec=Spec(label,pattern)
+   check(call(dialog,4,(word,ptr),1,byref(spec)))
+   flags|=0x1000
+   if kind=='add':flags|=0x200
+  check(call(dialog,9,(word,),flags))
+  check(call(dialog,17,(c.c_wchar_p,),label))
+  if initial and c.windll.shell32.SHCreateItemFromParsingName(c.c_wchar_p(str(initial)),None,guid('43826D1E-E718-42EE-BC55-A1E261C37BFE'),byref(folder))>=0:
+   call(dialog,12,(ptr,),folder)
+  parent=ptr(editor610)
+  if not u.IsWindow(parent):parent=ptr()
+  done=threading.Event()
+  tid=c.windll.kernel32.GetCurrentThreadId()
+  threading.Thread(target=position610,args=(tid,parent,done),daemon=True).start()
+  try:hr=call(dialog,3,(ptr,),parent)
+  finally:done.set()
+  if hr&0xffffffff==0x800704c7:return []
+  check(hr)
+  check(call(dialog,27,(ptr,),byref(items)))
+  count=word();check(call(items,7,(ptr,),byref(count)))
+  paths=[]
+  for i in range(count.value):
+   item=ptr()
+   try:
+    check(call(items,8,(word,ptr),i,byref(item)))
+    paths.append(path_of(item))
+   finally:release(item)
+  return paths
+ finally:
+  release(items);release(folder);release(dialog);ole.CoUninitialize()
+
 def pick(kind):
+ initial=start610(kind)
+ try:paths=native610(kind,initial)
+ except OSError:paths=legacy610('icon' if kind=='art' else kind,initial)
+ if paths:
+  directory=paths[0] if kind=='folder' else paths[0].parent
+  try:up.save(folders610={**up.cfg.get('folders610',{}),kind:str(directory)})
+  except OSError:pass
+ return paths
+
+def legacy610(kind,initial):
  cmd="""Add-Type -AssemblyName System.Windows.Forms
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
 $owner=New-Object System.Windows.Forms.Form
@@ -15,14 +144,15 @@ $owner.ShowInTaskbar=$false
 $owner.Opacity=0
 $owner.Show()
 """
- if kind=='folder':cmd+='$p=New-Object System.Windows.Forms.FolderBrowserDialog\nif($p.ShowDialog($owner) -eq "OK"){$p.SelectedPath}'
+ if kind=='folder':cmd+='$p=New-Object System.Windows.Forms.FolderBrowserDialog\n$p.SelectedPath=$env:DF_PICK_DIR\nif($p.ShowDialog($owner) -eq "OK"){$p.SelectedPath}'
  else:
   cmd+='$p=New-Object System.Windows.Forms.OpenFileDialog\n'
   cmd+=('$p.Filter="Google OAuth|*.json"\n' if kind=='google' else '$p.Filter="Imagem|*.png;*.jpg;*.jpeg;*.webp"\n' if kind=='icon' else '$p.Filter="Video|*.mp4;*.mov;*.mkv;*.m4v;*.avi;*.webm"\n' if kind=='locate' else '$p.Filter="Videos|*.mp4;*.m4v;*.mov;*.mkv;*.webm;*.avi"\n$p.Multiselect=$true\n' if kind=='add' else '$p.Filter="Atualizacao|*.zip"\n' if kind=='update' else '$p.Filter="Audio|*.mp3;*.wav;*.m4a;*.aac;*.flac"\n')
+  cmd+='$p.InitialDirectory=$env:DF_PICK_DIR\n'
   cmd+='if($p.ShowDialog($owner) -eq "OK"){$p.FileNames}'
  cmd+='\n$owner.Dispose()'
  path=Path(os.environ['SystemRoot'])/'System32/WindowsPowerShell/v1.0/powershell.exe'
- out=sp.check_output([str(path),'-NoProfile','-STA','-NonInteractive','-Command',cmd],creationflags=sp.CREATE_NO_WINDOW)
+ out=sp.check_output([str(path),'-NoProfile','-STA','-NonInteractive','-Command',cmd],env=dict(os.environ,DF_PICK_DIR=str(initial or '')),creationflags=sp.CREATE_NO_WINDOW)
  return [Path(x) for x in out.decode('utf-8-sig').splitlines() if x]
 import re,time
 meta={};images={};cuts={}
@@ -115,6 +245,7 @@ def landscape_window543(u,h):
   u.SetWindowPos(h,None,*bounds,0x14) # preserve stacking and focus
 
 def decorate_window(tag):
+ global editor610
  try:
   c=ctypes
   from ctypes import wintypes as w
@@ -138,7 +269,7 @@ def decorate_window(tag):
    u.EnumWindows(visit,0)
    if found:break
   if not found:return
-  h=found[0]
+  h=found[0];editor610=h.value
   landscape_window543(u,h)
   u.LoadImageW.restype=w.HANDLE
   icons=[]
@@ -608,17 +739,56 @@ def rate_text(start,sent,remaining):
  if sent<=0 or elapsed<.3:return ' · estimando…'
  rate=sent/elapsed;eta=round(remaining/rate)
  return f' · {rate/1e6:.2f} MB/s · ~{eta//60} min {eta%60} s'
+class Consent610(CloudError):pass
+class Client610(CloudError):pass
+
+def client610(config):
+ try:
+  result={k:config[k] for k in ('client_id','client_secret')}
+  if not all(isinstance(s,str) and s for s in result.values()) or not result['client_id'].endswith('.apps.googleusercontent.com'):raise ValueError()
+  return result
+ except (ValueError,KeyError,TypeError):
+  raise Client610('Cliente OAuth indisponível. Use o JSON original do aplicativo.')
+
+def reconnect610(aid):
+ item=accounts.get(aid)
+ if not item:raise CloudError('Conta indisponível. Atualize a lista.')
+ saved=item.get('client') or {}
+ client610(saved)
+ state.update(msg='Conferindo a autorização salva…')
+ try:
+  if not saved.get('refresh_token'):raise Consent610()
+  key,row,_=identify_drive(dict(saved))
+ except Consent610:
+  engine.check()
+  authorize_drive(None,aid)
+  return
+ if aid not in ('legacy',key):raise CloudError('Conta diferente. A conexão anterior foi preservada.')
+ engine.check()
+ with lock:
+  if key!=aid:accounts.pop(aid,None)
+  accounts[key]=row
+  try:commit_accounts()
+  except Exception:
+   accounts.pop(key,None);accounts[aid]=item
+   raise
+
 def oauth_token(client,**params):
  params.update(client_id=client['client_id'],client_secret=client['client_secret'])
  status,_,raw=google_http('oauth2.googleapis.com','POST','/token',urllib.parse.urlencode(params),{'Content-Type':'application/x-www-form-urlencoded'})
- if status!=200:raise CloudError('Autorização recusada ou vencida. Conecte o Drive novamente.')
+ if status!=200:
+  if status==429 or status>=500:raise DriveTransient('Google temporariamente indisponível. Tente novamente mais tarde.')
+  try:reason=json.loads(raw).get('error')
+  except (ValueError,AttributeError):reason=None
+  if reason in ('invalid_client','unauthorized_client','deleted_client'):raise Client610('Cliente OAuth inválido. Confira o JSON original em Adicionar conta.')
+  if reason=='invalid_grant' and params.get('grant_type')=='refresh_token':raise Consent610('Autorização vencida ou revogada. Clique em Reconectar.')
+  raise CloudError('Google recusou a autorização. Confira a conta e tente novamente.')
  return json.loads(raw)
-def authorize_drive(path):
- try:
-  config=json.loads(path.read_text(encoding='utf-8-sig'))['installed']
-  client={k:config[k] for k in ('client_id','client_secret')}
-  if not client['client_id'].endswith('.apps.googleusercontent.com'):raise ValueError()
- except Exception:raise CloudError('Selecione o JSON de um cliente OAuth para computador.')
+def authorize_drive(path,expected=None):
+ if path is None:client=client610(accounts[expected]['client'])
+ else:
+  try:client=client610(json.loads(path.read_text(encoding='utf-8-sig'))['installed'])
+  except Exception:raise CloudError('Selecione o JSON de um cliente OAuth para computador.')
  nonce=secrets.token_urlsafe(32);verifier=secrets.token_urlsafe(56);answer={}
  class Callback(BaseHTTPRequestHandler):
   def log_message(self,*a):pass
@@ -634,20 +804,26 @@ def authorize_drive(path):
   challenge=base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip('=')
   params=dict(client_id=client['client_id'],redirect_uri=redirect,response_type='code',access_type='offline',prompt='select_account consent',scope='https://www.googleapis.com/auth/drive.file',state=nonce,code_challenge=challenge,code_challenge_method='S256')
   state.update(msg='Autorize o Google Drive no navegador.')
-  webbrowser.open('https://accounts.google.com/o/oauth2/v2/auth?'+urllib.parse.urlencode(params))
+  if not webbrowser.open('https://accounts.google.com/o/oauth2/v2/auth?'+urllib.parse.urlencode(params)):
+   raise CloudError('Não consegui abrir o navegador padrão. Confira o navegador do Windows e tente novamente.')
   until=time.monotonic()+240
   while not answer and time.monotonic()<until:engine.check();listener.handle_request()
   if not answer.get('code'):raise CloudError('Conexão cancelada ou tempo esgotado.')
   result=oauth_token(client,code=answer['code'][0],redirect_uri=redirect,code_verifier=verifier,grant_type='authorization_code')
+  if not result.get('refresh_token'):raise CloudError('O Google não renovou o acesso. Reconecte autorizando o uso do Drive.')
   client.update(refresh_token=result['refresh_token'])
   engine.check()
   aid,row,_=identify_drive(client)
+  engine.check()
+  if expected not in (None,'legacy',aid):raise CloudError('Você selecionou outra conta. Reconecte a conta original. Nenhuma autorização foi substituída.')
   with lock:
    if aid in accounts and accounts[aid]['client']['client_id']!=client['client_id']:raise CloudError('Use o mesmo JSON da conexão original desta conta.')
    previous=accounts.get(aid)
+   legacy=accounts.pop('legacy',None) if expected=='legacy' else None
    accounts[aid]=row
    try:commit_accounts()
    except Exception:
+    if legacy:accounts["legacy"]=legacy
     if previous:accounts[aid]=previous
     else:accounts.pop(aid,None)
     raise
@@ -667,6 +843,7 @@ class Drive:
    try:
     s,h,b=google_http('www.googleapis.com',method,path,data,dict(headers,Authorization=self.auth()))
     if s==401 and attempt==0:self.until=0;continue
+    if s==401:raise Consent610('Autorização recusada. Clique em Reconectar.')
     if s==204 and method=='DELETE':return s,h,b
     if s in (200,201,206,308,404,410):return s,h,b
     if s not in (408,429,500,502,503,504):raise CloudError(f'Drive HTTP {s}. Confira a permissão e o espaço disponível.')
@@ -785,8 +962,12 @@ def refresh_drives():
      if aid in accounts:continue
     accounts[aid]=row;pool[aid]=client
   except engine.Cancelled:raise
+  except CloudError as exc:
+   with lock:item['status']=str(exc) or 'Não consegui consultar o Drive.'
+  except (OSError,http.client.HTTPException):
+   with lock:item['status']='Falha de rede. Confira a conexão e atualize o espaço.'
   except Exception:
-   with lock:item['status']='Indisponível · reconecte'
+   with lock:item['status']='Falha ao consultar a conta. Tente Reconectar.'
  with lock:commit_accounts()
  return pool
 def drive_for(r,size,pool):
@@ -834,7 +1015,7 @@ def drive_worker(f,src,p,r):
  error=''
  try:
   size=r['original'][0];pool=refresh_drives()
-  if not pool:raise CloudError('Nenhum Drive acessível. Verifique a conexão e as autorizações.')
+  if not pool:raise CloudError(next(iter(accounts.values())).get('status') if len(accounts)==1 else 'Confira o estado das contas em Gerenciar arquivos.')
   aid,d=drive_for(r,size,pool)
   with lock:
    r['account']=aid;saveproject()
@@ -916,7 +1097,9 @@ def local_archive(f,src,r,size,drive=None):
 def archive_work(op,path):
  try:
   if op=='driveAuth':
-   authorize_drive(path);state.update(msg='Drive conectado neste usuário do Windows.',progress=100);return
+   if isinstance(path,str):reconnect610(path)
+   else:authorize_drive(path)
+   state.update(msg='Drive conectado. Use Enviar ou retomar para os vídeos pendentes.',progress=100);return
   pool=refresh_drives() if op!='pcCopy' else {}
   if op=='driveRefresh':
    state.update(msg=f'{len(pool)} de {len(accounts)} contas disponíveis.',progress=100);return
@@ -942,6 +1125,7 @@ def archive_work(op,path):
   state.update(progress=100,msg=(f'{done} cópia(s) conferida(s). Guarde outro backup.' if done else 'Nenhuma gravação pendente para esta ação.'))
  except engine.Cancelled:state.update(msg='Pausado. Use o mesmo botão para retomar.')
  except CloudError as exc:state.update(msg=str(exc))
+ except (ConnectionError,TimeoutError,http.client.HTTPException):state.update(msg='Falha de conexão. Confira a rede e tente novamente.')
  except Exception:state.update(msg='Falha na cópia. Confira espaço, conexão e autorização. Repita para retomar.')
  finally:
   with lock:state.update(busy=False)
@@ -968,9 +1152,13 @@ def archive_start(op,d):
  path=None
  if op=='driveAuth':
   if not accounts and drive_file().exists():raise ValueError('Não foi possível ler as autorizações. Confira o usuário do Windows.')
-  chosen=pick('google')
-  if not chosen:return
-  path=chosen[0]
+  if 'id' in d:
+   if d['id'] not in accounts:raise ValueError('Atualize a lista de contas.')
+   path=d['id']
+  else:
+   chosen=pick('google')
+   if not chosen:return
+   path=chosen[0]
  elif op!='driveRefresh' and not files:raise ValueError('Adicione vídeos ao projeto primeiro.')
  engine.stop.clear();state.update(taskKind='cloud',taskLabel='Cópia no PC' if op=='pcCopy' else 'Google Drive',busy=True,progress=0,msg='Preparando…')
  threading.Thread(target=archive_work,args=(op,path)).start()
@@ -3509,7 +3697,7 @@ def act(op,d):
   result=None;saveproject();state.update(msg='Detalhes salvos. Compare as aberturas novamente.');return
  if op in ('art534','clear534'):
   if op=='art534':
-   chosen=pick('icon')
+   chosen=pick('art')
    if not chosen:return
    path=chosen[0]
    if path.suffix.lower() not in ('.png','.jpg','.jpeg','.webp'):raise ValueError('Use PNG, JPG ou WebP.')
