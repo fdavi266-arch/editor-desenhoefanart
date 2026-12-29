@@ -627,10 +627,10 @@ video::cue(.h92){font-size:var(--hook92)}
 <button id="photo609" hidden onclick="open609()">Escolher detalhes da abertura</button>
 <dialog id="photoBox609" style="max-width:min(94vw,820px)">
 <div class="top"><h2>Detalhes de Mistério</h2><button onclick="el('photoBox609').close()">Cancelar</button></div>
-<p>Clique em até três regiões na ordem desejada. Sem marcações, a escolha é automática.</p>
+<p>Clique em até três regiões na ordem desejada. Arraste um ponto para reposicionar. Sem marcações, a escolha é automática.</p>
 <div style="display:flex;gap:14px;align-items:center;justify-content:center">
 <div id="before609" hidden style="max-width:45%"><small>Original</small><img id="original609" style="display:block;max-width:100%;max-height:48vh;background:white"></div>
-<canvas id="detail609" style="width:auto;height:auto;max-width:100%;max-height:48vh;cursor:crosshair;background:white;object-fit:contain"></canvas></div>
+<canvas id="detail609" style="width:auto;height:auto;max-width:100%;max-height:48vh;cursor:crosshair;touch-action:none;background:white;object-fit:contain"></canvas></div>
 <label id="treat609"><input type="checkbox" id="correct609" onchange="load609(true)"> Ajustar luz e corrigir perspectiva se detectar a folha</label>
 <small id="note609"></small>
 <div class="row"><button onclick="points609.pop();paint609()">Desfazer ponto</button><button onclick="points609=[];paint609()">Automático</button>
@@ -1376,11 +1376,24 @@ function paint609(){
  })
  el('note609').textContent=points609.length?points609.length+' de 3 detalhes · Ajustar a perspectiva redefine os pontos.':'Seleção automática'
 }
-el('detail609').onclick=e=>{
- if(points609.length>=3)return
+let drag612=null
+function pos612(e){
  const r=e.currentTarget.getBoundingClientRect()
- points609.push([(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height]);paint609()
+ return [(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height].map(n=>Math.max(0,Math.min(1,n)))
 }
+el('detail609').onpointerdown=e=>{
+ const pt=pos612(e),r=e.currentTarget.getBoundingClientRect()
+ let i=points609.findIndex(([x,y])=>Math.hypot((x-pt[0])*r.width,(y-pt[1])*r.height)<16)
+ if(i<0)i=points609.length
+ if(i>=3)return
+ drag612=i;e.currentTarget.setPointerCapture(e.pointerId)
+ points609[i]=pt;paint609()
+}
+el('detail609').onpointermove=e=>{
+ if(drag612===null)return
+ points609[drag612]=pos612(e);paint609()
+}
+el('detail609').onlostpointercapture=()=>{drag612=null}
 function save609(){
  if(!image609?.naturalWidth||owner609!==activeId)return
  el('photoBox609').close()
@@ -1694,12 +1707,21 @@ function update546(d,op){
  waiting546=false
  if(!d.compare546||d.taskLabel!=='Aberturas')return
  el('compareNote546').textContent=Number((d.time603||intro601().seconds).toFixed(2))+' s por opção · '+(d.sound546?'Com áudio':'Sem áudio')+(capValid&&el('capOn').checked?' e legendas':'')+' · Clique para reproduzir.'
+ if(d.skipped612){
+  el('auto546').disabled=!batch546&&!!d.skipped612[0]
+  if(Object.keys(d.skipped612).length===3)el('compareNote546').textContent='Nenhuma opção passou na verificação. Confira as sugestões abaixo.'
+ }
  const list=el('options546')
  for(let i=0;i<3;i++){
   const k=batch546*3+i,choice=names546[k],card=document.createElement('article')
   const v=document.createElement('video'),b=document.createElement('button'),title=document.createElement('b')
   v.hookSeconds609=d.time603||intro601().seconds
   title.textContent=['Mistério','Traço em ação','Evolução','Mistério II','Traço em ação II','Reverso'][k]
+  if(d.skipped612?.[i]){
+   const reason=document.createElement('p')
+   reason.textContent=d.skipped612[i]
+   card.append(title,reason);list.append(card);continue
+  }
   v.src=location.pathname+'/open546/'+d.compare546+'/'+i;v.controls=true;v.playsInline=true;v.muted=!d.sound546;v.preload='auto'
   v.onloadedmetadata=()=>showCaption();v.onended=()=>{v.currentTime=0}
   v.setAttribute('aria-label',title.textContent)

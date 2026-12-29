@@ -33,7 +33,8 @@ def run():
      assert ed.state.get('compare546')==key,ed.state
     assert scans.call_count==0 # direct sampling, even without a saved preview
     assert ed.result is None and not p.get('preview')
-    for i in range(3):
+    assert set(ed.state['skipped612'])=={'1','2'},ed.state
+    for i in [0]:
      path=folder/(str(i)+'.mp4')
      assert e.samples526(path)==90
      assert ed.state['sound546']==digital

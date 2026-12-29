@@ -25,7 +25,7 @@ def run():
    e.newproject('Teste',dict(e.defaults,seconds=10,ending=2))
    p=e.projects[e.current];e.files.append(f);e.stamps[f]=e.stamp(f);e.meta[f]=dict(duration=25)
    e.saveproject();e.audio=track
-   prefs=dict(cfg['prefs'],opening545='alt')
+   prefs=dict(cfg['prefs'],opening545='auto')
    e.save601(dict(pid=e.current,intro601=dict(mode='sync')),prefs)
    assert e.resolved603(p)['fallback']
    for digital in (False,True):
@@ -37,7 +37,8 @@ def run():
      key=('d' if digital else 'c')*32
      e.compare546({f:f},dict(prefs),e.timeline(True),key,0,head)
      assert e.state.get('compare546')==key,e.state
-     for i in range(3):assert engine.samples526(e.session549()/'compare546'/key/(str(i)+'.mp4'))==132
+     assert engine.samples526(e.session549()/'compare546'/key/'0.mp4')==132
+     assert set(e.state['skipped612'])=={'1','2'}
      e.work(dict(prefs,quality='preview'))
      prev=e.preview_info()
      assert prev and prev['frames603']==132 and prev['seconds']==10,e.state

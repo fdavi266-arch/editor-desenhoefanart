@@ -2838,7 +2838,7 @@ def start546(d):
  if not all(path or proxy611(f) for f,path in inputs.items()) and not d.get('download'):raise ValueError('Confirme o uso temporário do Drive.')
  opts=preferences(up.cfg.get('prefs') or defaults)
  signature=timeline(True)
- key=hashlib.sha256(up.encode([current,signature,batch,611,projects[current].get("photo609"),resolved603(projects[current],d.get('intro601',{})),audio_id(audio),edit_signature()])).hexdigest()[:32]
+ key=hashlib.sha256(up.encode([current,signature,batch,612,projects[current].get("photo609"),resolved603(projects[current],d.get('intro601',{})),audio_id(audio),edit_signature()])).hexdigest()[:32]
  engine.stop.clear()
  state.update(busy=True,taskKind='video',taskLabel='Aberturas',progress=0,msg='Preparando comparação…')
  threading.Thread(target=compare546,args=(inputs,opts,signature,key,batch,resolved603(projects[current],d.get('intro601',{}))),daemon=True).start()
@@ -2847,6 +2847,7 @@ def compare546(inputs,opts,signature,key,batch,head=None):
  head=head or intro601({})
  root=session549()/'compare546'
  dest=root/key
+ skipped={}
  track=audio if audio and audio.is_file() else None
  try:
   if not all((dest/(str(i)+'.mp4')).is_file() for i in range(3)):
@@ -2881,9 +2882,14 @@ def compare546(inputs,opts,signature,key,batch,head=None):
       opts['frame_plan']=sample_plan611(order,pairs,tails,opts,resolver)
      cached=projects[current].get('hooks611',{}).get(choice,{})
      if cached.get('key')==hook_key611(stats) and cached.get('plan601'):stats['hook611']=cached
-     out,n=engine.export(order,folder,quality='preview',stats=stats,resolve=resolver,cuts=dict(cuts),
-         identities=[(str(f),stamps.get(f)) for f in order],durations=[meta.get(f,{}).get('duration',0) for f in order],
-         gpu=up.cfg.get('gpu514',False),notify=notify,**opts)
+     try:
+      out,n=engine.export(order,folder,quality='preview',stats=stats,resolve=resolver,cuts=dict(cuts),
+          identities=[(str(f),stamps.get(f)) for f in order],durations=[meta.get(f,{}).get('duration',0) for f in order],
+          gpu=up.cfg.get('gpu514',False),notify=notify,**opts)
+     except engine.WeakHook612 as exc:
+      skipped[str(i)]=str(exc)
+      outputs.append(None)
+      continue
      if track:
       mixed=folder/f'voiced-{i}.mp4'
       ai_ff(['-i',out,'-i',track,'-map','0:v:0','-map','1:a:0','-c:v','copy','-c:a','aac','-af','apad','-t',str(head['seconds']),'-movflags','+faststart',mixed],'áudio da abertura')
@@ -2900,8 +2906,11 @@ def compare546(inputs,opts,signature,key,batch,head=None):
      p['analysis549']=sorted(set(p.get('analysis549',[]))|shared['analysis549'])
      saveproject()
     dest.mkdir(exist_ok=True)
-    for i,out in enumerate(outputs):out.replace(dest/(str(i)+'.mp4'))
-  state.update(compare546=key,sound546=bool(track),time603=head['seconds'],fallback603=head.get('fallback',False),msg=f'''Aberturas prontas · {head['seconds']} s cada''',progress=100)
+    for i,out in enumerate(outputs):
+     path=dest/(str(i)+'.mp4')
+     if out:out.replace(path)
+     else:path.unlink(missing_ok=True)
+  state.update(skipped612=skipped,compare546=key,sound546=bool(track),time603=head['seconds'],fallback603=head.get('fallback',False),msg=f'''Aberturas prontas · {head['seconds']} s cada''',progress=100)
  except engine.Cancelled:state.update(msg='Comparação cancelada.',progress=0)
  except Exception as exc:state.update(msg='Não foi possível comparar. '+str(exc),progress=0)
  finally:

@@ -22,18 +22,18 @@ def run():
     return st,out
    first,_=render('auto')
    assert first['cachedFrames']==0
-   _,clip=render('alt',True)
+   _,clip=render('more1',True)
    with patch.object(e,'plan601',side_effect=AssertionError('repeated probe')):
-    st,out=render('alt')
+    st,out=render('more1')
    print(digital,st['cachedFrames'],flush=True)
    assert st['cachedFrames']==600
    def data(p):return ff('-i',p,'-frames:v','90','-pix_fmt','yuv420p','-f','rawvideo','-')
    assert data(clip)==data(out)
    ids[0][93]+=1;ids[0][400]+=1
-   st,out=render('alt')
+   st,out=render('more1')
    assert st['cachedFrames']==360,st['cachedFrames']
    ff('-xerror','-i',out,'-f','null','-')
    for path in cache.glob('*_120.mp4'):path.write_bytes(b'bad')
-   st,_=render('alt')
+   st,_=render('more1')
    assert st['cachedFrames']==120,st['cachedFrames']
 if __name__=='__main__':run()
