@@ -2838,7 +2838,7 @@ def start546(d):
  if not all(path or proxy611(f) for f,path in inputs.items()) and not d.get('download'):raise ValueError('Confirme o uso temporário do Drive.')
  opts=preferences(up.cfg.get('prefs') or defaults)
  signature=timeline(True)
- key=hashlib.sha256(up.encode([current,signature,batch,612,projects[current].get("photo609"),resolved603(projects[current],d.get('intro601',{})),audio_id(audio),edit_signature()])).hexdigest()[:32]
+ key=hashlib.sha256(up.encode([current,signature,batch,613,projects[current].get("photo609"),resolved603(projects[current],d.get('intro601',{})),audio_id(audio),edit_signature()])).hexdigest()[:32]
  engine.stop.clear()
  state.update(busy=True,taskKind='video',taskLabel='Aberturas',progress=0,msg='Preparando comparação…')
  threading.Thread(target=compare546,args=(inputs,opts,signature,key,batch,resolved603(projects[current],d.get('intro601',{}))),daemon=True).start()
@@ -2860,7 +2860,8 @@ def compare546(inputs,opts,signature,key,batch,head=None):
    for pair in pairs.values():
     if not pair.get('recovered533') and stamp(Path(pair['path']))!=pair['stamp']:raise ValueError('Confira o vídeo vinculado do celular.')
    shared=dict(scans={},process={})
-   if warm611.get('key')==warm_key611():shared['probe601']=dict(warm611['probe'])
+   probe_key=warm_key611()
+   if warm611.get('key')==probe_key:shared['probe601']=dict(warm611['probe'])
    with tempfile.TemporaryDirectory(dir=root) as tmp:
     folder=Path(tmp);resolver=MediaResolver(inputs,folder,True)
     outputs=[];plans={};started=time.monotonic()
@@ -2869,11 +2870,13 @@ def compare546(inputs,opts,signature,key,batch,head=None):
      def notify(n,msg):
       eta=rate_eta611(started,i,3)
       state.update(progress=min(99,int((100*i+n)/3)),msg=f'Abertura {i+1}/3 · '+msg+eta)
+     def search613(count):
+      notify({18:12,36:22,72:32}[count],f'Buscando outros trechos · até {count} amostras')
      notify(3,'Reutilizando cortes' if preview_info() else 'Selecionando trechos curtos')
      opts['opening545']=choice
      stats=dict(auto600=True,digital600=projects[current].get('digital528',False),analysis549=shared.setdefault('analysis549',set()),pairs531=dict(pairs),tails533=tails,compare546=shared,art534=art,native545=session549()/('native545-'+signature+'.npy'))
      if art:art609(projects[current],stats)
-     stats.update(spec601(head),heads604=intro_cache604())
+     stats.update(spec601(head),heads604=intro_cache604(),search613=search613)
      saved=preview_info()
      if saved and saved.get('ids'):
       opts['frame_plan']=saved['ids']
@@ -2902,6 +2905,9 @@ def compare546(inputs,opts,signature,key,batch,head=None):
     if timeline(True)!=signature:raise ValueError('A montagem mudou. Compare novamente.')
     with lock:
      p=projects[current]
+     if probe_key==warm_key611() and shared.get('probe601'):
+      recent=list(shared['probe601'].items())[-72:]
+      warm611.update(key=probe_key,probe=dict(recent))
      p.setdefault('hooks611',{}).update(plans)
      p['analysis549']=sorted(set(p.get('analysis549',[]))|shared['analysis549'])
      saveproject()

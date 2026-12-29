@@ -825,8 +825,14 @@ class WeakHook612(ValueError):pass
 def contact612(gray,skin):
  # A darkening near the beginning that survives the next observation.
  # Exclude broad changes (hand, lighting, camera pan) and saturated skin.
+ gray=gray.astype(np.float32,copy=False)
  diff=gray[:-1]-gray[1:]
- ok=(diff[:-1]>12)&(gray[1:-1]<190)&(gray[2:]<gray[:-2]-7)
+ # A pale mark must persist and be darker than its immediate surroundings.
+ mid=gray[1:-1]
+ thin=np.zeros_like(mid,dtype=bool)
+ for axis in (1,2):
+  thin|=np.minimum(np.roll(mid,3,axis),np.roll(mid,-3,axis))>mid+6
+ ok=((diff[:-1]>12)&(mid<190)|(thin&(diff[:-1]>8)&(mid<235)))&(gray[2:]<gray[:-2]-6)
  ok&=~(skin[:-2]|skin[1:-1]|skin[2:])
  ok[(abs(diff[:-1])>15).mean((1,2))>.12]=False
  for axis in (1,2):
@@ -861,7 +867,7 @@ def probe601(path,at,crop,digital):
  if (move>38).mean()>.22:return
  motion=np.clip(move.mean(0)-2,0,26)/26
  tip=contact612(gray,skin)
- return valid,motion,skin.mean(0),sw,sh,strong,tip
+ return valid,motion.astype(np.float32),skin.mean(0,dtype=np.float32),sw,sh,strong,tip
 
 def align609(ref,cur,aspect):
  # Match persistent lines, testing small rigid transforms on the preview only.
@@ -911,11 +917,26 @@ def layout609(selected,memo,mode):
  return layouts
 
 def plan601(files,seq,cuts,fit,stats,resolve,variant,focus):
+ shared=stats.get('compare546',{})
+ memo=shared.setdefault('probe601',{})
+ # Nested sample sets, so each extra seek contributes one new observation.
+ fractions=[.08,.18,.30,.43,.55,.65,.74,.82,.90]
+ for level in range(4):
+  check()
+  if level:
+   if getattr(worker,'idle',False):break
+   bounds=[0.]+sorted(fractions)+[1.]
+   gaps=sorted(zip(bounds,bounds[1:]),key=lambda t:t[1]-t[0],reverse=True)
+   fractions.extend((l+r)/2 for l,r in gaps[:-1])
+   if stats.get('search613'):stats['search613'](len(fractions))
+  result=search613(files,seq,cuts,fit,stats,resolve,variant,focus,memo,fractions,level)
+  if result:return result
+ return []
+
+def search613(files,seq,cuts,fit,stats,resolve,variant,focus,memo,fractions,level):
  pairs=stats.get('pairs531',{})
  available=[i for i,f in enumerate(files) if len(seq[i]) and str(f) not in stats.get('tails533',{})]
  if not available:return []
- shared=stats.get('compare546',{})
- memo=shared.setdefault('probe601',{})
  options=[]
  # Prefer local footage. Limit the cloud working set to one source at a time.
  def locate(f):
@@ -927,7 +948,8 @@ def plan601(files,seq,cuts,fit,stats,resolve,variant,focus):
   j=available[-1];resolve(files[j]);local=[j]
  candidates=[(j,int(seq[j][0]),int(seq[j][-1])) for j in local]
  weights=np.cumsum([max(1,b-a) for j,a,b in candidates])
- for frac in (.08,.18,.30,.43,.55,.65,.74,.82,.90):
+ seen={}
+ for frac in fractions:
   check()
   pos=int(weights[-1]*frac);i=int(np.searchsorted(weights,pos,'right'))
   j,start,end=candidates[i];f=files[j]
@@ -936,7 +958,11 @@ def plan601(files,seq,cuts,fit,stats,resolve,variant,focus):
   digital=str(f) in pairs
   crop=framing(cuts.get(f,'whole' if digital else fit))
   key=(j,at,crop)
+  # Avoid near-duplicate seeks in short clips. Reuse earlier rounds first.
+  if any(abs(t-at)<15 for t in seen.setdefault(j,[])):continue
+  seen[j].append(at)
   if key not in memo:
+   if len(memo)>=72:memo.pop(next(iter(memo)))
    try:memo[key]=probe601(locate(f),at,crop,digital)
    except (ValueError,OSError,sp.SubprocessError):memo[key]=None
   if memo[key] is None:continue
@@ -959,16 +985,16 @@ def plan601(files,seq,cuts,fit,stats,resolve,variant,focus):
     zone=np.s_[top:top+hh,left:left+ww]
     lines=ink[zone]
     density=lines.mean();blocked=skin[zone].mean()
-    if density<.022 or lines.sum()>.46*count or blocked>.25:continue
+    if density<.022-.003*level or lines.sum()>.46*count or blocked>.25:continue
     # Reward local motion beside persistent lines rather than broad hand motion.
     local_motion=motion[zone]
     activity=float((local_motion*lines).sum()/lines.sum())
     activity*=max(.1,1-float((local_motion>.4).mean())*1.6)
     marks=tip[zone]
     contact=int(marks.sum())
-    activity=(activity+min(.45,contact*.05)) if 2<=contact<.12*marks.size and activity>.012 else 0
+    activity=(activity+min(.45,contact*.05)) if (2 if level<2 else 1)<=contact<.12*marks.size and activity>.012-.003*level else 0
     contrast=float(strong[zone].mean())
-    if contrast<.004 or (blocked>.01 and density<.035):continue
+    if contrast<.004-.0007*level or (blocked>.01 and density<.035):continue
     quality=min(.18,density)*13+min(.12,contrast)*17-blocked*6
     quality+=min(.22,activity)*6-fy*1.85-abs(fx-.5)*.8
     patch=lines[np.linspace(0,hh-1,12,dtype=int)[:,None],np.linspace(0,ww-1,10,dtype=int)]
@@ -1018,10 +1044,21 @@ def plan601(files,seq,cuts,fit,stats,resolve,variant,focus):
    ink,_,skin,_,_,strong,_=next(val for (i,t,_),val in memo.items() if i==j and t==at)
    amount=float(((ink.astype(float)+strong)*(skin<.25)).sum())
    stages.append((amount,v))
+  # Keep separate early, middle and late pools, bounded even for 72 probes.
   import itertools
+  def phase(item):return min(2,int(item[1][3]*3))
+  buckets=[[v for v in stages if phase(v)==k] for k in range(3)]
+  if not all(buckets):return []
+  stages=[]
+  for pool in buckets:
+   chosen=sorted(pool,key=lambda v:v[1][0],reverse=True)[:4]
+   for item in (min(pool,key=lambda v:v[0]),max(pool,key=lambda v:v[0])):
+    if all(item is not old for old in chosen):chosen.append(item)
+   stages.extend(sorted(chosen,key=lambda v:v[1][2][:2]))
   def valid(combo):
+   if len(set(map(phase,combo)))!=3:return False
    for (a,u),(b,v) in zip(combo,combo[1:]):
-    if b-a<max(15,a*.14) or v[3]-u[3]<.1:return False
+    if b-a<max(15-level*2,a*(.14-.02*level)) or v[3]-u[3]<.1:return False
     if u[2][0]==v[2][0] and v[2][1]-u[2][1]<30:return False
    return True
   groups=(g for g in itertools.combinations(stages,max(3,minimum)) if valid(g))
@@ -1052,7 +1089,7 @@ def plan601(files,seq,cuts,fit,stats,resolve,variant,focus):
   width=float(np.ptp(np.percentile(xs,[2,98])))/160
   fraction=.74 if mode else .68
   if width<=q[0]*1.1:
-   if height<.48:return []
+   if height<.48-.035*level:return []
    fraction=min(fraction,height*.88)
   q.append(fraction)
  if mode==2:
@@ -1140,8 +1177,13 @@ def photo608(path,variant,focus,points=None):
  ys,xs=np.where(edge>5)
  if len(xs)<40:return []
  left,right=np.percentile(xs,[3,97]);top,bottom=np.percentile(ys,[3,97])
- w=min(w,max(2,int((right-left+1)*sw*.72/480)*2))
- h=min(h,max(2,int((bottom-top+1)*sh*.56/480)*2))
+ # Preserve native pixels. For a compact figure cut a smaller window,
+ # centered on the ink, without upscaling it in still608.
+ w=min(w,max(2,int((right-left+1)*sw*.49/480)*2))
+ coverage=(right-left+1)/240
+ # A broad drawing can fill the height while still hiding most of its width.
+ vertical=.38+.18*float(np.clip((coverage-.62)/.20,0,1))
+ h=min(h,max(2,int((bottom-top+1)*sh*vertical/480)*2))
  if min(w,h)<96:return []
  if points:
   return [[-1,0,int(np.clip(px*sw-w/2,0,sw-w))//2*2,int(np.clip(py*sh-h/2,0,sh-h))//2*2,w,h] for px,py in points]
@@ -1154,7 +1196,7 @@ def photo608(path,variant,focus,points=None):
  for y in range(0,241-hh,5):
   for x in range(0,241-ww,5):
    area=edge[y:y+hh,x:x+ww]
-   if not .09*total<=area.sum()<=.58*total:continue
+   if not .055*total<=area.sum()<=.42*total:continue
    center=area[hh//4:3*hh//4,ww//4:3*ww//4]
    if not center.size or center.sum()<.14*area.sum() or (area>4).mean()<.028:continue
    cx=(x+ww/2)/240;cy=(y+hh/2)/240
@@ -1204,6 +1246,9 @@ def track608(gray,anchor,digital,span=.88):
   for axis in (0,1):
    thin|=(~np.roll(ink,3,axis))&(~np.roll(ink,-3,axis))
   mask&=thin&(after<190)
+  pale=(delta>9)&(frame>=150)&(frame<232)&(after<prev-7)
+  for axis in (0,1):
+   mask|=pale&(np.minimum(np.roll(frame,3,axis),np.roll(frame,-3,axis))>frame+7)
   mask[:4]=False;mask[-4:]=False;mask[:,:4]=False;mask[:,-4:]=False
   y,x=np.where(mask)
   target=home
@@ -1275,7 +1320,7 @@ def motion601(files,seq,cuts,fit,stats,resolve,width,variant):
  stats['head601']=n
  focus=stats.get('focus601')
  art=stats.get('art534') if variant%3==0 else None
- label=[variant,n,focus,612,stats.get("points609"),str(art),Path(art).stat().st_mtime_ns if art else 0]
+ label=[variant,n,focus,613,stats.get("points609"),str(art),Path(art).stat().st_mtime_ns if art else 0]
  picked=stats.get('hook611',{})
  if picked.get('style601')==label:
   clock.update(style601=label,plan601=picked['plan601'],layout609=picked.get('layout609') or [])
