@@ -1,0 +1,21 @@
+name: Aplicar alterações 0.9.0
+on:
+  push:
+    branches: [preparar-0900]
+permissions:
+  contents: write
+jobs:
+  aplicar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - run: |
+          set -eu
+          echo '12b27b2bde3528b2d27c60e5705a9b2751e5b42466640baf1651b348eef588e9  editor-0.9.0.patch' | sha256sum -c -
+          cp editor-0.9.0.patch "$RUNNER_TEMP/changes.patch"
+          git switch --detach 8c735c86afd427fcfbb6a32f69d0183af54e089b
+          git apply --index "$RUNNER_TEMP/changes.patch"
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m '0.9.0 - Abertura Impactante com seleção Gemini e alternativa local'
+          git push origin HEAD:refs/heads/candidato-0900
