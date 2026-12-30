@@ -639,7 +639,7 @@ def still545(rgb,width):
  if len(out)!=width*height*3//2:raise ValueError('Imagem incompleta.')
  return out
 
-OPENINGS546=('auto','alt','third','more1','more2','more3')
+OPENINGS546=('auto','alt','third','more1','more2','more3','impact900')
 
 def subject549(rgb):
  # Estimate the ink envelope on light paper. Ignore the desk and edge fingers.
@@ -1661,6 +1661,158 @@ def manual702(rows,mode,n,stats):
  stats['layout609']=layouts
  return plan
 
+def candidates900(path,digital=False):
+ # Original dimensions after EXIF. Only the detection pass uses a thumbnail.
+ cmd=[FF,'-hide_banner','-threads','2','-filter_threads','1','-i',str(path),'-vf','showinfo=checksum=0,format=rgba,scale=640:640:force_original_aspect_ratio=decrease:flags=area,format=rgba,showinfo=checksum=0','-frames:v','1','-threads:v','1','-f','rawvideo','-']
+ p=sp.run(cmd,capture_output=True,timeout=35,check=True,creationflags=getattr(sp,'CREATE_NO_WINDOW',0))
+ dims=re.findall(rb'Parsed_showinfo[^\n]*\bs:(\d+)x(\d+)',p.stderr)
+ W,H=map(int,dims[0]);w,h=map(int,dims[-1])
+ a=np.frombuffer(p.stdout,'u1').reshape(h,w,4).astype('float32')
+ rgb=255-(255-a[:,:,:3])*a[:,:,3:]/255
+ g=rgb.mean(2)
+ skin=(rgb[:,:,0]-rgb[:,:,2]>26)&(rgb[:,:,0]-rgb[:,:,1]>17)
+ if digital:skin.fill(False)
+ ink=np.zeros_like(g)
+ for d in [(0,2),(2,0),(0,4),(4,0),(2,2),(2,-2)]:
+  lo=np.roll(g,d,(0,1));hi=np.roll(g,(-d[0],-d[1]),(0,1))
+  ink=np.maximum(ink,np.minimum(lo,hi)-g)
+  if digital:ink=np.maximum(ink,g-np.maximum(lo,hi))
+ ink[skin|(ink<=11)]=0
+ ink[:5]=ink[-5:]=0;ink[:,:5]=ink[:,-5:]=0
+ ink=np.minimum(1,ink/38)
+ yy,xx=np.where(ink)
+ if len(xx)<60:raise ValueError('Poucos detalhes visíveis. Experimente uma foto mais nítida.')
+ span=max(np.ptp(np.percentile(z,[.2,99.8])) for z in [xx,yy])
+ def integral(values):
+  f=np.pad(values.astype('float64').cumsum(0).cumsum(1),((1,0),(1,0)))
+  return lambda l,t,r,b:f[b,r]-f[t,r]-f[b,l]+f[t,l]
+ mass=integral(ink);hand=integral(skin)
+ gx=np.roll(g,-1,1)-np.roll(g,1,1);gy=np.roll(g,-1,0)-np.roll(g,1,0)
+ cross=integral((ink>0)&(abs(np.roll(g,2,1)-np.roll(g,-2,1))>12)&(abs(np.roll(g,2,0)-np.roll(g,-2,0))>12))
+ pools=[]
+ for size,fraction in enumerate((.09,.11,.13,.155)):
+  unit=min(W//10,H//18,max(8,round(span*fraction*W/w/9)))
+  if unit<4:continue
+  dx=max(3,round(unit*4.5*w/W));dy=max(5,round(unit*8*h/H))
+  y,x=np.mgrid[dy+1:h-dy:4,dx+1:w-dx:4]
+  l=x-dx;t=y-dy;r=x+dx;b=y+dy;area=4*dx*dy
+  total=mass(l,t,r,b)/area
+  region=(x-dx//2,y-dy//2,x+dx//2,y+dy//2)
+  center=mass(*region)/area;detail=cross(*region)/area
+  valid=(total>.011)&(center>.005)&(hand(l,t,r,b)==0)
+  fill=sum((mass(l+i*2*dx//3,t+j*2*dy//3,l+(i+1)*2*dx//3,t+(j+1)*2*dy//3)>.002*area).astype(int) for i in range(3) for j in range(3))
+  ratio=center/np.maximum(.0001,total)
+  q=np.minimum(.17,total)**.52*(.7+np.minimum(.5,ratio))*(.65+fill*.04)*(1+np.minimum(1,detail*48))*(.5+np.minimum(.6,ratio))
+  pools.append(np.stack([v[valid] for v in (x,y,x*0+dx,y*0+dy,x*0+size,x*0+unit,q,total,ratio,detail,fill)],1))
+ if not pools or not any(len(v) for v in pools):raise ValueError('Imagem sem área suficiente para a abertura.')
+ x,y,dx,dy,size,units,q,density,ratio,detail,fill=np.concatenate(pools).T
+ novelty=np.ones_like(x);distance=np.full_like(x,span*.25)
+ chosen=[]
+ for k in range(120):
+  check()
+  scores=q*novelty**1.25
+  if k%7==4:scores*=distance**2
+  scores=np.where(size==k%4,scores,0)
+  i=int(scores.argmax())
+  if scores[i]<=0:continue
+  chosen.append(i)
+  novelty=np.minimum(novelty,np.sqrt(((x-x[i])/(dx+dx[i]))**2+((y-y[i])/(dy+dy[i]))**2+(.53*(size-size[i]))**2))
+  distance=np.minimum(distance,np.hypot(x-x[i],y-y[i]))
+ # Score real crops, penalizing duplicate locations and parallel edges.
+ pool={}
+ for i in chosen:
+  X,Y,D,E,U=map(int,(x[i],y[i],dx[i],dy[i],units[i]))
+  rect=(max(0,min(W-9*U,round(X*W/w-4.5*U))),max(0,min(H-16*U,round(Y*H/h-8*U))),9*U,16*U)
+  sl=np.s_[Y-E:Y+E,X-D:X+D]
+  u,v=gx[sl],gy[sl];mask=np.hypot(u,v)>20
+  u=u[mask];v=v[mask]
+  A=float(u@u);B=float(v@v);C=float(u@v)
+  angle=float(.5*np.arctan2(2*C,A-B)+np.pi/2)
+  coherence=float(np.hypot(A-B,2*C)/(A+B+1))
+  tiles=np.array([piece.sum() for row in np.array_split(ink[sl],6) for piece in np.array_split(row,6,axis=1)]).reshape(6,6)/(4*D*E)
+  rank=min(1,density[i]/.11)**.64*(.4+(tiles>.0005).mean())*(.65+(tiles[1:5,1:5]>.001).sum()/32)*(.42+min(.54,ratio[i]))*(.7+min(.7,mask.mean()*3))
+  pool[rect]=(i,rank,angle,coherence)
+ if len(pool)<24:raise ValueError('Poucos recortes diferentes. Use uma imagem maior ou a opção Mistério.')
+ selected=[];used=[]
+ for k in range(24):
+  check()
+  def value(rect):
+   i,rank,angle,c=pool[rect]
+   score=rank*(.6+min(1,detail[i]*70))
+   if k in (3,13):score=.001*score+np.sin(2*angle)**2*c**3*min(1,density[i]/.03)*min(.6,ratio[i])*min(1,fill[i]/6)
+   near=.85
+   for o,theta,C in used:
+    near=min(near,(((x[i]-x[o])/(dx[i]+dx[o]))**2+((y[i]-y[o])/(dy[i]+dy[o]))**2+(.51*(size[i]-size[o]))**2)**.5)
+    if c>.62 and C>.62 and abs(np.sin(angle-theta))<.19:score*=.2
+   if density[i]<.038 or fill[i]<5:score*=.1
+   if c>.74 and abs(np.sin(2*angle))<.44:score*=.14
+   return score*near**1.1*(.75+min(1.1,ratio[i]*2.3))
+  group=[r for r,v in pool.items() if size[v[0]]==k%3+1 and fill[v[0]]>=5] if k%4==0 else []
+  rect=max(group or pool,key=value)
+  i,_,angle,c=pool.pop(rect)
+  used.append((i,angle,c));selected.append(list(rect)+[angle,c])
+ return [W,H],selected,len(chosen)
+
+def sheet900(path,dims,boxes):
+ # A numbered contact sheet only. The full-resolution source stays local.
+ source=source545(path,None,'')
+ H,W=source.shape[:2]
+ sheet=np.full((4*356,6*192,3),24,'u1')
+ digits=['75557','26227','71747','71717','55711','74717','74757','71111','75757','75717']
+ for i,(x,y,w,h,*_) in enumerate(boxes):
+  check()
+  t=i//6*356;l=i%6*192
+  rows=np.minimum(H-1,((y+(np.arange(320)+.5)*h/320)*H/dims[1]).astype(int))
+  cols=np.minimum(W-1,((x+(np.arange(180)+.5)*w/180)*W/dims[0]).astype(int))
+  sheet[t:t+320,l+6:l+186]=source[rows[:,None],cols]
+  for j,digit in enumerate('%02d'%(i+1)):
+   for a,bits in enumerate(digits[int(digit)]):
+    for b in range(3):
+     if int(bits)&(4>>b):
+      X=l+82+j*16+b*4;Y=t+327+a*4
+      sheet[Y:Y+4,X:X+4]=250
+ return sp.check_output([FF,'-v','error','-f','rawvideo','-pix_fmt','rgb24','-s','1152x1424','-i','pipe:0','-frames:v','1','-threads','1','-q:v','2','-c:v','mjpeg','-f','image2pipe','-'],input=sheet.tobytes(),timeout=25,creationflags=getattr(sp,'CREATE_NO_WINDOW',0))
+
+def impact900(path,info,k,width,take):
+ # Test 05, style 3. Fixed lens, fast start and curved deceleration.
+ x,y,w,h,theta,c=info['boxes'][k]
+ W,H=info['dims']
+ angle=theta if c>.35 else (1.09,-.07,1.12,2.106)[k]
+ if np.cos(angle-.0)*(.46,1,.43,-.51)[k]+np.sin(angle)*(.89,-.07,.90,.86)[k]<0:angle+=np.pi
+ pad=int(np.ceil(w*.26))
+ L=max(0,x-pad);T=max(0,y-pad)
+ R=min(W,x+w+pad);B=min(H,y+h+pad)
+ factor=max(2*width,1080)/w
+ # Pre-scale just the travel area. Alpha is composited on white.
+ sw,sh=round((R-L)*factor),round((B-T)*factor)
+ vf=f'format=rgba,crop={R-L}:{B-T}:{L}:{T},scale={sw}:{sh}:flags=lanczos,format=rgba'
+ raw=sp.check_output([FF,'-v','error','-threads','2','-filter_threads','1','-i',str(path),'-vf',vf,'-frames:v','1','-threads:v','1','-f','rawvideo','-'],timeout=35,creationflags=getattr(sp,'CREATE_NO_WINDOW',0))
+ a=np.frombuffer(raw,'u1').reshape(-1,4)
+ rgb=np.empty((len(a),3),'u1')
+ for start in range(0,len(a),65536):
+  row=a[start:start+65536].astype('uint16')
+  rgb[start:start+len(row)]=255-((255-row[:,:3])*row[:,3:4]+127)//255
+ u=f'(on/{max(1,take-1)})'
+ p=f'(.84*(1-pow(1-{u},3))+.16*{u})'
+ travel=(.23,.285,.20,.39)[k]*w*1.17
+ curve=.018*w*(.27 if k==3 else 1)
+ def axis(origin,step,side):
+  return f'{origin*factor:.6f}+({p}-.5)*{step*travel*factor:.6f}+sin(2*PI*{p})*{side*curve*factor:.6f}'
+ dx=axis(x-L,np.cos(angle),-np.sin(angle))
+ dy=axis(y-T,np.sin(angle),np.cos(angle))
+ vf=f"format=yuv444p,zoompan=z='{sw/(w*factor):.9f}':x='{dx}':y='{dy}':d={take}:s={width}x{width*16//9}:fps=30,format=yuv420p"
+ proc=launch(['-v','error','-filter_threads',1,'-f','rawvideo','-pix_fmt','rgb24','-s',f'{sw}x{sh}','-i','pipe:0','-vf',vf,'-frames:v',take,'-threads:v',1,'-f','rawvideo','-'],stdin=sp.PIPE,stdout=sp.PIPE,stderr=sp.DEVNULL)
+ try:
+  proc.stdin.write(memoryview(rgb));proc.stdin.close()
+  size=width*(width*16//9)*3//2
+  for _ in range(take):
+   check();data=proc.stdout.read(size)
+   if len(data)!=size:raise ValueError('Não foi possível animar o recorte.')
+   yield data
+ finally:
+  if proc.poll() is None:proc.kill()
+  proc.wait()
+
 def motion601(files,seq,cuts,fit,stats,resolve,width,variant):
  clock=stats["clock534"]
  length=sum(map(len,seq))
@@ -1675,6 +1827,10 @@ def motion601(files,seq,cuts,fit,stats,resolve,width,variant):
  art=stats.get('art534') if variant%3==0 else None
  label=[variant,n,focus,800,stats.get("zoom700"),stats.get("points609"),str(art),Path(art).stat().st_mtime_ns if art else 0]
  manual=stats.get('manual702',{}).get(OPENINGS546[variant])
+ impact=stats.get('impact900') if variant==6 else None
+ if variant==6:
+  if not impact or not art:raise ValueError('Gere a abertura Impactante com a imagem final.')
+  label.append(impact)
  if variant%3:label.extend([702,manual])
  picked=stats.get('hook611',{})
  if picked.get('style601')==label:
@@ -1704,9 +1860,9 @@ def motion601(files,seq,cuts,fit,stats,resolve,width,variant):
   stats['store604']=store604
  if plan is None:
   stats["verify700"]=True
-  plan=photo608(art,variant,focus,stats.get("points609"),stats.get("zoom700")) if art else []
+  plan=[[-1,0,*b[:4]] for b in impact["boxes"]] if impact else photo608(art,variant,focus,stats.get("points609"),stats.get("zoom700")) if art else []
   if manual:plan=manual702(manual,variant%3,n,stats)
-  if plan and not manual:plan=plan[:min(len(plan),max(1,n//12))]
+  if plan and not manual and not impact:plan=plan[:min(len(plan),max(1,n//12))]
   if not plan and not (art and stats.get("points609")):plan=plan601(files,seq,cuts,fit,stats,resolve,variant,focus)
   layout=stats.get('layout609',[]) if plan and plan[0][0]!=-1 else []
 
@@ -1726,7 +1882,10 @@ def motion601(files,seq,cuts,fit,stats,resolve,width,variant):
   check()
   take=n*(k+1)//len(plan)-offset
   if j==-1:
-   for data in photo700(art,(x,y,w,h0),width,take):
+   if impact:
+    take=impact['ends'][k]-offset
+    if take<1 or impact['ends'][-1]!=n:raise ValueError('Atualize a abertura Impactante.')
+   for data in (impact900(art,impact,k,width,take) if impact else photo700(art,(x,y,w,h0),width,take)):
     if stream:
      frames[length-offset]=stream.tell();stream.write(data)
     else:frames[length-offset]=data

@@ -652,8 +652,8 @@ video::cue(.h92){font-size:var(--hook92)}
 <label>Detalhe 3 <input type="range" min="1" max="12" step="0.1" id="zoom7002" style="width:96px" oninput="adjust700(2,this.value)"></label><small id="info7002"></small></div></div><small id="note609"></small>
 <div class="row"><button onclick="points609.pop();zooms700.pop();paint609()">Desfazer ponto</button><button onclick="points609=[];zooms700=[];paint609()">Automático</button>
 <button id="apply609" class="primary" onclick="save609()">Aplicar</button></div></dialog>
-<div class="top intro546"><div><b>Abertura inteligente</b><small id="selected546"></small></div><button onclick="compare546(0)">Comparar aberturas</button></div>
-<select hidden aria-label="Abertura inteligente" id="opening545"><option value="auto">Mistério</option><option value="alt">Traço em ação</option><option value="third">Evolução</option><option value="more1">Mistério II</option><option value="more2">Traço em ação II</option><option value="more3">Reverso</option><option value="off">Desligada</option><option value="legacy">Desligada · projeto anterior</option></select>
+<div class="top intro546"><div><b>Abertura inteligente</b><small id="selected546"></small></div><button onclick="open900()">Impactante</button><button onclick="compare546(0)">Comparar aberturas</button></div>
+<select hidden aria-label="Abertura inteligente" id="opening545"><option value="impact900">Impactante</option><option value="auto" selected>Mistério</option><option value="alt">Traço em ação</option><option value="third">Evolução</option><option value="more1">Mistério II</option><option value="more2">Traço em ação II</option><option value="more3">Reverso</option><option value="off">Desligada</option><option value="legacy">Desligada · projeto anterior</option></select>
 <details class="extra542"><summary>Opções avançadas</summary>
 <label>Enquadramento<select id="fit"><option value="center">Centro da folha · recorta as laterais</option><option value="whole">Imagem inteira · sem recorte</option></select></label>
 <label>Salvar em</label><small id="dir"></small><button onclick="send('folder')">Escolher pasta</button></details><div class="exports542"><button onclick="run('preview')"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M6 3L20 12L6 21Z"/></svg>Prévia rápida</button> <button class="primary" onclick="run('full')"><svg class="glyph" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M12 16V3M6 9L12 3L18 9M3 16V21H21V16"/></svg>Exportar 1080p</button></div></section></article><section id="trackBox" hidden><div class="top"><h2>Linha do tempo</h2><small id="trackNote"></small></div><div id="strip"></div>
@@ -751,6 +751,21 @@ video::cue(.h92){font-size:var(--hook92)}
 <button id="keep702" onclick="keep702()">Marcar quadro</button></div>
 <p id="note702" role="status"></p>
 <div class="top"><button onclick="save702(true)">Voltar ao automático</button><button class="primary" id="apply702" onclick="save702(false)">Aplicar e comparar</button></div>
+</dialog>
+<dialog id="impactBox900" onclose="el('movie900').pause();el('free900').checked=false" style="width:min(550px,94vw);max-height:92vh;overflow:auto" aria-label="Abertura Impactante">
+<div class="top"><h2>Impactante</h2><button onclick="el('impactBox900').close()">Fechar</button></div>
+<p>Quatro detalhes da imagem final, com movimentos rápidos que desaceleram antes de cada corte.</p>
+<video id="movie900" hidden controls playsinline loop style="max-height:40vh;max-width:100%;margin:0 auto"></video>
+<p id="note900" role="status"></p>
+<small>O Gemini recebe apenas a montagem de 24 recortes e o texto do gancho. O Google pode usar esses dados para melhorar seus produtos. Use uma chave de projeto sem faturamento. O editor não consegue confirmar a sua cota.</small>
+<label style="display:flex;gap:8px;align-items:center;margin:12px 0"><input id="free900" type="checkbox" style="width:auto">Confirmo que uso um projeto sem faturamento e autorizo o envio ao Gemini.</label>
+<div class="row" style="flex-wrap:wrap;gap:8px">
+<button id="make900" class="primary" onclick="make900(true,false)">Gerar com Gemini</button>
+<button id="other900" onclick="make900(true,true)">Outra seleção</button>
+<button onclick="make900(false,true)">Gerar localmente</button>
+<button id="cancel900" class="answer530" hidden onclick="send('cancel')">Cancelar</button>
+</div>
+<small>Ao gerar, a abertura será aplicada ao projeto. Se o Gemini falhar na primeira tentativa, o editor usa a seleção local. Gerar outra seleção faz uma nova solicitação.</small>
 </dialog>
 <dialog id="compareDialog546" aria-label="Comparar aberturas">
 <div class="top"><h2>Comparar aberturas</h2><button onclick="el('compareDialog546').close()">Fechar</button></div>
@@ -1897,6 +1912,41 @@ function peekLoad(){
 }
 peekSelect.onchange=peekLoad
 const names546=['auto','alt','third','more1','more2','more3']
+let waiting900=false,last900=null
+function panel900(d){
+ last900=d
+ const box=el('impactBox900'),v=el('movie900')
+ if(!box.open)return
+ const tag=d.owner900===d.current&&d.view900||''
+ if(v.dataset.tag!==tag){
+  v.pause();v.dataset.tag=tag;v.removeAttribute('src')
+  if(tag)v.src=location.pathname+'/impact900/'+tag
+  v.load()
+ }
+ v.hidden=!tag;v.style.display=tag?'block':'none'
+ el('cancel900').hidden=!d.busy
+ el('other900').hidden=!d.chosen900
+ if(waiting900){
+  el('note900').textContent=d.msg
+  if(!d.busy){waiting900=false;el('free900').checked=false}
+ }
+}
+function open900(){
+ const d=last900
+ if(!d||pending)return
+ screenPlayer.pause()
+ el('note900').textContent=!d.art534?'Importe a foto do desenho ou o PNG final para começar.':(d.chosen900?'Última seleção · '+d.chosen900+' · ':'')+d.art534+' · A duração acompanha a entrada do timelapse quando identificada na voz. Sem referência, vale o ajuste manual ou 3 s.'
+ el('free900').checked=false
+ el('impactBox900').showModal();panel900(d)
+}
+function make900(online,again){
+ if(pending||waiting900)return
+ if(!last900?.art534){el('note900').textContent='Primeiro importe a imagem final.';return}
+ if(online&&!el('free900').checked){el('note900').textContent='Confirme o uso sem faturamento ou escolha Gerar localmente.';return}
+ el('movie900').pause()
+ waiting900=true
+ send('impact900',{pid:activeId,free900:online,again,draft:aiDraft()})
+}
 let batch546=0,waiting546=false
 const dialog546=el('compareDialog546')
 function clear546(){
@@ -2208,8 +2258,8 @@ async function send(op,more={}){
  panel540(d,op);el('tools528').hidden=!d.digital528
  el('cancel').textContent=d.record528?'Parar captura':'Cancelar'
  status544(d,op);el('progress').value=d.progress;el('cancel').hidden=!d.busy;el('show').hidden=el('play').hidden=!d.ready;
- taskProgress(d);syncPanel(d);document.querySelectorAll('button,input,select').forEach(b=>b.disabled=d.busy&&!b.classList.contains('answer530')&&!['stop540','cancel','stopCloud','stopAI','stop525','peekStop','stop546'].includes(b.id)&&b.textContent!=='Fechar');drawUpdate(d.updates,d.busy);renderAI(d,op);studioPanel(d,op);el('paperControl').hidden=el('mode').value!=='motion';speed();if(d.sync.active.drive)document.querySelectorAll('#drives button:not(#drivePause),#driveAuto').forEach(b=>b.disabled=true);if(d.partial526)el('bigScreen').disabled=false;show525(d);updatePeek(d,op);update546(d,op);warnings605(d);poll=d.busy||!!d.perf.preparing||!!d.sync.active.id||d.updates.working;
+ taskProgress(d);syncPanel(d);document.querySelectorAll('button,input,select').forEach(b=>b.disabled=d.busy&&!b.classList.contains('answer530')&&!['stop540','cancel','stopCloud','stopAI','stop525','peekStop','stop546'].includes(b.id)&&b.textContent!=='Fechar');drawUpdate(d.updates,d.busy);renderAI(d,op);studioPanel(d,op);el('paperControl').hidden=el('mode').value!=='motion';speed();if(d.sync.active.drive)document.querySelectorAll('#drives button:not(#drivePause),#driveAuto').forEach(b=>b.disabled=true);if(d.partial526)el('bigScreen').disabled=false;show525(d);updatePeek(d,op);update546(d,op);panel900(d);warnings605(d);poll=d.busy||!!d.perf.preparing||!!d.sync.active.id||d.updates.working;
  if(op==='manual702')return d
- }catch(e){if(waiting546){waiting546=false;el('compareNote546').textContent='Comunicação interrompida. Feche e tente novamente.'}if(op==='aiKey')el('keyFeedback').textContent='Falha de comunicação com o editor. Tente novamente.';poll=false;el('msg').hidden=false;el('status').hidden=false;el('msg').textContent='Conexão local interrompida. Abra o editor novamente.'}finally{pending=false}}
+ }catch(e){waiting900=false;if(waiting546){waiting546=false;el('compareNote546').textContent='Comunicação interrompida. Feche e tente novamente.'}if(op==='aiKey')el('keyFeedback').textContent='Falha de comunicação com o editor. Tente novamente.';poll=false;el('msg').hidden=false;el('status').hidden=false;el('msg').textContent='Conexão local interrompida. Abra o editor novamente.'}finally{pending=false}}
 send('state')
 </script></html>
