@@ -3341,7 +3341,9 @@ def sequence907(phrases,rows,targets,banned,score,alternatives=(),highlights=Non
     else:reason='elemento identificado, mas sem visibilidade ou rastreamento suficientes'
    elif not any(window908(rows[i],take,target) for i in matching):reason='contato insuficiente para a duração da fala'
    else:reason='os trechos não encaixam na ordem das gravações e etapas'
-   raise Sequence907('Sem sequência de traços nítidos em ordem para “'+detail+'” ('+reason+'). Mantive a montagem anterior.')
+   error=Sequence907('Sem sequência de traços nítidos em ordem para “'+detail+'” ('+reason+'). Mantive a montagem anterior.')
+   error.index=k
+   raise error
   paths=layer
  return max(paths.values(),key=lambda item:item[0])[1]
 
@@ -3440,7 +3442,41 @@ def plan907(p,rows,avoid,phrases,fingerprint,hints,extra,remote,targets,banned,s
     try:return build()
     except Sequence907:pass
   highlights=extra[0].get('highlights',[]) if extra and isinstance(extra[0],dict) else []
-  info=renderPlan906(p,rows,avoid,phrases,fingerprint,hints,extra,remote,targets,banned,choices,highlights)
+  try:info=renderPlan906(p,rows,avoid,phrases,fingerprint,hints,extra,remote,targets,banned,choices,highlights)
+  except Sequence907 as failure:
+   # A transition without a concrete target can share an adjacent shot.
+   # Prefer keeping the next concrete detail at its original speech boundary.
+   k=failure.index
+   if targets[k]:
+    if not k or targets[k-1] or not any(fits906(targets[k],r) and window908(r,phrases[k][0]-phrases[k-1][0],targets[k]) for r in rows):raise
+    k-=1
+   for neighbor in (k-1,k+1):
+    if not 0<=neighbor<len(phrases):continue
+    a,b=sorted((k,neighbor))
+    if phrases[b][0]-(phrases[a-1][0] if a else 0)>90:continue
+    combined=(phrases[b][0],phrases[a][1]+' '+phrases[b][1])
+    lines=phrases[:a]+[combined]+phrases[b+1:]
+    def omit(items):return list(items[:k])+list(items[k+1:])
+    try:info=renderPlan906(p,rows,omit(avoid),lines,fingerprint,omit(hints),extra,remote,omit(targets),banned,omit(choices),highlights)
+    except Sequence907:continue
+    info['transition913']=phrases[k][1]
+    info['original913']=(phrases,hints,targets)
+    break
+   else:
+    # Two usable shots may cover a short introduction. Split only within
+    # abstract speech, leaving enough time for the final concrete detail.
+    end=phrases[-1][0]
+    if len(phrases)<3 or not 28<=end<=180 or any(targets[:-1]):raise
+    cut=min(end//2,phrases[-2][0])
+    if end-cut>90 or cut<14:raise
+    words=' '.join(line for _,line in phrases).split()
+    split=min(range(1,len(words)),key=lambda i:abs(starts[i]-cut)) if starts else round(len(words)*cut/end)
+    split=max(1,min(split,len(words)-len(phrases[-1][1].split())))
+    lines=[(cut,' '.join(words[:split])),(end,' '.join(words[split:]))]
+    def ends(items):return [items[0],items[-1]] if items else []
+    info=renderPlan906(p,rows,[],lines,fingerprint,ends(hints),extra,remote,ends(targets),banned,ends(choices),highlights)
+    info['transition913']=phrases[k][1]
+    info['original913']=(phrases,hints,targets)
   info['searched911']=True
   if warning:info['searchWarning911']=warning
   return info
@@ -3501,15 +3537,17 @@ def run905(pid,key,online,again):
       break
      rejected.update(i for i,v in zip(info['ids'],checks) if v!=1)
      if attempt:raise ValueError('Conferência visual rejeitou a seleção. Mantive a montagem anterior.')
-     info=plan907(p,rows,avoid,info['phrases906'],info['digest'],info['hints'],info['extra'],True,info['targets906'],rejected,searched=info.get('searched911',False))
+     lines,hints,targets=info.get('original913',(info['phrases906'],info['hints'],info['targets906']))
+     info=plan907(p,rows,avoid,lines,info['digest'],hints,info['extra'],True,targets,rejected,searched=info.get('searched911',False))
      out.unlink()
      preview900(None,info,audio,out,paths)
    engine.check()
    with lock:
     if current!=pid or key!=(signature900(p),media901()):raise ValueError('O projeto mudou. Gere novamente.')
     visual902['extra906']=dict(key=key,rows=rows[len(visual902['rows']):])
-    if info['hints']:
-     p['matches905']=dict(digest=info['digest'],ids=info['hints'],extra=info['extra'])
+    cached_ids=info['original913'][1] if 'original913' in info else info['hints']
+    if cached_ids:
+     p['matches905']=dict(digest=info['digest'],ids=cached_ids,extra=info['extra'])
      saveproject()
     out.replace(root/f'story-{tag}.mp4')
     for old in root.glob('story-*.mp4'):
@@ -3524,6 +3562,7 @@ def run905(pid,key,online,again):
     else:note+=' · sem conferência online'
     if any(r.get('alternative') for r in info['story905']):note+=' · Alternativa temática usada. Confira a tabela.'
     if any(r.get('highlight') for r in info['story905']):note+=' · Destaque visual usado. Confira a tabela.'
+    if info.get('transition913'):note+=' · Cena compartilhada em “'+info['transition913']+'”.'
     if info.get('searchWarning911'):note+=' · Busca adicional interrompida: '+info['searchWarning911']
     story905=dict(pid=pid,key=key,tag=tag,visual=visual902['tag'],plan=info,note=note,recognized=recognized)
     state.update(msg=note,progress=100)

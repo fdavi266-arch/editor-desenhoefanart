@@ -185,6 +185,27 @@ def run(photo=None,voice=None,script=None):
      assert ed.match905(chosen['phrases906'],strong,[],alternatives=options,highlights=[5])[-1][0]==3
      assert ed.match905(chosen['phrases906'],strong,[],banned=[4],highlights=[5])[-1][0]==3
     ed.story905={}
+    # Only two chronological shots before the sword. The third line has no target.
+    scarce=[dict(rows[0],stage907=2),dict(rows[1],stage907=3),dict(rows[3],stage907=2)]
+    scarce[1]['stage907']=2
+    scarce[2].update(stage907=3,contact908=[0,5])
+    def join(path,body):
+     if len(body['input'])>1:
+      assert len(body['input'])==7
+      return dict(output_text='[1,1,1]')
+     return dict(output_text=json.dumps(dict(ids=[1,2,0,3],alvos=['','','','espada'])))
+    ed.visual902=dict(pid=ed.current,tag='join',key=ed.key902(p),origin='Gemini',rows=scarce)
+    with patch.object(ed,'google_call',side_effect=join),patch.object(ed,'search906',return_value=[]):
+     ed.run905(ed.current,(ed.signature900(p),ed.media901()),True,False)
+     assert ed.state['progress']==100,ed.state
+     joined=ed.story905['plan']
+     assert joined['ends']==[36,108,180] and joined['ids']==[0,1,2]
+     assert len(p['matches905']['ids'])==4 and joined['verified906']
+    ed.story905={}
+    with patch.object(ed,'direct905',return_value=([1,0,0,2],['','','','espada'])),patch.object(ed,'search906',return_value=[]):
+     pair=ed.make905(p,ed.audio,[scarce[0],scarce[-1]],[],True)
+     assert pair['ends']==[90,180] and pair['ids']==[0,1]
+     assert pair['transition913']=='até que decidiu'
     ed.visual902=dict(pid=ed.current,tag='mock',key=ed.key902(p),origin='Gemini',rows=rows)
     def mock(path,body):
      assert not body['store']
