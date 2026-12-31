@@ -1754,6 +1754,81 @@ def candidates900(path,digital=False):
  return [W,H],selected,len(chosen)
 
 
+def windows902(seconds,ids):
+ # Alternate distributed windows and existing smart-cut timestamps.
+ limit=max(0.,seconds-3.05)
+ times=[]
+ for i in range(12):
+  lo,hi=seconds*i/12,seconds*(i+1)/12
+  points=[f/30 for f in ids if lo<=f/30<hi]
+  t=points[len(points)//2] if points else (lo+hi)/2
+  at=round(min(limit,max(0.,t-1.5)),3)
+  if not times or at-times[-1]>=1.5:times.append(at)
+ return times
+
+def probe902(path,at,cut):
+ check()
+ vf=framing(cut)+'fps=5,scale=320:192:force_original_aspect_ratio=decrease:flags=area,pad=320:192:(ow-iw)/2:(oh-ih)/2,setsar=1,format=rgb24'
+ raw=sp.check_output([FF,'-nostdin','-v','error','-threads','1','-filter_threads','1','-ss',str(at),'-i',str(path),'-an','-vf',vf,'-frames:v','15','-threads','1','-f','rawvideo','-'],timeout=20,stderr=sp.DEVNULL,creationflags=getattr(sp,'CREATE_NO_WINDOW',0))
+ return np.frombuffer(raw,'u1').reshape(-1,192,320,3)
+
+def change902(a,digital):
+ # Align small translations before comparing persistent new edges.
+ if len(a)<8:return
+ g=a.mean(3,dtype='f')
+ before=np.median(g[:3],axis=0)
+ after=np.median(g[-3:],axis=0)
+ ref=before[8:-8:3,8:-8:3]
+ def loss(x,y):
+  diff=ref-after[8+y:184+y:3,8+x:312+x:3]
+  return float(np.minimum(30,abs(diff)).mean()+.04*(abs(x)+abs(y)))
+ _,x,y=min((loss(x,y),x,y) for x in range(-4,5,2) for y in range(-4,5,2))
+ _,x,y=min((loss(i,j),i,j) for i in range(x-1,x+2) for j in range(y-1,y+2))
+ tail=np.roll(g[-3:],(-y,-x),axis=(1,2))
+ def edges(im):
+  return np.maximum(abs(im-np.roll(im,1,axis=-1)),abs(im-np.roll(im,1,axis=-2)))
+ novel=np.maximum(0,edges(tail).min(0)-edges(g[:3]).max(0)-3)
+ diff=before-tail.mean(0)
+ diff-=np.median(diff)
+ motion=abs(np.diff(g,axis=0))
+ active=motion.max(0)>5
+ if active.sum()<6 or (abs(diff)>22).mean()>.38:return
+ score=active*np.minimum(35,novel+.15*np.minimum(30,abs(diff)))
+ if not digital:
+  r,b=a[-2,:,:,0].astype('i2'),a[-2,:,:,2]
+  score[np.roll((r-b>24)&(r>75),(-y,-x),axis=(0,1))]*=.08
+ score[:8]=score[-8:]=0;score[:,:8]=score[:,-8:]=0
+ # Pick a 64x64 neighbourhood with concentrated, lasting change.
+ blocks=score.reshape(12,16,20,16).sum((1,3))
+ sums=sum(blocks[i:i+9,j:j+17] for i in range(4) for j in range(4))
+ v,u=np.unravel_index(sums.argmax(),sums.shape)
+ peak=float(sums[v,u])
+ if peak<8:return
+ left,top=int(u*16),int(v*16)
+ roi=motion[:,top:top+64,left:left+64]
+ mid=int(np.argmax(np.minimum(roi[2:-2],35).mean((1,2))))+3
+ rating=peak/(1+8*active.mean())
+ return rating,mid,left+32,top+32
+
+def jpeg902(rgb):
+ h,w=rgb.shape[:2]
+ return sp.check_output([FF,'-nostdin','-v','error','-f','rawvideo','-pix_fmt','rgb24','-s',f'{w}x{h}','-i','pipe:0','-frames:v','1','-threads','1','-q:v','2','-c:v','mjpeg','-f','image2pipe','-'],input=rgb.tobytes(),timeout=15,stderr=sp.DEVNULL,creationflags=getattr(sp,'CREATE_NO_WINDOW',0))
+
+def strip902(a,mid,x,y):
+ # Keep context above, same enlarged area below, all columns chronological.
+ l=max(0,min(208,x-56));t=max(0,min(80,y-56))
+ strip=np.zeros((420,960,3),'u1')
+ for i,frame in enumerate((a[0],a[mid],a[-1])):
+  c=i*320
+  strip[:192,c:c+320]=frame
+  strip[196:,c+48:c+272]=frame[t:t+112,l:l+112].repeat(2,0).repeat(2,1)
+ return jpeg902(strip)
+
+def clip902(path,at,cut,out):
+ check()
+ vf=framing(cut)+"scale='min(640,iw)':'min(640,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2:flags=area,setsar=1,format=yuv420p"
+ sp.run([FF,'-nostdin','-v','error','-threads','1','-filter_threads','1','-ss',str(at),'-i',str(path),'-t','3','-an','-vf',vf,'-c:v','libx264','-threads','1','-preset','veryfast','-crf','19','-movflags','+faststart',str(out)],timeout=25,stderr=sp.DEVNULL,creationflags=getattr(sp,'CREATE_NO_WINDOW',0),check=True)
+
 def scan901(path,idx,sec,digital,cut):
  # Bound decoding independently of the recording length.
  samples=[]
