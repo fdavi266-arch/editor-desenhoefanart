@@ -2000,11 +2000,13 @@ def jpeg902(rgb):
 def strip902(a,mid,x,y):
  # Keep context above, same enlarged area below, all columns chronological.
  l=max(0,min(208,x-56));t=max(0,min(80,y-56))
- strip=np.zeros((420,960,3),'u1')
+ strip=np.zeros((520,960,3),'u1')
  for i,frame in enumerate((a[0],a[mid],a[-1])):
   c=i*320
   strip[:192,c:c+320]=frame
-  strip[196:,c+48:c+272]=frame[t:t+112,l:l+112].repeat(2,0).repeat(2,1)
+  strip[196:420,c+48:c+272]=frame[t:t+112,l:l+112].repeat(2,0).repeat(2,1)
+ for n in range(6):
+  strip[424:,n*160:(n+1)*160]=a[min(len(a)-1,2+5*n),::2,::2]
  return jpeg902(strip)
 
 def clip902(path,at,cut,out):
@@ -2111,7 +2113,17 @@ def labframe901(art,info,k,width,take,lookup):
   # Moderate detail crop, limited on low-resolution sources. Keep original aspect.
   ratio='max(0.78,min(1,560/min(ih,iw*16/9)))'
  vf=framing(cut)+f"crop='trunc(min(iw,ih*9/16)*{ratio}/2)*2':'trunc(min(ih,iw*16/9)*{ratio}/2)*2':iw*{x}-ow/2:ih*{y}-oh/2,"
- if info.get('story905'):
+ if info.get('cameras908'):
+  camera=info['cameras908'][k]
+  ratio=float(camera['ratio'])
+  # Smooth quadratic path with eased endpoints on the output clock.
+  u=f'((1-cos(PI*n/{max(1,take-1)}))/2)'
+  def axis(d):
+   a,b,c=(float(v[d]) for v in camera['anchors'])
+   return f'({a}+({2*(b-a)})*{u}+({a-2*b+c})*{u}*{u})'
+  vf=framing(cut)+f"fps=30,crop='trunc(min(iw,ih*9/16)*{ratio}/2)*2':'trunc(min(ih,iw*16/9)*{ratio}/2)*2':'iw*{axis(0)}-ow/2':'ih*{axis(1)}-oh/2':exact=1,"
+  vf+=f'scale={width}:{h}:flags=lanczos,setsar=1,format=yuv420p'
+ elif info.get('story905'):
   vf+=f'fps=30,scale={width}:{h}:flags=lanczos,setsar=1,format=yuv420p'
  elif still:
   # Constant field of view, gentle lateral travel between matched stages.

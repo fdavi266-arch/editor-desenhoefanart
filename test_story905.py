@@ -72,6 +72,26 @@ def run(photo=None,voice=None,script=None):
     assert not ed.visibility907(guide,32,32)
     guide[:,22:35,12:19]=45
     assert ed.visibility907(guide,32,32)>20
+    # Hands and sword in one clip. Reject a last-second contact for a long line.
+    late=dict(rows[3],contact908=[5,5])
+    assert ed.window908(late,45,'espada') is None
+    actual=dict(rows[3],contact908=[3,5],track=[[115+i,90,2] for i in range(30)])
+    assert ed.window908(actual,45,'espada')[1]==15
+    assert ed.window908(dict(actual,noContact908=True),45,'espada') is None
+    assert ed.window908(dict(actual,track=[None]*30),45,'espada') is None
+    parsed=ed.labels902(dict(output_text=json.dumps([dict(id=1,elemento='espada',evidencia='lâmina',contato=[3,5])])),1)
+    assert parsed[0]['contact908']==[3,5]
+    for pair in ([],[1,6],[3,2],['1',4],[False,3]):
+     assert ed.labels902(dict(output_text=json.dumps([dict(id=1,elemento='espada',evidencia='x',contato=pair)])),1)[0]['noContact908']
+    cam=ed.camera908(actual,15,45,dict(w=1280,h=720),'whole')
+    assert .71<cam['ratio']<.72 and cam['anchors'][0][0]<cam['anchors'][2][0]
+    assert ed.camera908(actual,15,45,dict(w=640,h=360),'whole')['ratio']==1
+    assert all(0<=v<=1 for pair in cam['anchors'] for v in pair)
+    noise=dict(actual,track=list(actual['track']))
+    noise['track'][21]=[315,5,2]
+    robust=ed.camera908(noise,15,45,dict(w=1280,h=720),'whole')
+    assert e.np.max(e.np.abs(e.np.array(cam['anchors'])-robust['anchors']))<.01
+    assert ed.match905([(24,'Esse desgraçado')],[dict(rows[0],label='Roupa'),rows[0]],[],[1])[0][0]==1
     def extra(path,body):
      assert 'espada' in body['input'][0]['text']
      return dict(output_text=json.dumps([dict(id=1,elemento='espada',evidencia='linha na lâmina')]))
@@ -111,7 +131,7 @@ def run(photo=None,voice=None,script=None):
     ed.act('use905',dict(pid=ed.current,tag=ed.story905['tag']))
     info=json.loads(json.dumps(p['impact900']))
     print(info['story905'],flush=True)
-    assert info['ids']==[0,1,2,3] and all(not s[-1] for s in info['shots'])
+    assert len(info['cameras908'])==4 and info['ids']==[0,1,2,3] and all(not s[-1] for s in info['shots'])
     nframes=info['ends'][-1]
     assert e.samples526(ed.session549()/('story-'+ed.story905['tag']+'.mp4'))==nframes
     pair={str(f):dict(path=f,speed=1,shift=0,begin=0,end=11)} if digital else {}
