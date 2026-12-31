@@ -2106,9 +2106,11 @@ def labframe901(art,info,k,width,take,lookup):
  idx,at,x,y,cut,still=shot
  path=lookup(idx)
  h=width*16//9
- ratio=.64 if still else .82
+ ratio=.64 if still else (.94 if info.get('story905') else .82)
  vf=framing(cut)+f"crop='trunc(min(iw,ih*9/16)*{ratio}/2)*2':'trunc(min(ih,iw*16/9)*{ratio}/2)*2':iw*{x}-ow/2:ih*{y}-oh/2,"
- if still:
+ if info.get('story905'):
+  vf+=f'fps=30,scale={width}:{h}:flags=lanczos,setsar=1,format=yuv420p'
+ elif still:
   # Constant field of view, gentle lateral travel between matched stages.
   vf+=f"scale={width*2}:{h*2}:flags=lanczos,format=yuv444p,zoompan=z=1.045:x='(iw-iw/zoom)*(0.5-0.48*cos(PI*on/{max(1,take-1)}))':y='(ih-ih/zoom)/2':d={take}:s={width}x{h}:fps=30,setsar=1,format=yuv420p"
  else:vf+=f'fps=30,scale={width}:{h}:flags=lanczos,setsar=1,format=yuv420p,tpad=stop_mode=clone:stop_duration=12'
@@ -2416,6 +2418,28 @@ def cache545(path,at,rgb):
    if old!=path:old.unlink(missing_ok=True)
  except OSError:pass
 
+def reserve905(seq,head,tail):
+ # Reserve the hidden frames at the start, then sample the entire smart-cut
+ # plan in chronological order, including short early recordings.
+ slots=sum(map(len,seq))-head-tail
+ if slots<1:return
+ prefix=[];visible=[];suffix=[];remaining=head
+ for i,row in enumerate(seq):
+  stop=max(0,len(row)-(tail if i==len(seq)-1 else 0))
+  body=row[:stop]
+  take=min(remaining,int(body[-1])+1) if len(body) else 0
+  remaining-=take
+  prefix.append(np.arange(take,dtype=int))
+  visible.append(body[body>=take]);suffix.append(row[stop:])
+ count=sum(map(len,visible))
+ if remaining or count<slots or sum(map(len,suffix))!=tail:return
+ keep=np.linspace(0,count-1,slots).round().astype(int)
+ offset=0
+ for i,row in enumerate(visible):
+  ids=keep[(keep>=offset)&(keep<offset+len(row))]-offset
+  seq[i]=np.concatenate((prefix[i],row[ids],suffix[i]))
+  offset+=len(row)
+
 def retain545(seq,stats):
  # Reserve only covered slots. Redistribute selected process frames over
  # visible slots without moving the original real-time ending or reversing IDs.
@@ -2424,7 +2448,9 @@ def retain545(seq,stats):
  head=stats.get('head601',54) if total in frames else 0
  row=seq[0]
  stop=len(row)-(tail if len(seq)==1 else 0)
- if head and stop>head+2:
+ if head and (stats.get('impact900') or {}).get('story905') and not stats.get('manual905'):
+  reserve905(seq,head,tail)
+ elif head and stop>head+2:
   lo=np.searchsorted(row,row[0]+head)
   if stop-lo>=stop-head:
    ids=row[np.linspace(lo,stop-1,stop-head).round().astype(int)]
@@ -2819,7 +2845,7 @@ def _export(files,folder,seconds=59,ending=4,mode='motion',fit='center',audio=No
  frames=stats.get('frames545',{})
  if stats.get('ready604'):frames[total]=b''
  if frames and frame_plan is None:retain545(seq,stats)
- elif frames and stats.get('head601',0)>90 and not stats.get('noDetail601') and 'compare546' not in stats:
+ elif frames and (stats.get('head601',0)>90 or (stats.get('impact900') or {}).get('story905')) and not stats.get('noDetail601') and 'compare546' not in stats:
   # Rebuild from the same selected frames, keeping the ending and the voice clock.
   clock=stats['clock534']
   if clock.get('reserved603')!=stats['head601']:

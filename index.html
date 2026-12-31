@@ -655,6 +655,7 @@ video::cue(.h92){font-size:var(--hook92)}
 <div class="top intro546"><div><b>Abertura inteligente</b><small id="selected546"></small></div><button onclick="open900()">Impactante</button><button onclick="compare546(0)">Comparar aberturas</button></div>
 <button style="width:100%;margin:6px 0" onclick="open901()">Laboratório de aberturas</button>
 <button style="width:100%;margin-bottom:8px" onclick="open902()">Reconhecimento visual</button>
+<button style="width:100%;margin-bottom:8px" onclick="open905()">Abertura narrativa</button>
 <select hidden aria-label="Abertura inteligente" id="opening545"><option value="impact900">Impactante</option><option value="auto" selected>Mistério</option><option value="alt">Traço em ação</option><option value="third">Evolução</option><option value="more1">Mistério II</option><option value="more2">Traço em ação II</option><option value="more3">Reverso</option><option value="off">Desligada</option><option value="legacy">Desligada · projeto anterior</option></select>
 <details class="extra542"><summary>Opções avançadas</summary>
 <label>Enquadramento<select id="fit"><option value="center">Centro da folha · recorta as laterais</option><option value="whole">Imagem inteira · sem recorte</option></select></label>
@@ -754,6 +755,29 @@ video::cue(.h92){font-size:var(--hook92)}
 <p id="note702" role="status"></p>
 <div class="top"><button onclick="save702(true)">Voltar ao automático</button><button class="primary" id="apply702" onclick="save702(false)">Aplicar e comparar</button></div>
 </dialog>
+<dialog id="storyBox905" style="width:min(940px,94vw);max-height:92vh;overflow:auto" onclose="el('movie905').pause();el('agree905').checked=false">
+<style>
+#stage905:not([hidden]){display:grid;grid-template-columns:minmax(175px,34%) 1fr;gap:20px;align-items:center}
+#table905{width:100%;border-collapse:collapse;font-size:14px;text-align:left}
+#table905 :is(th,td){padding:10px 6px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+#table905 tr.now905{background:var(--hover);box-shadow:inset 3px 0 var(--ink)}
+#table905 small{display:block;color:var(--soft)}
+@media(max-width:690px){#stage905:not([hidden]){grid-template-columns:1fr}}
+</style>
+<div class="top"><h2>Abertura narrativa</h2><button onclick="el('storyBox905').close()">Fechar</button></div>
+<p>Use a narração sincronizada e a foto ou PNG final como referência. A abertura usa somente as gravações. A seleção atual fica salva até você aplicar a nova.</p>
+<div id="stage905" hidden>
+<video controls playsinline loop id="movie905" style="width:100%;max-height:48vh;background:#050505;border-radius:12px" ontimeupdate="highlight905()"></video>
+<div><table id="table905"><thead><tr><th>Fala e início</th><th>Detalhe e motivo</th><th>Gravação</th></tr></thead><tbody id="body905"></tbody></table>
+<small>Tempos estimados pela voz e pelas legendas. Clique em uma fala para rever o trecho.</small></div></div>
+<p role="status" id="note905"></p>
+<label style="display:flex;align-items:center;gap:10px;font-size:13px;margin:12px 0"><input id="agree905" type="checkbox" style="width:auto">Confirmo que minha chave está sem faturamento e autorizo enviar ao Gemini as falas iniciais e as descrições dos trechos. Se faltar reconhecimento, o app também envia a referência final e amostras das gravações. O áudio fica no PC.</label>
+<div style="display:flex;gap:8px;flex-wrap:wrap">
+<button class="primary" onclick="generate905(false)">Gerar abertura narrativa</button>
+<button hidden id="again905" onclick="generate905(true)">Outra seleção</button>
+<button hidden id="apply905" onclick="apply905()">Aplicar ao vídeo</button>
+<button hidden id="cancel905" class="answer530" onclick="send('cancel')">Cancelar</button>
+</div></dialog>
 <dialog id="box902" style="width:min(1010px,95vw);max-height:93vh;overflow:auto" onclose="el('play902').pause();el('agree902').checked=false">
 <style>
 #layout902{display:grid;grid-template-columns:minmax(205px,28%) 1fr;gap:18px;margin-top:15px}
@@ -1957,6 +1981,57 @@ function peekLoad(){
 }
 peekSelect.onchange=peekLoad
 const names546=['auto','alt','third','more1','more2','more3']
+let waiting905=false
+function open905(){
+ el('storyBox905').showModal()
+ el('note905').textContent=last900?.story905?.note||'Sem marcar a caixa, o app usa a análise disponível no PC. Se não houver nomes identificados, a seleção segue o movimento.'
+ panel905(last900,'open905')
+}
+function generate905(again){
+ if(waiting905)return
+ waiting905=true
+ el('movie905').pause()
+ send('story905',{pid:activeId,again,free905:el('agree905').checked,draft:aiDraft()})
+}
+function apply905(){
+ el('movie905').pause()
+ send('use905',{pid:activeId,tag:el('movie905').dataset.tag,draft:aiDraft()})
+}
+function highlight905(){
+ const now=el('movie905').currentTime*30
+ for(const tr of el('body905').children)tr.classList.toggle('now905',now>=+tr.dataset.start&&now<+tr.dataset.end)
+}
+function panel905(d,op){
+ if(!d)return
+ const story=d.story905,v=el('movie905')
+ if(!el('storyBox905').open){if(!d.busy)waiting905=false;return}
+ el('cancel905').hidden=!d.busy
+ if(waiting905||op==='use905'||op==='story905'){
+  el('note905').textContent=d.msg
+  if(!d.busy)waiting905=false
+ }
+ if(op==='use905'&&d.msg.startsWith('Narrativa aplicada')){el('storyBox905').close();return}
+ el('stage905').hidden=el('apply905').hidden=el('again905').hidden=!story
+ if(!story||v.dataset.tag===story.tag)return
+ v.dataset.tag=story.tag;v.src=location.pathname+'/story905/'+story.tag
+ const body=el('body905');body.replaceChildren()
+ for(const row of story.table){
+  const tr=document.createElement('tr')
+  tr.dataset.start=row.start;tr.dataset.end=row.end
+  function cell(a,b){
+   const td=document.createElement('td'),sub=document.createElement('small')
+   td.textContent=a;sub.textContent=b;td.append(sub);tr.append(td)
+  }
+  cell(row.phrase,(row.start/30).toFixed(2)+' s')
+  cell(row.element,row.reason)
+  cell('Nº '+row.number,new Date(row.at/30*1000).toISOString().slice(11,19))
+  tr.style.cursor='pointer';tr.tabIndex=0
+  tr.onclick=()=>{v.currentTime=row.start/30;v.play().catch(()=>{})}
+  tr.onkeydown=e=>{if(e.key==='Enter')tr.click()}
+  body.append(tr)
+ }
+ highlight905()
+}
 let path903=[],loop903=0
 function marker903(){
  const v=el('play902'),ring=el('ring903'),text=el('confidence903')
@@ -2410,8 +2485,8 @@ async function send(op,more={}){
  panel540(d,op);el('tools528').hidden=!d.digital528
  el('cancel').textContent=d.record528?'Parar captura':'Cancelar'
  status544(d,op);el('progress').value=d.progress;el('cancel').hidden=!d.busy;el('show').hidden=el('play').hidden=!d.ready;
- taskProgress(d);syncPanel(d);document.querySelectorAll('button,input,select').forEach(b=>b.disabled=d.busy&&!b.classList.contains('answer530')&&!['stop540','cancel','stopCloud','stopAI','stop525','peekStop','stop546'].includes(b.id)&&b.textContent!=='Fechar');drawUpdate(d.updates,d.busy);renderAI(d,op);studioPanel(d,op);el('paperControl').hidden=el('mode').value!=='motion';speed();if(d.sync.active.drive)document.querySelectorAll('#drives button:not(#drivePause),#driveAuto').forEach(b=>b.disabled=true);if(d.partial526)el('bigScreen').disabled=false;show525(d);updatePeek(d,op);update546(d,op);panel900(d);panel901(d,op);panel902(d,op);warnings605(d);poll=d.busy||!!d.perf.preparing||!!d.sync.active.id||d.updates.working;
+ taskProgress(d);syncPanel(d);document.querySelectorAll('button,input,select').forEach(b=>b.disabled=d.busy&&!b.classList.contains('answer530')&&!['stop540','cancel','stopCloud','stopAI','stop525','peekStop','stop546'].includes(b.id)&&b.textContent!=='Fechar');drawUpdate(d.updates,d.busy);renderAI(d,op);studioPanel(d,op);el('paperControl').hidden=el('mode').value!=='motion';speed();if(d.sync.active.drive)document.querySelectorAll('#drives button:not(#drivePause),#driveAuto').forEach(b=>b.disabled=true);if(d.partial526)el('bigScreen').disabled=false;show525(d);updatePeek(d,op);update546(d,op);panel900(d);panel901(d,op);panel902(d,op);panel905(d,op);warnings605(d);poll=d.busy||!!d.perf.preparing||!!d.sync.active.id||d.updates.working;
  if(op==='manual702')return d
- }catch(e){waiting900=false;if(waiting546){waiting546=false;el('compareNote546').textContent='Comunicação interrompida. Feche e tente novamente.'}if(op==='aiKey')el('keyFeedback').textContent='Falha de comunicação com o editor. Tente novamente.';poll=false;el('msg').hidden=false;el('status').hidden=false;el('msg').textContent='Conexão local interrompida. Abra o editor novamente.'}finally{pending=false}}
+ }catch(e){waiting905=false;waiting900=false;if(waiting546){waiting546=false;el('compareNote546').textContent='Comunicação interrompida. Feche e tente novamente.'}if(op==='aiKey')el('keyFeedback').textContent='Falha de comunicação com o editor. Tente novamente.';poll=false;el('msg').hidden=false;el('status').hidden=false;el('msg').textContent='Conexão local interrompida. Abra o editor novamente.'}finally{pending=false}}
 send('state')
 </script></html>

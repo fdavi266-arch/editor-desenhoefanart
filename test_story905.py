@@ -1,0 +1,68 @@
+import tempfile,subprocess as sp,types,sys,json
+from unittest.mock import patch
+from pathlib import Path
+import engine as e
+
+def run(photo=None,voice=None,script=None):
+ with tempfile.TemporaryDirectory() as tmp:
+  root=Path(tmp);cfg={}
+  up=types.SimpleNamespace(STORE=root,cfg=cfg,working=False,save=cfg.update,atomic=lambda f,data:None,encode=lambda x:json.dumps(x).encode())
+  with patch.dict(sys.modules,updates=up):
+   import editor as ed
+   f=root/'clip.mp4'
+   sp.run([e.FF,'-v','error','-f','lavfi','-i','testsrc2=size=640x360:rate=30:duration=12','-threads','1',f],check=True)
+   if not photo:
+    photo=root/'art.png'
+    sp.run([e.FF,'-v','error','-f','lavfi','-i','testsrc2=size=1600x1200,format=gray','-frames:v','1','-threads','1',photo],check=True)
+   for bad in ['1 1 2 3','25 3 2 1','1 2','1 2 3 4 5','Use 1 2 3 4']:
+    try:ed.numbers900(dict(output_text=bad))
+    except ValueError:pass
+    else:raise AssertionError(bad)
+   for digital in (False,True):
+    ed.newproject('Test',dict(ed.defaults,fit='whole'),digital)
+    p=ed.projects[ed.current]
+    p.update(art534=str(photo),intro601=dict(mode='manual',seconds=5.98),script='Um detalhe que mudou tudo.')
+    ed.audio=Path(voice) if voice else None
+    ed.files.append(f);ed.stamps[f]=ed.stamp(f);ed.meta[f]=dict(duration=12)
+    ed.saveproject()
+    p['script']=Path(script).read_text(encoding='utf8') if script else 'Esse desgraçado era um dos assassinos mais temidos do Japão, até que decidiu virar a lâmina da própria espada. Hoje eu tô desenhando Kenshin.'
+    if not voice:
+     sound=root/'test.wav'
+     if not sound.exists():sp.run([e.FF,'-v','error','-f','lavfi','-i','sine=duration=10',sound],check=True)
+     ed.audio=sound
+     p['cues']=[[0,1.2,'Esse desgraçado'],[1.2,3.6,'era um dos assassinos mais temidos do Japão,'],[3.6,4.5,'até que decidiu'],[4.5,6,'virar a lâmina da própria espada.'],[6,8,'Hoje eu tô desenhando Kenshin.']]
+     p['cueKey']=ed.cap_key(p)
+    rows=[dict(label=name,reason=name,track=[[160,96,2]]*30,mid=1.4,number=1,at=3*i) for i,name in enumerate(['Olho','Cicatriz','Mão','Espada'])]
+    local=ed.match905(ed.phrases905(p,ed.audio),rows,[])
+    assert [v[0] for v in local]==[0,1,2,3],local
+    original=[e.np.arange(120)*120,e.np.arange(600)*30]
+    e.reserve905(original,180,60)
+    assert sum(map(len,original))==720 and original[0][180]==240 and original[-1][-1]==599*30
+    assert all(e.np.all(e.np.diff(r)>0) for r in original)
+    ed.visual902=dict(pid=ed.current,tag='mock',key=ed.key902(p),origin='Gemini',rows=rows)
+    def mock(path,body):
+     assert body['store']==False and len(body['input'])==1
+     return dict(output_text='[1,2,3,4]')
+    with patch.object(ed,'google_call',side_effect=mock) as call:
+     for _ in range(2):
+      ed.run905(ed.current,(ed.signature900(p),ed.media901()),True,False)
+      print(ed.state['msg'],flush=True)
+      assert ed.state['progress']==100 and not p.get('impact900')
+     assert call.call_count==1
+    try:ed.act('use905',dict(pid=ed.current,tag='invalid'))
+    except ValueError:pass
+    else:raise AssertionError('stale tag')
+    ed.act('use905',dict(pid=ed.current,tag=ed.story905['tag']))
+    info=json.loads(json.dumps(p['impact900']))
+    print(info['story905'],flush=True)
+    assert info['ids']==[0,1,2,3] and all(not s[-1] for s in info['shots'])
+    nframes=info['ends'][-1]
+    assert e.samples526(ed.session549()/('story-'+ed.story905['tag']+'.mp4'))==nframes
+    pair={str(f):dict(path=f,speed=1,shift=0,begin=0,end=11)} if digital else {}
+    for quality in ('preview','full'):
+     st=dict(auto600=True,pairs531=pair,art534=str(photo),original701=str(photo),digital600=digital,impact900=info,seconds601=nframes/30)
+     if quality=='preview':st['compare546']={}
+     out,n=e.export([f],root,quality=quality,audio=ed.audio,stats=st,opening545='impact900',frame_plan=[list(range(300))],seconds=10,ending=1)
+     assert e.samples526(out)==n==(nframes if quality=='preview' else 300)
+     print(digital,quality,n,flush=True)
+if __name__=='__main__':run(*sys.argv[1:])
