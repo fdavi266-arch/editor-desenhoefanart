@@ -1,0 +1,21 @@
+name: Aplicar alterações 0.9.7
+on:
+  push:
+    branches: [preparar-0907]
+permissions:
+  contents: write
+jobs:
+  aplicar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - run: |
+          set -eu
+          echo '2292f6919e41d7cf8235909451ef90f73f1121b2c7663e949bb5b2e7e9d8f705  editor-0.9.7.patch' | sha256sum -c -
+          cp editor-0.9.7.patch "$RUNNER_TEMP/changes.patch"
+          git switch --detach 73c04fd7e85f17435210d1ba1a2df985ec2787c1
+          git apply --index "$RUNNER_TEMP/changes.patch"
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m '0.9.7 - Progressão cronológica e seleção conjunta da abertura nos dois modos'
+          git push origin HEAD:refs/heads/candidato-0907
