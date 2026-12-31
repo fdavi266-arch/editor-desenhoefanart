@@ -1,0 +1,21 @@
+name: Aplicar alterações 0.9.4
+on:
+  push:
+    branches: [preparar-0904]
+permissions:
+  contents: write
+jobs:
+  aplicar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - run: |
+          set -eu
+          echo '55f12da152b116e838ce57d401c26545f91a93133d85417bea36289de3240142  editor-0.9.4.patch' | sha256sum -c -
+          cp editor-0.9.4.patch "$RUNNER_TEMP/changes.patch"
+          git switch --detach 0a15fdbdb1b91cfc308242a864f5c0ce51d22997
+          git apply --index "$RUNNER_TEMP/changes.patch"
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m '0.9.4 - Calibração do rastreamento e prioridade para traços fortes na abertura'
+          git push origin HEAD:refs/heads/candidato-0904
