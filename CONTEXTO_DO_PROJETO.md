@@ -12,6 +12,14 @@ O usuário grava pelo celular em **HD a 30 fps**. Usar esse perfil como referên
 - **Qualidade final** — verificar a nitidez das linhas no vídeo exportado, especialmente nas aproximações.
 - **Cortes inteligentes** — remover pausas sem perder traços importantes ou quebrar a progressão do desenho.
 
+## Versão 0.9.12 | Destaques visuais nos dois modos
+
+Na abertura com Gemini, a prioridade é manter o máximo de alvos literais, depois usar alternativas temáticas e só então preencher lacunas com destaques visuais. direct905 pede até oito IDs de destaque na chamada existente. sequence907 combina a preferência do Gemini com a qualidade do traço, a visibilidade e a progressão da montagem. Mesmo sem IDs sugeridos, pode avaliar outros trechos identificados. A versão da chave de associação mudou para 912.
+
+A tabela identifica a substituição como Destaque visual. verify906 dispensa a relação com a fala apenas nesses cortes e continua avaliando a ação no detalhe mostrado. Os limites de busca e revisão permanecem iguais. Se faltarem amostras válidas ou a revisão rejeitar a sequência após nova tentativa, manter a montagem anterior. A seleção puramente local continua inalterada.
+
+O teste usa Gemini simulado, com cabelo no lugar de espada, prioridade temática e exclusão de recorte rejeitado. Pendente conferir a escolha na gravação HD a 30 fps do Kenshin e o desempenho no computador do usuário.
+
 ## Versão 0.9.11 | Alternativas temáticas nos dois modos
 
 Quando não houver uma sequência literal válida, aproveitar outro detalhe que transmita a ação ou emoção da fala. direct905 solicita até cinco IDs alternativos por alvo na mesma chamada ao Gemini. A mudança na chave de cache renova a direção na primeira geração online. plan907 tenta primeiro a montagem literal, o ajuste de corte e a busca adicional disponível. Depois, sequence907 maximiza o número de correspondências literais e desempata pela qualidade e pela preferência do Gemini. As restrições de contato, duração, ordem e estágio permanecem ativas.

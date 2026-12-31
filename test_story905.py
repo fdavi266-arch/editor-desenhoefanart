@@ -166,6 +166,25 @@ def run(photo=None,voice=None,script=None):
      exact=ed.make905(p,ed.audio,list(fallback),[],True)
      assert exact['ids'][-1]==4 and not exact['story905'][-1]['alternative']
     ed.story905={}
+    strong=fallback+[dict(rows[3],label='Cabelo',reason='Mecha')]
+    def best(path,body):
+     if len(body['input'])>1:
+      last=json.loads(body['input'][-2]['text'])
+      assert last['destaque'] and not last['alternativa'] and last['detalhe']=='Cabelo'
+      return dict(output_text='[1,1,1,1]')
+     return dict(output_text=json.dumps(dict(ids=[1,2,3,0],alvos=['','','','espada'],destaques=[False,500,5,5])))
+    ed.visual902=dict(pid=ed.current,tag='best',key=ed.key902(p),origin='Gemini',rows=strong)
+    with patch.object(ed,'google_call',side_effect=best) as api,patch.object(ed,'search906',return_value=[]) as search:
+     ed.run905(ed.current,(ed.signature900(p),ed.media901()),True,False)
+     assert ed.state['progress']==100,ed.state
+     chosen=ed.story905['plan']
+     assert chosen['verified906'] and chosen['ids']==[0,1,2,4]
+     assert chosen['extra'][0]['highlights']==[5] and 'Destaque visual' in ed.story905['note']
+     assert search.call_count==1 and api.call_count==2 and not p.get('impact900')
+     options=[[],[],[],[4]]
+     assert ed.match905(chosen['phrases906'],strong,[],alternatives=options,highlights=[5])[-1][0]==3
+     assert ed.match905(chosen['phrases906'],strong,[],banned=[4],highlights=[5])[-1][0]==3
+    ed.story905={}
     ed.visual902=dict(pid=ed.current,tag='mock',key=ed.key902(p),origin='Gemini',rows=rows)
     def mock(path,body):
      assert not body['store']
