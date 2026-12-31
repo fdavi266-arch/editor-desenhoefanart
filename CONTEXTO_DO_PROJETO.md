@@ -1,0 +1,57 @@
+# Editor DesenhoFanart | Contexto para continuar o desenvolvimento
+
+Base revisada em [v0.9.8](https://github.com/fdavi266-arch/editor-desenhoefanart/tree/v0.9.8), commit d3afa6a. Ao retomar, confira VERSION e as mudanças posteriores a essa tag. Este registro reúne o código e o relato trazido da conversa anterior.
+
+## Onde paramos
+
+O caso em aberto é a abertura narrativa do desenho do Kenshin. O print mostra “Sem sequência de traços nítidos em ordem para ‘espada’. Mantive a montagem anterior.” Ainda falta confirmar a versão instalada quando isso aconteceu, o modo usado e o resultado com as gravações originais. A opção de Gemini marcada no print indica consentimento na interface. Só ela não confirma que o reconhecimento terminou com sucesso.
+
+O objetivo é mostrar a ação de desenhar o detalhe no instante da fala. Para “virar a lâmina da própria espada”, conferir se a ponta trabalha na lâmina durante a frase. Ver a espada pronta ao fundo não basta. Preservar a ordem do desenho, a fluidez da caneta, os cortes inteligentes e o enquadramento sem saltos nos dois modos.
+
+## Como o aplicativo funciona
+
+Editor portátil para Windows x64. O usuário cria um projeto, organiza gravações e recortes, prepara roteiro e voz, sincroniza legendas, escolhe a abertura, revisa a prévia e exporta o vídeo vertical em MP4, 9:16, 1080 × 1920 a 30 fps.
+
+- **Tradicional** trabalha com os vídeos do desenho. **Digital** também admite pares de gravações sincronizadas. O modo fica no projeto. Conferir os vínculos antes de trocar de modo.
+- **index.html** contém a interface, os estilos e o JavaScript. Comece por send, pelas ações da tela e pela leitura de estado. O painel da narrativa usa story905.
+- **editor.py** controla o servidor HTTP local, Handler, projetos, tarefas, gravações, narração, sincronização, Drive e Gemini. Procure newproject, saveproject, MediaResolver, pairs531 e render533 para seguir o caminho dos arquivos até a montagem.
+- **engine.py** processa os quadros com NumPy e FFmpeg. Compose534 participa da composição digital. preview526, render601, export e _export ajudam a localizar geração de prévias, abertura e saída final. Há caminhos de GPU e nova tentativa em CPU.
+- **Dados locais** ficam sob up.STORE, incluindo projetos.json, narracoes, miniaturas e proxies611. Cópias leves podem alimentar a prévia. Conferir a disponibilidade dos originais antes de diagnosticar problemas de mídia. O módulo updates é importado pelo editor e não está nesta árvore. O clone isolado não contém todo o ambiente portátil.
+
+## Caminho da abertura narrativa em editor.py
+
+1. A interface exige projeto ativo com gravações, roteiro, voz sincronizada e imagem final. phrases905 usa os tempos das legendas e procura a apresentação, como “Hoje eu tô desenhando…”, nos primeiros 12 segundos. Ela marca a passagem ao timelapse.
+2. run905 consulta a prévia e a análise em cache. run902 e collect902 preparam amostras. A seleção local por movimento tem limitações para nomear detalhes. Com reconhecimento disponível, direct905 pode sugerir associações. make905 reaproveita sugestões compatíveis em matches905.
+3. targets906 identifica os elementos pedidos. fits906 verifica a correspondência. eligible907 avalia estágio, visibilidade, rastreamento e evidência de tinta. window908 cruza seis intervalos de meio segundo com posições a cada décimo de segundo para localizar o contato. camera908 calcula o movimento da câmera.
+4. sequence907 escolhe a combinação para todas as falas. O estágio não pode retroceder. É preciso avançar na ordem dos vídeos ou, no mesmo vídeo, separar o início das amostras por pelo menos 90 quadros (3 s). Se nenhuma combinação chegar à fala atual, surge Sequence907. Uma escolha anterior pode impedir o encaixe da espada.
+5. plan907 pode buscar amostras adicionais com search906 quando a busca remota está ativa e ainda não há amostras extras. preview900 gera a prévia. verify906 pode rejeitar cortes e provocar uma nova seleção. Uma falha de comunicação pode deixar a prévia sem conferência. Ler o aviso antes de aplicar.
+6. Gerar deixa a proposta em story905. A ação use905 confere projeto e identificação da prévia, salva impact900 e ajusta a duração da introdução. Depois, gerar a prévia completa. Preservar a montagem já aplicada quando uma tentativa falhar.
+
+## Próxima investigação do Kenshin
+
+- Confirmar versão, modo, ordem dos vídeos, momento da fala e em qual arquivo e segundo a espada é desenhada. Conferir se o traço real vem depois das cenas anteriores.
+- Se o aviso persistir, contar candidatos por etapa em sequence907. Separar ausência de amostras, rótulo incompatível, pouca evidência de traço, janela sem contato e ausência de predecessor válido. Conferir também se houve busca adicional ou rejeição na revisão. A causa específica segue em aberto.
+- Reproduzir o caso em test_story905.py antes de ajustar os filtros. Incluir um trecho com espada já pronta, um com contato real e um com contato fora de ordem. Conferir a montagem anterior após falha e comparar prévia e exportação nos dois modos.
+- Validar no PC do usuário o tempo de análise, o enquadramento, a suavidade e a sincronização com os vídeos originais. Evitar novas chamadas desnecessárias ao Gemini.
+
+## Privacidade e custos
+
+Preservar a opção local e o uso dentro da cota gratuita. A disponibilidade e os limites dependem da conta e do modelo. Na abertura online, a confirmação autoriza textos das falas iniciais, descrições, referência final, amostras visuais e quadros da prévia. O áudio dessa análise fica no PC. A geração de voz é uma operação separada. Não registrar chaves, tokens, arquivos de credenciais ou mídia pessoal no repositório.
+
+## Testes e publicação
+
+Na revisão da v0.9.8 passaram a compilação dos módulos Python, a verificação de sintaxe do JavaScript embutido e o teste abaixo em Linux com NumPy e FFmpeg.
+
+~~~sh
+python -m py_compile editor.py engine.py
+sed -n '/^<script>$/,/^<\/script>/p' index.html | sed '1d;$d' | node --check
+python test_story905.py
+~~~
+
+O teste usa mídia sintética, substitui updates e simula respostas do Gemini. Nos dois modos produziu 180 quadros de prévia e 300 na exportação do exemplo. Esses valores são específicos do teste. A suíte completa não foi executada. Para mudanças relacionadas, consultar test_visual902.py, test_tip903.py, test_tip904.py, test_sync603.py, test_pairs537.py e os testes de interface em JavaScript.
+
+Histórico recente das aberturas — 0.9.5 introduziu a narrativa sincronizada, 0.9.6 acrescentou busca e revisão, 0.9.7 passou a selecionar a sequência em conjunto e 0.9.8 refinou o instante do traço e a câmera.
+
+O fluxo .github/workflows/publicar.yml dispara em push na main que altere VERSION ou por execução manual. Valida sintaxe e chama sign.cjs para assinar o manifesto de editor.py, engine.py e index.html usando EDITOR_SEED. Publica os arquivos na release da versão. Uma alteração isolada neste documento não dispara a publicação.
+
+Ao encerrar uma etapa, atualizar a base revisada, a decisão tomada, os testes realizados e o próximo caso pendente. Distinguir o que foi observado no PC do que foi simulado.
