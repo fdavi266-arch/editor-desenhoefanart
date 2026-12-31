@@ -773,6 +773,7 @@ def work(options):
    if pair.get('recovered533'):continue
    if stamp(Path(pair['path']))!=pair['stamp']:raise ValueError('Vídeo do celular ausente ou alterado. Reconecte a unidade ou vincule o celular novamente.')
   stats={'auto600':True,'digital600':projects[current].get('digital528',False),'analysis549':set(),'pairs531':pairs,'tails533':tails,'report':lambda text:state.update(diagnostic522=text)}
+  stats['dimensions915']={str(f):(meta.get(f,{}).get('w'),meta.get(f,{}).get('h')) for f in order}
   stats.update(spec601(resolved603(projects[current])))
   stats['native545']=session549()/('native545-'+timeline(True)+'.npy')
   art=projects[current].get('art534')
@@ -3311,11 +3312,22 @@ def camera908(row,j,take,metadata,cut):
  w,h=metadata.get('w') or 0,metadata.get('h') or 0
  if isinstance(cut,list) and len(cut)==4:w*=cut[2]/1000;h*=cut[3]/1000
  if cut=='center':w=min(w,h)
- height=min(h,w*16/9)
- # Compute framing once from original dimensions. Proxies use the same field.
- ratio=max(.67,min(1,512/height)) if height else .86
- aspect=min(1.,h*9/(16*w)) if w else min(1.,size[1]*9/(16*size[0]))
- limits=np.array([ratio*aspect,ratio*min(1.,w*16/(9*h)) if h else ratio])
+ # A fixed crop per shot avoids zoom pumping. Widen the field instead of
+ # forcing a low-resolution horizontal recording to cover the vertical frame.
+ detail=row.get('detail914',[])[j:j+count]
+ sharp=float(np.median(detail)) if detail else .5
+ if w and h:
+  native=min(w,h*9/16)
+  floor=540+100*(1-sharp)
+  width=min(w,max(floor,native*(1-.18*sharp)))
+  height=min(h,width*16/9)
+  limits=np.array([width/w,height/h])
+ else:limits=np.ones(2)
+ if len(pts)>=3:
+  points=np.array([v for _,v,_ in pts])
+  limits=np.minimum(1.,np.maximum(limits,np.ptp(points,axis=0)/.76))
+  if w and h:
+   limits[1]=min(1.,max(limits[1],limits[0]*w*16/(9*h)))
  paper=row.get('paper906')
  if paper:
   # Prefer the paper to empty desk without pushing the stroke to an edge.
@@ -3334,8 +3346,13 @@ def camera908(row,j,take,metadata,cut):
  # Add a small, slow reveal for a stationary but confidently marked detail.
  if len(pts)>=3 and np.linalg.norm((anchors[2]-anchors[0])/limits)<.035:
   for i in range(3):anchors[i][1]+=(i-1)*limits[1]*min(.027,take/1800)
- anchors=[np.clip(a,limits/2,1-limits/2).round(6).tolist() for a in anchors]
- return dict(ratio=round(ratio,5),anchors=anchors)
+ low,high=limits/2,1-limits/2
+ if len(pts)>=3:
+  # Keep the reliable path inside every anchor, including the paper bias.
+  low=np.clip(points.max(0)-limits*.38,low,high)
+  high=np.clip(points.min(0)+limits*.38,low,high)
+ anchors=[np.clip(a,low,high).round(6).tolist() for a in anchors]
+ return dict(field915=limits.round(8).tolist(),anchors=anchors)
 
 def sequence907(phrases,rows,targets,banned,score,alternatives=(),highlights=None):
  # Best path ending at each sample. Only the previous shot affects transitions.

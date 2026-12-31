@@ -12,6 +12,16 @@ O usuário grava pelo celular em **HD a 30 fps**. Usar esse perfil como referên
 - **Qualidade final** — verificar a nitidez das linhas no vídeo exportado, especialmente nas aproximações.
 - **Cortes inteligentes** — remover pausas sem perder traços importantes ou quebrar a progressão do desenho.
 
+## Versão 0.9.15 | Enquadramento vertical
+
+Abertura narrativa nos dois modos. camera908 grava field915 em frações da fonte após o recorte escolhido. Usa a definição local estimada na 0.9.14 e a trajetória da ponta. Mantém uma escala por cena e limita a câmera para proteger os traços confiáveis. labframe901 redimensiona sem distorcer e centraliza a imagem com faixas quando necessário. Planos antigos com ratio continuam válidos. Gerar nova abertura e nova prévia para usar o ajuste.
+
+Critério inicial de qualidade para saída de 1080 px de largura. Quando houver resolução suficiente, manter pelo menos 540 a 640 px de largura original na abertura, conforme a definição estimada. Num HD horizontal nítido com recorte de 540 × 720, o vídeo ocupa 75% da altura vertical e a ampliação é de 2×. Em fontes menores não há garantia de nitidez. Não há restauração de detalhes perdidos.
+
+No timelapse centralizado sem pares, stable600 considera a resolução original e os limites estáveis do desenho nas amostras. A largura mínima relativa é 66%, com piso de 540 px quando as dimensões estão disponíveis. Não substitui cortes manuais. Em pares digitais a divisão 65/35 permanece e phone915 limita a perda de campo da câmera inferior a cerca de 20% por eixo, com faixas laterais se necessário. Sem novas chamadas ao Gemini.
+
+test_frame915.py mede geometria, cobertura vertical, centralização, recorte manual, câmera vertical e leitura de plano antigo. Validar no celular o equilíbrio entre faixas, tamanho do desenho e definição em vídeos reais.
+
 ## Versão 0.9.14 | Primeiros dois segundos da abertura narrativa
 
 Nos dois modos, ao gerar a abertura, o editor compara as posições de corte dentro de cada amostra que pode compor os primeiros 60 quadros. A decisão final ainda exige uma sequência viável. As marcações da voz, a ordem dos arquivos, os filtros de contato e a prioridade entre literal, temática e destaque continuam valendo. Não há alteração em aberturas já aplicadas, no timelapse ou no codificador.

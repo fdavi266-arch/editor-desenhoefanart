@@ -143,8 +143,8 @@ def run(photo=None,voice=None,script=None):
     for pair in ([],[1,6],[3,2],['1',4],[False,3]):
      assert ed.labels902(dict(output_text=json.dumps([dict(id=1,elemento='espada',evidencia='x',contato=pair)])),1)[0]['noContact908']
     cam=ed.camera908(actual,15,45,dict(w=1280,h=720),'whole')
-    assert .71<cam['ratio']<.72 and cam['anchors'][0][0]<cam['anchors'][2][0]
-    assert ed.camera908(actual,15,45,dict(w=640,h=360),'whole')['ratio']==1
+    assert .45<cam['field915'][0]<.47 and cam['field915'][1]==1 and cam['anchors'][0][0]<cam['anchors'][2][0]
+    assert ed.camera908(actual,15,45,dict(w=640,h=360),'whole')['field915'][1]==1
     assert all(0<=v<=1 for pair in cam['anchors'] for v in pair)
     noise=dict(actual,track=list(actual['track']))
     noise['track'][21]=[315,5,2]

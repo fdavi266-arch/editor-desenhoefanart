@@ -573,6 +573,13 @@ def bridge534(dec,enc,compose,count,left,extra,selected,frames=None):
   try:enc.stdin.close()
   except OSError:pass
 
+def phone915(w,h,flags):
+ # Fit the hand view without discarding most of a portrait recording.
+ # Keep at least 80% on both axes, then pad any remaining space.
+ return (f"crop='trunc(min(iw,max(iw*.8,ih*{w}/{h}))/2)*2':'trunc(min(ih,max(ih*.8,iw*{h}/{w}))/2)*2',"
+         f"scale={w}:{h}:flags={flags}:force_original_aspect_ratio=decrease:force_divisible_by=2,"
+         f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:black,setsar=1,format=yuv420p")
+
 def paired531(pair,path,script,ids,crop,width,threads):
  # Normalize both inputs to the same screen clock BEFORE applying the cut list.
  height=width*16//9
@@ -590,7 +597,7 @@ def paired531(pair,path,script,ids,crop,width,threads):
  graph=("[0:v:0]setpts=PTS-STARTPTS,fps=30,"+sel+crop+"split=2[wide][detail];"+
   "[wide]"+screen(width)+"[s];[detail]"+screen(width*17//9)+"[z];"+
   f"[1:v:0]settb=AVTB,setpts=(PTS-STARTPTS-({shift:.8f})/TB)/{speed:.10f},fps=fps=30:start_time=0,"+sel+framing(pair.get('phoneCrop'))+
-  f"scale={width}:{bottom}:flags={flags}:force_original_aspect_ratio=increase:force_divisible_by=2,crop={width}:{bottom},setsar=1,format=yuv420p[c];"+
+  phone915(width,bottom,flags)+"[c];"+
   "[s][c][z]vstack=inputs=3:shortest=1[split531]")
  script.write_text(graph,encoding='ascii')
  return ['-threads',min(threads,2),'-i',path,'-threads',2,'-i',pair['path'],'-filter_complex_threads',2,'-filter_complex_script',script,'-map','[split531]','-an']
@@ -697,21 +704,22 @@ def rank600(rgb,box):
   ranked.append(candidates.pop(max(range(len(candidates)),key=lambda i:quality(candidates[i]))))
  return [v[1] for v in ranked]
 
-def stable600(boxes):
+def stable600(boxes,pixels=None):
  if len(boxes)<2:return None
  a=np.asarray(boxes)
  if np.ptp((a[:,0]+a[:,2])/2)>.09 or np.ptp(a[:,1])>.22:return None
  l,r=a[:,0].min(),a[:,2].max()
- width=max(.76,r-l+.28)
+ # Keep a real source width of at least 540 px for Full HD delivery.
+ width=max(.76 if not pixels else max(.66,540/pixels),r-l+.22)
  if width>.94:return None
  left=float(np.clip((l+r-width)/2,0,1-width))
  if l-left<.09 or left+width-r<.09:return None
- return [round(left*1000),round(width*1000)]
+ return [round(left*1000),int(np.ceil(width*1000))]
 
 def prepare600(files,seq,stats,cuts,fit,resolve,frame_plan):
  clock=stats.get('clock534',{})
  saved=clock.get('crop600')
- if saved is None and frame_plan is None and fit=='center' and not stats.get('pairs531') and not stats.get('digital600'):
+ if saved is None and frame_plan is None and fit=='center' and not stats.get('pairs531'):
   saved={}
   memo=stats.get('compare546',{}).setdefault('boxes600',{})
   for j,(f,row) in enumerate(zip(files,seq)):
@@ -728,7 +736,8 @@ def prepare600(files,seq,stats,cuts,fit,resolve,frame_plan):
       box=subject549(a)
       if box:boxes.append(box)
      except (ValueError,OSError,sp.SubprocessError):continue
-    memo[j]=stable600(boxes)
+    w,h=stats.get('dimensions915',{}).get(str(f),(None,None))
+    memo[j]=stable600(boxes,min(w,h) if w and h else None)
    if memo[j]:saved[str(j)]=memo[j]
   if saved:
    n=sum(map(len,seq))
@@ -737,7 +746,7 @@ def prepare600(files,seq,stats,cuts,fit,resolve,frame_plan):
  for j,f in enumerate(files):
   if f not in cuts and str(j) in (saved or {}) and fit=='center' and not stats.get('pairs531'):
    left,width=saved[str(j)]
-   if 0<=left and 760<=width<=940 and left+width<=1000:adjusted[f]=('auto600',left,width)
+   if 0<=left and 660<=width<=940 and left+width<=1000:adjusted[f]=('auto600',left,width)
  return adjusted
 
 def audit600(path,digital=False):
@@ -1667,7 +1676,7 @@ def video608(path,at,crop,take,width,pair,anchor,mode,layout=None):
   start=at/30*speed+shift
   bottom=height-top
   phone=f'setpts=(PTS-STARTPTS+{max(0,-start):.6f}/TB)/{speed:.10f},fps=30:start_time=0,'+framing(pair.get('phoneCrop'))
-  phone+=f'scale={width}:{bottom}:force_original_aspect_ratio=increase:force_divisible_by=2:flags={scale},crop={width}:{bottom},setsar=1,format=yuv420p,tpad=stop_mode=clone:stop_duration=1'
+  phone+=phone915(width,bottom,scale)+',tpad=stop_mode=clone:stop_duration=1'
   if stage:phone+=',trim=end_frame=1,loop=loop='+str(take-1)+':size=1:start=0,settb=1/30,setpts=N'
   args+=['-threads',2,'-ss',max(0,start),'-i',pair['path'],'-filter_complex_threads',1,'-filter_complex',f'[0:v]setpts=PTS-STARTPTS,{vf}[a];[1:v]{phone}[b];[a][b]vstack=shortest=1[out]','-map','[out]']
  else:args+=['-vf',vf]
@@ -2115,14 +2124,19 @@ def labframe901(art,info,k,width,take,lookup):
  vf=framing(cut)+f"crop='trunc(min(iw,ih*9/16)*{ratio}/2)*2':'trunc(min(ih,iw*16/9)*{ratio}/2)*2':iw*{x}-ow/2:ih*{y}-oh/2,"
  if info.get('cameras908'):
   camera=info['cameras908'][k]
-  ratio=float(camera['ratio'])
+  ratio=float(camera.get('ratio',1))
   # Smooth quadratic path with eased endpoints on the output clock.
   u=f'((1-cos(PI*n/{max(1,take-1)}))/2)'
   def axis(d):
    a,b,c=(float(v[d]) for v in camera['anchors'])
    return f'({a}+({2*(b-a)})*{u}+({a-2*b+c})*{u}*{u})'
   vf=framing(cut)+f"fps=30,crop='trunc(min(iw,ih*9/16)*{ratio}/2)*2':'trunc(min(ih,iw*16/9)*{ratio}/2)*2':'iw*{axis(0)}-ow/2':'ih*{axis(1)}-oh/2':exact=1,"
-  vf+=f'scale={width}:{h}:flags=lanczos,setsar=1,format=yuv420p'
+  if camera.get('field915'):
+   fx,fy=camera['field915']
+   vf=framing(cut)+f"fps=30,crop='min(trunc(iw/2)*2,ceil(iw*{fx}/2)*2)':'min(trunc(ih/2)*2,ceil(ih*{fy}/2)*2)':'iw*{axis(0)}-ow/2':'ih*{axis(1)}-oh/2':exact=1,"
+   vf+=f'scale={width}:{h}:flags=lanczos:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={width}:{h}:(ow-iw)/2:(oh-ih)/2:black,setsar=1,format=yuv420p'
+  else:
+   vf+=f'scale={width}:{h}:flags=lanczos,setsar=1,format=yuv420p'
  elif info.get('story905'):
   vf+=f'fps=30,scale={width}:{h}:flags=lanczos,setsar=1,format=yuv420p'
  elif still:
