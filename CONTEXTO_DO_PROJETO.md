@@ -12,6 +12,14 @@ O usuário grava pelo celular em **HD a 30 fps**. Usar esse perfil como referên
 - **Qualidade final** — verificar a nitidez das linhas no vídeo exportado, especialmente nas aproximações.
 - **Cortes inteligentes** — remover pausas sem perder traços importantes ou quebrar a progressão do desenho.
 
+## Versão 0.9.10 | Reconhecimento na abertura dos dois modos
+
+O novo print após a 0.9.9 mostra “nenhum traço identificado com nitidez”. Na tentativa que falhou, nenhum candidato passou pela combinação de identificação, elegibilidade e exclusões da revisão. A mensagem antiga não distingue essas causas. Confirmar o novo diagnóstico com a gravação real antes de ajustar filtros.
+
+Na mesma chamada de direção, direct905 pede ao Gemini uma expressão literal por fala e até quatro equivalentes por alvo. Target910 usa o texto e os equivalentes sem depender da lista local. A lista continua disponível para a associação local. As sugestões anteriores à mudança são recalculadas na primeira direção online. O áudio fica local. A busca complementar usa menções nas evidências para procurar amostras próximas, sem aceitar a menção como prova de contato. Não houve aumento no limite de chamadas ou de amostras. A cota depende do provedor.
+
+Testes com respostas simuladas incluem termos compostos, nomes em outros idiomas, símbolos, rejeição de alvos inventados, corte da lâmina e mensagens distintas para falhas de seleção. Ainda é preciso conferir as respostas reais do Gemini, tempo de processamento e cobertura das amostras no PC. Uma fala com vários elementos recebe um alvo principal.
+
 ## Correção 0.9.9 nos dois modos
 
 Reproduzido com dados sintéticos do roteiro do Kenshin. Um contato de 1 s ficava abaixo dos 78% exigidos para uma fala de 1,5 s. Se a seleção normal falhar, plan907 tenta prolongar a cena anterior sem alvo específico até a primeira menção do objeto (inclusive sinônimos), com limite de 15 quadros. No teste, o corte passa do quadro 135 ao 146 em “lâmina”. Voz, legendas, duração total e critérios de contato e ordem permanecem iguais. A busca adicional prioriza trechos vizinhos ao alvo dentro do orçamento existente. O aviso distingue nitidez, duração e ordem.

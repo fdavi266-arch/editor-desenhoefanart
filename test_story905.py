@@ -51,6 +51,35 @@ def run(photo=None,voice=None,script=None):
      try:ed.make905(p,ed.audio,rows[:3]+[bad],[])
      except ed.Sequence907 as exc:assert reason in str(exc),exc
      else:raise AssertionError(bad)
+    lines=[(36,'A força do destino'),(108,'o relógio de bolso'),(135,'seu olho de vidro'),(180,'a runa 星')]
+    result=dict(ids=[1,2,3,4],alvos=['','relógio de bolso','olho de vidro','runa 星'],
+                equivalentes=[[],['Pocket watch'],['prótese ocular'],['estrela inscrita']])
+    def recognize(data):
+     with patch.object(ed,'google_call',return_value=dict(output_text=json.dumps(data))) as api:
+      _,extra=ed.direct905(lines,rows)
+      assert api.call_count==1
+      return ed.targets906(lines,json.loads(json.dumps(extra)))
+    targets=recognize(result)
+    assert targets==result['alvos']
+    opts=[dict(row,label=l) for row,l in zip(rows,['Rosto','Pocket watch','Prótese ocular','Estrela inscrita'])]
+    assert [i for i,_ in ed.match905(lines,opts,[],targets=targets)]==[0,1,2,3]
+    assert not ed.fits906(targets[2],dict(label='olho',reason='olho de vidro'))
+    assert not ed.fits906(targets[1],dict(label='bolso'))
+    assert ed.fits906(targets[3],dict(label='Runa 星'))
+    assert not ed.fits906(targets[3],dict(label='Runa 月'))
+    try:recognize(dict(result,alvos=['','pêndulo','olho de vidro','runa 星']))
+    except ValueError:pass
+    else:raise AssertionError('invented target')
+    with patch.object(ed,'google_call',return_value=dict(output_text=json.dumps(dict(ids=[1,2,3,4],alvos=['','','','espada'],equivalentes=[[],[],[],['lâmina','katana']])))) as api:
+     assert ed.make905(p,ed.audio,short,[],True)['ends']==plan['ends']
+     assert api.call_count==1
+    for last,bans,msg in [(dict(rows[-1],label='Manga',reason='perto da espada'),[],'não identificado'),
+                          (dict(rows[-1],visible907=2),[],'visibilidade'),
+                          (dict(rows[-1],stage907=1),[],'etapas iniciais'),
+                          (rows[-1],[3],'revisão visual')]:
+     try:ed.match905(ed.phrases905(p,ed.audio),rows[:3]+[last],[],banned=bans)
+     except ed.Sequence907 as exc:assert msg in str(exc),exc
+     else:raise AssertionError(msg)
     # Replay the observed five caption intervals. Never split "mais temidos".
     cues=[[0,.87,'Esse desgraçado'],[.87,2.2,'era um dos assassinos mais'],[2.2,3.33,'temidos do Japão,'],[3.33,4.07,'até que decidiu'],[4.07,5.57,'virar a lâmina da própria espada.'],[5.57,8,'Hoje eu tô desenhando Kenshin.']]
     with patch.object(ed,'cap_key',return_value='case'):
