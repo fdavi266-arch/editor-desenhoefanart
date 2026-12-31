@@ -1,0 +1,21 @@
+name: Aplicar alterações 0.9.1
+on:
+  push:
+    branches: [preparar-0901]
+permissions:
+  contents: write
+jobs:
+  aplicar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - run: |
+          set -eu
+          echo '59eec2eb4a1b0f6f4a253377e084b5d270f1536405aa48d7839f5b3b33ef09c4  editor-0.9.1.patch' | sha256sum -c -
+          cp editor-0.9.1.patch "$RUNNER_TEMP/changes.patch"
+          git switch --detach eb4e2ef2ed9fbde1d31e3a1f44abf3430e55084f
+          git apply --index "$RUNNER_TEMP/changes.patch"
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m '0.9.1 - Laboratório de aberturas com três prévias e seleção local ou Gemini'
+          git push origin HEAD:refs/heads/candidato-0901
