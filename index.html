@@ -653,6 +653,7 @@ video::cue(.h92){font-size:var(--hook92)}
 <div class="row"><button onclick="points609.pop();zooms700.pop();paint609()">Desfazer ponto</button><button onclick="points609=[];zooms700=[];paint609()">Automático</button>
 <button id="apply609" class="primary" onclick="save609()">Aplicar</button></div></dialog>
 <div class="top intro546"><div><b>Abertura inteligente</b><small id="selected546"></small></div><button onclick="open900()">Impactante</button><button onclick="compare546(0)">Comparar aberturas</button></div>
+<button style="width:100%;margin:6px 0" onclick="open901()">Laboratório de aberturas</button>
 <select hidden aria-label="Abertura inteligente" id="opening545"><option value="impact900">Impactante</option><option value="auto" selected>Mistério</option><option value="alt">Traço em ação</option><option value="third">Evolução</option><option value="more1">Mistério II</option><option value="more2">Traço em ação II</option><option value="more3">Reverso</option><option value="off">Desligada</option><option value="legacy">Desligada · projeto anterior</option></select>
 <details class="extra542"><summary>Opções avançadas</summary>
 <label>Enquadramento<select id="fit"><option value="center">Centro da folha · recorta as laterais</option><option value="whole">Imagem inteira · sem recorte</option></select></label>
@@ -752,6 +753,17 @@ video::cue(.h92){font-size:var(--hook92)}
 <p id="note702" role="status"></p>
 <div class="top"><button onclick="save702(true)">Voltar ao automático</button><button class="primary" id="apply702" onclick="save702(false)">Aplicar e comparar</button></div>
 </dialog>
+<dialog id="lab901" style="width:min(900px,95vw);max-height:92vh;overflow:auto" onclose="stop901();el('consent901').checked=false">
+<div class="top"><h2>Laboratório de aberturas</h2><button onclick="el('lab901').close()">Fechar</button></div>
+<p>Compare o mesmo gancho com três montagens. Use as gravações em ordem, a imagem final e, se quiser, a narração sincronizada.</p>
+<div id="grid901" style="gap:14px;grid-template-columns:repeat(auto-fit,minmax(185px,1fr));display:none"></div>
+<p id="status901" role="status"></p>
+<label style="display:flex;gap:10px;align-items:center;margin:12px 0"><input type="checkbox" style="width:auto" id="consent901">Confirmo que minha chave está sem faturamento e autorizo enviar ao Gemini uma montagem com recortes das gravações e da imagem final e o início do roteiro.</label>
+<div style="display:flex;flex-wrap:wrap;gap:8px">
+<button class="primary" onclick="generate901(false)">Gerar localmente</button>
+<button onclick="generate901(true)">Gerar com Gemini</button>
+<button hidden class="answer530" id="cancel901" onclick="send('cancel')">Cancelar</button>
+</div></dialog>
 <dialog id="impactBox900" onclose="el('movie900').pause();el('free900').checked=false" style="width:min(550px,94vw);max-height:92vh;overflow:auto" aria-label="Abertura Impactante">
 <div class="top"><h2>Impactante</h2><button onclick="el('impactBox900').close()">Fechar</button></div>
 <p>Quatro detalhes da imagem final, com movimentos rápidos que desaceleram antes de cada corte.</p>
@@ -1912,6 +1924,42 @@ function peekLoad(){
 }
 peekSelect.onchange=peekLoad
 const names546=['auto','alt','third','more1','more2','more3']
+function stop901(except){
+ for(const v of el('grid901').querySelectorAll('video'))if(v!==except)v.pause()
+}
+function open901(){
+ el('lab901').showModal()
+ el('status901').textContent=last900?.owner901===activeId?last900.note901:'A seleção atual fica salva até você aplicar uma opção.'
+ panel901(last900,'open901')
+}
+function generate901(online){
+ if(online&&!el('consent901').checked){el('status901').textContent='Confirme o uso gratuito ou gere localmente.';return}
+ stop901()
+ send('lab901',{pid:activeId,draft:aiDraft(),free901:online})
+ el('consent901').checked=false
+}
+function panel901(d,op){
+ if(!d)return
+ if(el('opening545').value==='impact900'&&d.chosen900)el('selected546').textContent=d.chosen900
+ if(!el('lab901').open)return
+ const tag=d.owner901===activeId?d.tag901:'',grid=el('grid901')
+ el('cancel901').hidden=!d.busy
+ if(op!=='open901')el('status901').textContent=d.msg
+ if(op==='apply901'&&d.msg.startsWith('Aplicada')){el('lab901').close();return}
+ grid.style.display=tag?'grid':'none'
+ if(!tag||grid.dataset.tag===tag)return
+ stop901();grid.replaceChildren();grid.dataset.tag=tag
+ ;['Satisfatória','Transformação','Cinematográfica híbrida'].forEach((name,i)=>{
+  const card=document.createElement('div'),title=document.createElement('b'),v=document.createElement('video'),btn=document.createElement('button')
+  title.textContent=name
+  v.src=location.pathname+'/lab901/'+tag+'/'+i;v.controls=true;v.playsInline=true;v.preload='metadata'
+  v.style.cssText='display:block;width:100%;height: min(41vh,390px);object-fit:contain;background:black;margin:10px 0;border-radius:10px'
+  v.onplay=()=>stop901(v)
+  btn.textContent='Usar esta';btn.style.width='100%'
+  btn.onclick=()=>{stop901();send('apply901',{choice:i,pid:activeId,tag,draft:aiDraft()})}
+  card.append(title,v,btn);grid.append(card)
+ })
+}
 let waiting900=false,last900=null
 function panel900(d){
  last900=d
@@ -2258,7 +2306,7 @@ async function send(op,more={}){
  panel540(d,op);el('tools528').hidden=!d.digital528
  el('cancel').textContent=d.record528?'Parar captura':'Cancelar'
  status544(d,op);el('progress').value=d.progress;el('cancel').hidden=!d.busy;el('show').hidden=el('play').hidden=!d.ready;
- taskProgress(d);syncPanel(d);document.querySelectorAll('button,input,select').forEach(b=>b.disabled=d.busy&&!b.classList.contains('answer530')&&!['stop540','cancel','stopCloud','stopAI','stop525','peekStop','stop546'].includes(b.id)&&b.textContent!=='Fechar');drawUpdate(d.updates,d.busy);renderAI(d,op);studioPanel(d,op);el('paperControl').hidden=el('mode').value!=='motion';speed();if(d.sync.active.drive)document.querySelectorAll('#drives button:not(#drivePause),#driveAuto').forEach(b=>b.disabled=true);if(d.partial526)el('bigScreen').disabled=false;show525(d);updatePeek(d,op);update546(d,op);panel900(d);warnings605(d);poll=d.busy||!!d.perf.preparing||!!d.sync.active.id||d.updates.working;
+ taskProgress(d);syncPanel(d);document.querySelectorAll('button,input,select').forEach(b=>b.disabled=d.busy&&!b.classList.contains('answer530')&&!['stop540','cancel','stopCloud','stopAI','stop525','peekStop','stop546'].includes(b.id)&&b.textContent!=='Fechar');drawUpdate(d.updates,d.busy);renderAI(d,op);studioPanel(d,op);el('paperControl').hidden=el('mode').value!=='motion';speed();if(d.sync.active.drive)document.querySelectorAll('#drives button:not(#drivePause),#driveAuto').forEach(b=>b.disabled=true);if(d.partial526)el('bigScreen').disabled=false;show525(d);updatePeek(d,op);update546(d,op);panel900(d);panel901(d,op);warnings605(d);poll=d.busy||!!d.perf.preparing||!!d.sync.active.id||d.updates.working;
  if(op==='manual702')return d
  }catch(e){waiting900=false;if(waiting546){waiting546=false;el('compareNote546').textContent='Comunicação interrompida. Feche e tente novamente.'}if(op==='aiKey')el('keyFeedback').textContent='Falha de comunicação com o editor. Tente novamente.';poll=false;el('msg').hidden=false;el('status').hidden=false;el('msg').textContent='Conexão local interrompida. Abra o editor novamente.'}finally{pending=false}}
 send('state')

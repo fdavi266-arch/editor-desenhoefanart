@@ -1753,7 +1753,95 @@ def candidates900(path,digital=False):
   used.append((i,angle,c));selected.append(list(rect)+[angle,c])
  return [W,H],selected,len(chosen)
 
-def sheet900(path,dims,boxes):
+
+def scan901(path,idx,sec,digital,cut):
+ # Bound decoding independently of the recording length.
+ samples=[]
+ for at in np.linspace(.03,.94,8):
+  check()
+  start=round(max(0,sec-3.1)*at*30)
+  vf=framing(cut)+'fps=6,scale=160:160:flags=area,format=rgb24'
+  try:
+   raw=sp.check_output([FF,'-v','error','-threads','1','-filter_threads','1','-ss',str(start/30),'-i',str(path),'-an','-vf',vf,'-frames:v','18','-threads','1','-f','rawvideo','-'],timeout=18,stderr=sp.DEVNULL,creationflags=getattr(sp,'CREATE_NO_WINDOW',0))
+  except (sp.SubprocessError,OSError):continue
+  a=np.frombuffer(raw,'u1').reshape(-1,160,160,3)
+  if len(a)<6:continue
+  gray=a.mean(3).astype('f')
+  delta=np.abs(np.diff(gray,axis=0))
+  ink=np.maximum(0,gray[:3].mean(0)-gray[-3:].mean(0)-5)
+  motion=(delta>9).mean(0)
+  score=motion*(np.minimum(ink,40)+3)
+  score[:12]=score[-12:]=0;score[:,:16]=score[:,-16:]=0
+  if score.sum()<.1:continue
+  track,q=tip800(a,(.5,.5),digital)
+  y,x=np.indices(score.shape)
+  cx,cy=[float((v*score).sum()/score.sum()/160) for v in (x,y)]
+  if q>.35:cx,cy=map(float,np.median(track,axis=0))
+  rating=float((q+.25)*np.log1p(score.sum())/(1+12*motion.mean()))
+  # Prefer a clear frame for progress comparisons.
+  r,g,b=a.astype('i2').transpose(3,0,1,2)
+  cover=((r-b>24)&(r-g>23)).mean((1,2)) if not digital else np.zeros(len(a))
+  best=int(np.argmin(cover+np.r_[delta.mean((1,2)),20]/255))
+  samples.append((rating,[idx,start,cx,cy,cut,False],a[len(a)//2].copy(),a[best].copy(),best*5,float(cover[best])))
+ return samples
+
+def stages901(samples):
+ # Match the same patch across the three chronological groups.
+ groups=np.array_split(np.arange(len(samples)),3)
+ def edges(s):
+  g=s[3].mean(2).astype('f')
+  return np.minimum(50,np.abs(g-np.roll(g,1,0))+np.abs(g-np.roll(g,1,1)))
+ maps=[edges(s) for s in samples]
+ ranked=[]
+ for x,y in [(65,48),(80,48),(95,48),(65,78),(80,78),(95,78),(75,105),(90,105)]:
+  ref=maps[-1][y-31:y+31,x-20:x+20]
+  row=[];prior=None;total=0
+  for group in groups:
+   best=None
+   for j in group:
+    check()
+    for dx in (-6,0,6):
+     for dy in (-6,0,6):
+      u,v=x+dx,y+dy
+      patch=maps[j][v-31:v+31,u-20:u+20]
+      diff=0 if prior is None else float(np.abs(patch-prior).mean())
+      quality=float(np.minimum(patch,ref).mean()-.24*np.abs(patch-ref).mean()-12*samples[j][5]+min(diff,5)*.26-.025*(abs(dx)+abs(dy)))
+      if best is None or quality>best[0]:best=(quality,j,u,v,patch)
+   val,j,u,v,prior=best
+   s=samples[j];shot=s[1].copy();shot[1]+=s[4];shot[2:4]=[u/160,v/160];shot[-1]=True
+   row.append((shot,s[3]));total+=val
+  ranked.append((total,row))
+ return [r for _,r in sorted(ranked,key=lambda t:-t[0])]
+
+def labframe901(art,info,k,width,take,lookup):
+ shot=info['shots'][k]
+ if shot is None:
+  yield from impact900(art,info,k,width,take)
+  return
+ idx,at,x,y,cut,still=shot
+ path=lookup(idx)
+ h=width*16//9
+ ratio=.64 if still else .82
+ vf=framing(cut)+f"crop='trunc(min(iw,ih*9/16)*{ratio}/2)*2':'trunc(min(ih,iw*16/9)*{ratio}/2)*2':iw*{x}-ow/2:ih*{y}-oh/2,"
+ if still:
+  # Constant field of view, gentle lateral travel between matched stages.
+  vf+=f"scale={width*2}:{h*2}:flags=lanczos,format=yuv444p,zoompan=z=1.045:x='(iw-iw/zoom)*(0.5-0.48*cos(PI*on/{max(1,take-1)}))':y='(ih-ih/zoom)/2':d={take}:s={width}x{h}:fps=30,setsar=1,format=yuv420p"
+ else:vf+=f'fps=30,scale={width}:{h}:flags=lanczos,setsar=1,format=yuv420p,tpad=stop_mode=clone:stop_duration=12'
+ args=['-v','error','-threads',2,'-filter_threads',1,'-ss',at/30,'-i',path,'-an','-vf',vf,'-frames:v',take,'-threads',1,'-f','rawvideo','-']
+ proc=launch(args,stdout=sp.PIPE,stderr=sp.DEVNULL)
+ try:
+  size=width*h*3//2
+  for i in range(take):
+   check()
+   data=proc.stdout.read(size)
+   if len(data)!=size:raise ValueError('Trecho indisponível. Gere o laboratório novamente.')
+   yield data
+ finally:
+  proc.stdout.close()
+  if proc.poll() is None:proc.kill()
+  proc.wait()
+
+def sheet900(path,dims,boxes,tiles=None):
  # A numbered contact sheet only. The full-resolution source stays local.
  source=source545(path,None,'')
  H,W=source.shape[:2]
@@ -1765,6 +1853,7 @@ def sheet900(path,dims,boxes):
   rows=np.minimum(H-1,((y+(np.arange(320)+.5)*h/320)*H/dims[1]).astype(int))
   cols=np.minimum(W-1,((x+(np.arange(180)+.5)*w/180)*W/dims[0]).astype(int))
   sheet[t:t+320,l+6:l+186]=source[rows[:,None],cols]
+  if tiles and i<len(tiles):sheet[t:t+320,l+6:l+186]=tiles[i]
   for j,digit in enumerate('%02d'%(i+1)):
    for a,bits in enumerate(digits[int(digit)]):
     for b in range(3):
@@ -1885,7 +1974,10 @@ def motion601(files,seq,cuts,fit,stats,resolve,width,variant):
    if impact:
     take=impact['ends'][k]-offset
     if take<1 or impact['ends'][-1]!=n:raise ValueError('Atualize a abertura Impactante.')
-   for data in (impact900(art,impact,k,width,take) if impact else photo700(art,(x,y,w,h0),width,take)):
+   if impact and impact.get('shots'):
+    sequence=labframe901(art,impact,k,width,take,lambda idx:resolve(files[idx]) if resolve else files[idx])
+   else:sequence=impact900(art,impact,k,width,take) if impact else photo700(art,(x,y,w,h0),width,take)
+   for data in sequence:
     if stream:
      frames[length-offset]=stream.tell();stream.write(data)
     else:frames[length-offset]=data
