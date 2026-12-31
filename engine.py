@@ -840,6 +840,26 @@ def contact612(gray,skin):
   ok&=~(np.roll(ok,3,axis)&np.roll(ok,-3,axis))
  return ok[0]
 
+def stroke904(before,after,digital=False):
+ # Contrast gain for detection only. Reward thin, persistent edges more
+ # than soft shadows, uniform exposure changes or large displaced objects.
+ def detail(im):
+  return np.maximum.reduce([abs(im-np.roll(im,j,axis)) for axis in (0,1) for j in (-2,2)])
+ diff=before-after
+ diff-=np.median(diff)
+ if digital:diff=np.abs(diff)
+ noise=float(np.median(abs(diff)[::3,::3]))
+ threshold=min(12,2.5+noise*2)
+ fresh=np.minimum(diff,detail(after)-detail(before))
+ fresh[:4]=fresh[-4:]=0;fresh[:,:4]=fresh[:,-4:]=0
+ gain=np.clip((after+before)/300,.8,1.4)
+ return np.maximum(0,fresh-threshold)*gain
+
+def weight904(marks):
+ hits=marks[marks>0]
+ if len(hits)<3:return 1.
+ return 1.+min(.95,float(np.percentile(hits,75))/75)*min(1.,len(hits)/16)*min(1.,.035*marks.size/len(hits))
+
 def probe601(path,at,crop,digital):
  # Six low-res observations of a real stroke. Inspect the drawn lines separately
  # from saturated skin so a moving hand over clean paper cannot win on motion.
@@ -873,7 +893,9 @@ def probe601(path,at,crop,digital):
  l,r=np.percentile(xx,[4,96]).astype(int);t,b=np.percentile(yy,[4,96]).astype(int)
  coverage=skin[:,t:b+1,l:r+1].mean((1,2))
  clean=int(np.argmin(coverage))
- return valid,motion.astype(np.float32),skin.mean(0,dtype=np.float32),sw,sh,strong,tip,round((clean+.5)*15),float(coverage[clean])
+ fresh=stroke904(gray[:2].mean(0),gray[-2:].mean(0),digital)
+ fresh[~strong|skin[-2:].any(0)|(abs(gray[-1]-gray[-2])>8)]=0
+ return valid,motion.astype(np.float32),skin.mean(0,dtype=np.float32),sw,sh,strong,tip,round((clean+.5)*15),float(coverage[clean]),fresh
 
 def align609(ref,cur,aspect):
  # Match persistent lines, testing small rigid transforms on the preview only.
@@ -1003,6 +1025,7 @@ def search613(files,seq,cuts,fit,stats,resolve,variant,focus,memo,fractions,leve
     if contrast<.004-.0007*level or (blocked>.01 and density<.035):continue
     quality=min(.18,density)*13+min(.12,contrast)*17-blocked*6
     quality+=min(.22,activity)*6-fy*1.85-abs(fx-.5)*.8
+    if activity and len(memo[key])>9:quality+=3*(weight904(memo[key][9][zone])-1)
     patch=lines[np.linspace(0,hh-1,12,dtype=int)[:,None],np.linspace(0,ww-1,10,dtype=int)]
     if variant%3==0:quality+=frac*3-min(2,activity*6)
     box=[j,at,left,top,ww,hh]
@@ -1766,7 +1789,7 @@ def windows902(seconds,ids):
   if not times or at-times[-1]>=1.5:times.append(at)
  return times
 
-def pencil903(a,prior=None,changed=None):
+def pencil903(a,prior=None,changed=None,calibration=None):
  # Work at 320x192. Test both ends of any orientation, including left-handed
  # grips. A pointed end widens into wood, then a shaft beside the fingers.
  r,g,b=a.astype('i2').transpose(2,0,1)
@@ -1793,30 +1816,52 @@ def pencil903(a,prior=None,changed=None):
  tip=gray[y,x]
  front=np.minimum(sample(-3),sample(-6))
  shoulder=np.minimum(sample(1,3),sample(1,-3))
- body=np.minimum(sample(11),sample(14))
- wood=sample(5)
- grip=np.zeros_like(body)
- for i in (15,23,31):
-  for j in (-6,6):grip+=sample(i,j,hand)
- taper=shoulder-np.minimum(sample(6,2),sample(6,-2))
- strength=(front-tip)*.55+.45*(shoulder-tip)+.44*(front-body)+.35*taper
- strength-=np.minimum(100,abs(r[y,x]-b[y,x])*1.7)
- strength-=35*(sample(10,0,hand).astype(int)+sample(14,0,hand))+30*sample(-4,0,hand)
- strength+=.8*(shoulder-tip)+.45*(wood-tip)
- strength+=np.minimum(grip,3)*32+np.clip(wood-body,-25,45)*.55
- strength+=np.minimum(0,front-sample(2)-12)*2
- strength-=np.maximum(0,tip-wood)*.5
- if prior is not None:strength-=np.minimum(145,7*np.hypot(x-prior[0],y-prior[1]))
- if changed is not None:strength+=changed[y,x]*62
- strength[(front<96)|(front-tip<21)|(shoulder-tip<17)|(front-body<21)|(grip<1)]=-1
- j,k=np.unravel_index(strength.argmax(),strength.shape)
- if strength[j,k]<109:return
- return int(x[j,0]),int(y[j,0]),float(strength[j,k]),float(u[k]),float(v[k])
+ # The grip can be far from a long exposed cone. Only inspect rays
+ # starting on a narrow graphite point surrounded by clear paper.
+ ii,kk=np.where((front>99)&(front-tip>25)&(shoulder-tip>29)&(tip<148))
+ if not len(ii):return
+ X=x[ii,0];Y=y[ii,0];U=u[kk];V=v[kk]
+ def ray(i,j=0,img=gray):
+  return img[np.rint(Y+i*V+j*U).astype(int).clip(0,191),np.rint(X+i*U-j*V).astype(int).clip(0,319)]
+ best=np.full(len(ii),-1e3);scale=np.zeros(len(ii));surface=scale.copy()
+ T=tip[ii,0];F=front[ii,kk];S=shoulder[ii,kk]
+ for length in (10,17,23):
+  shaft=np.maximum(ray(length),ray(length+3))
+  wood=ray(round(length*.59))
+  rim=np.minimum(ray(3,5),ray(3,-5))
+  gap=np.minimum(ray(-7,3),ray(-7,-3))
+  grip=sum(ray(length+offset,j,hand).astype(int) for offset in (6,16,28,40) for j in (-7,7))
+  # Look for the transition from graphite to wood and a thicker shaft.
+  tone=ray(length+1,0,r)-ray(length+1,0,b)
+  width=np.maximum(ray(length+1,1),ray(length+1,-1))
+  lightwood=wood-T
+  taper=np.minimum(rim,S)-np.minimum(ray(length/2,-2),ray(length/2,2))
+  valid=(grip>=1)&(gap>T+9)&(F>shaft+20)&(rim>T+14)&(width<F-8)&(lightwood>5)&(taper>6)
+  valid&=(ray(2)<F-9)&(ray(4)<F-5)&(wood<F-5)&~ray(-4,0,hand)
+  score=(F-T)*.65+(S-T)*.6+(rim-T)*.4+.55*(F-shaft)+.45*np.minimum(lightwood,90)+.45*taper
+  score+=np.minimum(grip,3)*18+np.clip(wood-shaft,-35,45)*.65
+  score-=np.minimum(95,abs(r[Y,X]-b[Y,X])*1.6)
+  if calibration and len(calibration)>=3:
+   span,color=np.median(calibration,axis=0)
+   score+=np.clip(36-abs(length-span)*4-abs(tone-color)*.5,-18,36)
+  if prior is not None:score-=np.minimum(95,5*np.hypot(X-prior[0],Y-prior[1]))
+  if changed is not None:score+=changed[Y,X]*34
+  update=valid&(score>best)
+  best[update]=score[update];scale[update]=length;surface[update]=tone[update]
+ j=int(best.argmax())
+ if best[j]<175:return
+ rivals=best[np.hypot(X-X[j],Y-Y[j])>10]
+ unique=not len(rivals) or best[j]-rivals.max()>34
+ if calibration is not None and unique and best[j]>300:
+  calibration.append((scale[j],surface[j]))
+  del calibration[:-24]
+ return int(X[j]),int(Y[j]),float(best[j] if unique else min(241,best[j])),float(U[j]),float(V[j])
 
-def track903(frames,digital):
+def track903(frames,digital,calibration=None):
  # Ten observations per second. Require a lasting mark near the contact
  # before reporting high confidence. No coordinates for a lost track.
  gray=frames.mean(3,dtype='f')
+ if calibration is None:calibration=[]
  path=[];last=None;lost=0;axes=[]
  for i,a in enumerate(frames):
   check()
@@ -1828,12 +1873,17 @@ def track903(frames,digital):
     point=None
    else:
     # Suppress a moving cursor that leaves the original surface intact.
-    stable=delta>10
+    noise=float(np.median(delta[::4,::4]))
+    if noise<12:
+     calibration.append(noise)
+     del calibration[:-30]
+    floor=min(12,4+noise+(float(np.median(calibration)) if calibration else noise))
+    stable=delta>floor
     for j in (i+1,min(len(frames)-1,i+4),min(len(frames)-1,i+7)):
-     stable&=abs(frames[j].astype('i2')-frames[prev]).max(2)>8
+     stable&=abs(frames[j].astype('i2')-frames[prev]).max(2)>floor
     # The disappearing back edge of a cursor restores older pixels.
     for j in (max(0,i-3),max(0,i-7)):
-     stable&=abs(frames[min(len(frames)-1,i+3)].astype('i2')-frames[j]).max(2)>8
+     stable&=abs(frames[min(len(frames)-1,i+3)].astype('i2')-frames[j]).max(2)>floor
     y,x=np.nonzero(stable)
     point=None
     if len(x):
@@ -1844,10 +1894,10 @@ def track903(frames,digital):
      elif last is not None:dist=-np.minimum(14,np.hypot(x-last[0],y-last[1]))
      else:dist=np.hypot(x-np.median(x),y-np.median(y))
      k=np.argmin(dist)
-     point=(int(x[k]),int(y[k]),2 if len(x)>1 else 1)
+     point=(int(x[k]),int(y[k]),2 if 2<=len(x)<360 and np.median(delta[y,x])>max(10,2*floor) else 1)
   else:
    movement=np.maximum.reduce([np.roll(change,s,ax) for s in (-2,0,2) for ax in (0,1)])
-   guess=pencil903(a,last,movement) if change.any() and change.mean()<.3 else None
+   guess=pencil903(a,last,movement,calibration) if change.any() and change.mean()<.3 else None
    point=None
    if guess:
     x,y,score,ux,uy=guess
@@ -1856,10 +1906,13 @@ def track903(frames,digital):
      earlier=gray[max(0,i-5)][area]
      after=gray[min(len(frames)-1,i+5)][area]
      later=gray[min(len(frames)-1,i+8)][area]
-     mark=(earlier-after>9)&(abs(after-later)<8)&(after>42)
+     diff=earlier-after
+     diff-=np.median(diff)
+     noise=float(np.median(abs(after-later)))
+     mark=(diff>max(5,3*noise))&(abs(after-later)<7)&(after>42)
      # A shaft or finger lingering in place is not proof of ink.
      mark&=(abs(a[area].astype('i2')-frames[min(len(frames)-1,i+5)][area]).max(2)>6)
-     sure=score>246 and 2<=mark.sum()<43 and i>=3 and i+8<len(frames)
+     sure=score>290 and 2<=mark.sum()<43 and (mark[3:10,3:10]).any() and i>=3 and i+8<len(frames)
      point=(x,y,2 if sure else 1)
   if not digital:axes.append(guess)
   if point and last is not None and np.hypot(point[0]-last[0],point[1]-last[1])>30:point=None
@@ -1919,9 +1972,11 @@ def change902(a,digital):
  diff=before-tail.mean(0)
  diff-=np.median(diff)
  motion=abs(np.diff(g,axis=0))
- active=motion.max(0)>5
+ marks=stroke904(before,after,digital)
+ marks[np.ptp(tail,axis=0)>9]=0
+ active=motion.max(0)>np.where(marks>0,3,6)
  if active.sum()<6 or (abs(diff)>22).mean()>.38:return
- score=active*np.minimum(35,novel+.15*np.minimum(30,abs(diff)))
+ score=active*np.minimum(35,novel+np.minimum(marks,16)+.15*np.minimum(30,abs(diff)))
  if not digital:
   r,b=a[-2,:,:,0].astype('i2'),a[-2,:,:,2]
   score[np.roll((r-b>24)&(r>75),(-y,-x),axis=(0,1))]*=.08
@@ -1935,7 +1990,7 @@ def change902(a,digital):
  left,top=int(u*16),int(v*16)
  roi=motion[:,top:top+64,left:left+64]
  mid=int(np.argmax(np.minimum(roi[2:-2],35).mean((1,2))))+3
- rating=peak/(1+8*active.mean())
+ rating=peak*weight904(marks[top:top+64,left:left+64])/(1+8*active.mean())
  return rating,mid,left+32,top+32
 
 def jpeg902(rgb):
@@ -1971,8 +2026,12 @@ def scan901(path,idx,sec,digital,cut):
   if len(a)<6:continue
   gray=a.mean(3).astype('f')
   delta=np.abs(np.diff(gray,axis=0))
-  ink=np.maximum(0,gray[:3].mean(0)-gray[-3:].mean(0)-5)
-  motion=(delta>9).mean(0)
+  ink=stroke904(np.median(gray[:3],axis=0),np.median(gray[-3:],axis=0),digital)
+  ink[np.ptp(gray[-3:],axis=0)>10]=0
+  if not digital:
+   r,g,b=a[-2].astype('i2').transpose(2,0,1)
+   ink[(r-b>24)&(r-g>15)]=0
+  motion=(delta>np.where(ink>0,3,9)).mean(0)
   score=motion*(np.minimum(ink,40)+3)
   score[:12]=score[-12:]=0;score[:,:16]=score[:,-16:]=0
   if score.sum()<.1:continue
@@ -1980,13 +2039,36 @@ def scan901(path,idx,sec,digital,cut):
   y,x=np.indices(score.shape)
   cx,cy=[float((v*score).sum()/score.sum()/160) for v in (x,y)]
   if q>.35:cx,cy=map(float,np.median(track,axis=0))
-  rating=float((q+.25)*np.log1p(score.sum())/(1+12*motion.mean()))
+  lx,ly=int(cx*160),int(cy*160)
+  local=ink[max(0,ly-30):ly+31,max(0,lx-30):lx+31]
+  rating=float((q+.25)*np.log1p(score.sum())*weight904(local)/(1+12*motion.mean()))
   # Prefer a clear frame for progress comparisons.
   r,g,b=a.astype('i2').transpose(3,0,1,2)
   cover=((r-b>24)&(r-g>23)).mean((1,2)) if not digital else np.zeros(len(a))
   best=int(np.argmin(cover+np.r_[delta.mean((1,2)),20]/255))
   samples.append((rating,[idx,start,cx,cy,cut,False],a[len(a)//2].copy(),a[best].copy(),best*5,float(cover[best])))
  return samples
+
+def refine904(action,paths,digital):
+ # Recheck only shortlisted clips. Convert padded coordinates back to the
+ # original crop. Never change cut times, playback rate or the source image.
+ profiles={}
+ for sample in action:
+  idx,at,_,_,cut,_=sample[1]
+  try:frames=probe902(paths[idx],at/30,cut,5)
+  except (OSError,sp.SubprocessError):continue
+  if len(frames)<9:continue
+  track=track903(frames,digital,profiles.setdefault(idx,[]))
+  points=[p for p in track if p]
+  if len(points)<5:continue
+  valid=frames.max((0,3))>0
+  ys,xs=np.where(valid)
+  if not len(xs):continue
+  # Padding is symmetric. Only infer it from black borders on both sides.
+  l=min(xs.min(),319-xs.max());t=min(ys.min(),191-ys.max())
+  if l>0 and t>0:continue
+  x,y=np.median(np.array(points)[:,:2],axis=0)
+  sample[1][2:4]=[float(np.clip((x-l)/(320-2*l),0,1)),float(np.clip((y-t)/(192-2*t),0,1))]
 
 def stages901(samples):
  # Match the same patch across the three chronological groups.
