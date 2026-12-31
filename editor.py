@@ -2964,7 +2964,7 @@ def tokens905(text):
  import unicodedata
  return re.findall('[a-z0-9]+',unicodedata.normalize('NFD',text.casefold()).encode('ascii','ignore').decode())
 
-def phrases905(p,track):
+def phrases905(p,track,word_starts=None):
  # Use the same cue clock as captions, refining cuts within cues by syllable weight.
  script=p.get('script','').strip()
  if not script:raise ValueError('Preencha o roteiro em Narração.')
@@ -2984,6 +2984,7 @@ def phrases905(p,track):
    words.append(w);starts.append(at)
  if not words:raise ValueError('Não encontrei fala antes da apresentação.')
  starts[0]=0;starts.append(end)
+ if word_starts is not None:word_starts.extend(starts[:-1])
  # Choose coherent groups of words, without stretching one sample beyond 3 s.
  target=max(1,round(end/45))
  best={0:(0,[])}
@@ -3036,7 +3037,9 @@ def search906(p,rows,missing):
   duration=meta.get(f,{}).get('duration',0)
   if not path or duration<3.1:continue
   group=[r for r in rows if r['number']==i+1]
-  near=[r['at']+delta for r in group if terms906(r['label'])&{'acessorio','arma','objeto','incerto','contorno'} for delta in (-5,5)]
+  # Look beside recognized details first, even when their contact was too short.
+  near=[r['at']+delta for r in group if any(fits906(t,r) for t in missing) for delta in (3,-3)]
+  near+=[r['at']+delta for r in group if terms906(r['label'])&{'acessorio','arma','objeto','incerto','contorno'} for delta in (-5,5)]
   times=near+[duration*j/12-1.5 for j in (6,9,3,10,2,7,5,8,4,1,11)]
   used=[r['at'] for r in group];batch=[]
   for at in times:
@@ -3274,7 +3277,11 @@ def sequence907(phrases,rows,targets,banned,score):
     layer[i]=(total+reward,paths[j][1]+[(i,why)])
   if not layer:
    detail=target or phrases[k][1]
-   raise Sequence907('Sem sequência de traços nítidos em ordem para “'+detail+'”. Mantive a montagem anterior.')
+   matching=[i for i in allowed if fits906(target,rows[i])]
+   if not matching:reason='nenhum traço identificado com nitidez'
+   elif not any(window908(rows[i],take,target) for i in matching):reason='contato insuficiente para a duração da fala'
+   else:reason='os trechos não encaixam na ordem das gravações e etapas'
+   raise Sequence907('Sem sequência de traços nítidos em ordem para “'+detail+'” ('+reason+'). Mantive a montagem anterior.')
   paths=layer
  return max(paths.values(),key=lambda item:item[0])[1]
 
@@ -3312,7 +3319,7 @@ def match905(phrases,rows,avoid,hints=(),targets=None,banned=()):
  return sequence907(phrases,rows,targets,banned,score)
 
 def make905(p,track,rows,avoid,online=False):
- phrases=phrases905(p,track)
+ starts=[];phrases=phrases905(p,track,starts)
  fingerprint=hashlib.sha256(up.encode([908,phrases,[[r['number'],r['at'],r['label'],r['reason']] for r in rows if not r.get('extra906')]])).hexdigest()
  cached=p.get('matches905') or {}
  hints=cached.get('ids',[]) if cached.get('digest')==fingerprint else []
@@ -3322,15 +3329,37 @@ def make905(p,track,rows,avoid,online=False):
   try:hints,extra=direct905(phrases,rows)
   except (ValueError,AttributeError,KeyError,TypeError,OSError,http.client.HTTPException) as exc:remote=False;warning=failure907(exc)
  targets=targets906(phrases,extra)
- try:info=plan907(p,rows,avoid,phrases,fingerprint,hints,extra,remote,targets,())
+ try:info=plan907(p,rows,avoid,phrases,fingerprint,hints,extra,remote,targets,(),starts)
  except Sequence907 as exc:
   if warning:raise ValueError(str(exc)+' Gemini · '+warning) from None
   raise
  info['warning907']=warning
  return info
 
-def plan907(p,rows,avoid,phrases,fingerprint,hints,extra,remote,targets,banned):
- def build():return renderPlan906(p,rows,avoid,phrases,fingerprint,hints,extra,remote,targets,banned)
+def plan907(p,rows,avoid,phrases,fingerprint,hints,extra,remote,targets,banned,starts=()):
+ def build():
+  def render(lines):
+   return renderPlan906(p,rows,avoid,lines,fingerprint,hints,extra,remote,targets,banned)
+  try:return render(phrases)
+  except Sequence907:
+   # Keep the voice and captions intact. Move only the visual cut, at most
+   # half a second, up to the first mention of the object (including aliases).
+   offset=0
+   for k,(end,line) in enumerate(phrases):
+    words=line.split();first=offset;offset+=len(words)
+    if not k or not targets[k] or targets[k-1] or offset>len(starts):continue
+    old,previous=phrases[k-1]
+    base=phrases[k-2][0] if k>1 else 0
+    for j,word in enumerate(words):
+     if fits906(targets[k],dict(label=word)):
+      cut=starts[first+j]
+      if 0<cut-old<=15 and cut-base<=87 and end-cut>=14:
+       adjusted=list(phrases)
+       adjusted[k-1:k+1]=[(cut,' '.join([previous]+words[:j])),(end,' '.join(words[j:]))]
+       try:return render(adjusted)
+       except Sequence907:pass
+      break
+   raise
  try:return build()
  except Sequence907:
   if not remote or any(r.get('extra906') for r in rows):raise

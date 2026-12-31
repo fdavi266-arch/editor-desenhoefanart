@@ -1,6 +1,6 @@
 # Editor DesenhoFanart | Contexto para continuar o desenvolvimento
 
-Base revisada em [v0.9.8](https://github.com/fdavi266-arch/editor-desenhoefanart/tree/v0.9.8), commit d3afa6a. Ao retomar, confira VERSION e as mudanças posteriores a essa tag. Este registro reúne o código e o relato trazido da conversa anterior.
+Revisão inicial em [v0.9.8](https://github.com/fdavi266-arch/editor-desenhoefanart/tree/v0.9.8), commit d3afa6a. Ao retomar, confira VERSION e as mudanças posteriores a essa tag. Este registro reúne o código e o relato trazido da conversa anterior.
 
 ## Gravações e prioridades permanentes
 
@@ -12,7 +12,13 @@ O usuário grava pelo celular em **HD a 30 fps**. Usar esse perfil como referên
 - **Qualidade final** — verificar a nitidez das linhas no vídeo exportado, especialmente nas aproximações.
 - **Cortes inteligentes** — remover pausas sem perder traços importantes ou quebrar a progressão do desenho.
 
-## Onde paramos
+## Correção 0.9.9 nos dois modos
+
+Reproduzido com dados sintéticos do roteiro do Kenshin. Um contato de 1 s ficava abaixo dos 78% exigidos para uma fala de 1,5 s. Se a seleção normal falhar, plan907 tenta prolongar a cena anterior sem alvo específico até a primeira menção do objeto (inclusive sinônimos), com limite de 15 quadros. No teste, o corte passa do quadro 135 ao 146 em “lâmina”. Voz, legendas, duração total e critérios de contato e ordem permanecem iguais. A busca adicional prioriza trechos vizinhos ao alvo dentro do orçamento existente. O aviso distingue nitidez, duração e ordem.
+
+Ainda é preciso validar o material real. Se persistir, registrar a parte entre parênteses no novo aviso. Não há confirmação de que o caso reproduzido foi o único motivo do print.
+
+## Relato original
 
 O caso em aberto é a abertura narrativa do desenho do Kenshin. O print mostra “Sem sequência de traços nítidos em ordem para ‘espada’. Mantive a montagem anterior.” Ainda falta confirmar a versão instalada quando isso aconteceu, o modo usado e o resultado com as gravações originais. A opção de Gemini marcada no print indica consentimento na interface. Só ela não confirma que o reconhecimento terminou com sucesso.
 
@@ -58,7 +64,7 @@ sed -n '/^<script>$/,/^<\/script>/p' index.html | sed '1d;$d' | node --check
 python test_story905.py
 ~~~
 
-O teste usa mídia sintética, substitui updates e simula respostas do Gemini. Nos dois modos produziu 180 quadros de prévia e 300 na exportação do exemplo. Esses valores são específicos do teste. A suíte completa não foi executada. Para mudanças relacionadas, consultar test_visual902.py, test_tip903.py, test_tip904.py, test_sync603.py, test_pairs537.py e os testes de interface em JavaScript.
+O teste usa mídia sintética, substitui updates e simula respostas do Gemini. Nos dois modos produziu 180 quadros de prévia e 300 na exportação do exemplo. Esses valores são específicos do teste. Na revisão 0.9.9 foram executados test_story905.py, test_visual902.py, test_tip903.py e test_tip904.py. A suíte completa não foi executada. Para mudanças relacionadas, consultar test_visual902.py, test_tip903.py, test_tip904.py, test_sync603.py, test_pairs537.py e os testes de interface em JavaScript.
 
 Histórico recente das aberturas — 0.9.5 introduziu a narrativa sincronizada, 0.9.6 acrescentou busca e revisão, 0.9.7 passou a selecionar a sequência em conjunto e 0.9.8 refinou o instante do traço e a câmera.
 

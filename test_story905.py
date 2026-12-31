@@ -38,6 +38,19 @@ def run(photo=None,voice=None,script=None):
     assert ed.targets906([(1,'a sua máscara'),(2,'uma flauta')],['','flauta'])==['mascara','flauta']
     assert not ed.fits906('espada',dict(label='Cabelo',reason='perto da espada'))
     assert ed.fits906('espada',dict(label='Katana'))
+    # A one-second stroke fits from "lâmina", but not from "virar".
+    short=rows[:3]+[dict(rows[3],contact908=[2,3])]
+    plan=ed.make905(p,ed.audio,short,[])
+    assert plan['ends']==[36,108,146,180],plan['ends']
+    assert plan['story905'][-1]['phrase'].startswith('lâmina')
+    assert plan['shots'][-1][1]==300
+    assert ed.make905(p,ed.audio,rows,[])['ends']==[36,108,135,180]
+    for bad,reason in [(dict(short[-1],noContact908=True),'contato'),
+                       (dict(short[-1],contact908=[5,5]),'contato'),
+                       (dict(rows[-1],at=0),'ordem das gravações')]:
+     try:ed.make905(p,ed.audio,rows[:3]+[bad],[])
+     except ed.Sequence907 as exc:assert reason in str(exc),exc
+     else:raise AssertionError(bad)
     # Replay the observed five caption intervals. Never split "mais temidos".
     cues=[[0,.87,'Esse desgraçado'],[.87,2.2,'era um dos assassinos mais'],[2.2,3.33,'temidos do Japão,'],[3.33,4.07,'até que decidiu'],[4.07,5.57,'virar a lâmina da própria espada.'],[5.57,8,'Hoje eu tô desenhando Kenshin.']]
     with patch.object(ed,'cap_key',return_value='case'):
