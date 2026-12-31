@@ -2,6 +2,16 @@
 
 Base revisada em [v0.9.8](https://github.com/fdavi266-arch/editor-desenhoefanart/tree/v0.9.8), commit d3afa6a. Ao retomar, confira VERSION e as mudanças posteriores a essa tag. Este registro reúne o código e o relato trazido da conversa anterior.
 
+## Gravações e prioridades permanentes
+
+O usuário grava pelo celular em **HD a 30 fps**. Usar esse perfil como referência nos testes dos dois modos. Conferir as dimensões do arquivo ao calcular recortes e zoom. A exportação em Full HD não recupera detalhes ausentes na gravação.
+
+- **Gratuidade** — manter todos os recursos utilizáveis sem pagamento e respeitar as cotas gratuitas dos serviços externos.
+- **Fluidez da caneta** — conferir se o traço permanece contínuo após acelerar o vídeo e nos pontos de corte.
+- **Desempenho** — acompanhar a resposta da interface e o tempo de análise, prévia e exportação.
+- **Qualidade final** — verificar a nitidez das linhas no vídeo exportado, especialmente nas aproximações.
+- **Cortes inteligentes** — remover pausas sem perder traços importantes ou quebrar a progressão do desenho.
+
 ## Onde paramos
 
 O caso em aberto é a abertura narrativa do desenho do Kenshin. O print mostra “Sem sequência de traços nítidos em ordem para ‘espada’. Mantive a montagem anterior.” Ainda falta confirmar a versão instalada quando isso aconteceu, o modo usado e o resultado com as gravações originais. A opção de Gemini marcada no print indica consentimento na interface. Só ela não confirma que o reconhecimento terminou com sucesso.
