@@ -1,0 +1,21 @@
+name: Aplicar alterações 0.9.6
+on:
+  push:
+    branches: [preparar-0906]
+permissions:
+  contents: write
+jobs:
+  aplicar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - run: |
+          set -eu
+          echo '9228a2cf54ffde543de517a8ffb00cfcf92c9656a1b70dcc32797ab3cb62e06a  editor-0.9.6.patch' | sha256sum -c -
+          cp editor-0.9.6.patch "$RUNNER_TEMP/changes.patch"
+          git switch --detach 8f998b641017d50d5f7ddaf346b03ab113dceaf6
+          git apply --index "$RUNNER_TEMP/changes.patch"
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m '0.9.6 - Busca direcionada e revisão visual da abertura nos dois modos'
+          git push origin HEAD:refs/heads/candidato-0906
