@@ -2107,6 +2107,9 @@ def labframe901(art,info,k,width,take,lookup):
  path=lookup(idx)
  h=width*16//9
  ratio=.64 if still else (.94 if info.get('story905') else .82)
+ if info.get('crop906'):
+  # Moderate detail crop, limited on low-resolution sources. Keep original aspect.
+  ratio='max(0.78,min(1,560/min(ih,iw*16/9)))'
  vf=framing(cut)+f"crop='trunc(min(iw,ih*9/16)*{ratio}/2)*2':'trunc(min(ih,iw*16/9)*{ratio}/2)*2':iw*{x}-ow/2:ih*{y}-oh/2,"
  if info.get('story905'):
   vf+=f'fps=30,scale={width}:{h}:flags=lanczos,setsar=1,format=yuv420p'

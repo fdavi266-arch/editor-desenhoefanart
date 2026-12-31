@@ -35,20 +35,50 @@ def run(photo=None,voice=None,script=None):
     rows=[dict(label=name,reason=name,track=[[160,96,2]]*30,mid=1.4,number=1,at=3*i) for i,name in enumerate(['Olho','Cicatriz','Mão','Espada'])]
     local=ed.match905(ed.phrases905(p,ed.audio),rows,[])
     assert [v[0] for v in local]==[0,1,2,3],local
+    assert ed.targets906([(1,'a sua máscara'),(2,'uma flauta')],['','flauta'])==['mascara','flauta']
+    assert not ed.fits906('espada',dict(label='Cabelo',reason='perto da espada'))
+    assert ed.fits906('espada',dict(label='Katana'))
+    # Replay the observed five caption intervals. Never split "mais temidos".
+    cues=[[0,.87,'Esse desgraçado'],[.87,2.2,'era um dos assassinos mais'],[2.2,3.33,'temidos do Japão,'],[3.33,4.07,'até que decidiu'],[4.07,5.57,'virar a lâmina da própria espada.'],[5.57,8,'Hoje eu tô desenhando Kenshin.']]
+    with patch.object(ed,'cap_key',return_value='case'):
+     testphrases=ed.phrases905(dict(p,cues=cues,cueKey='case'),ed.audio)
+     assert len(testphrases)==4 and 'mais temidos' in testphrases[1][1],testphrases
+    try:ed.match905(testphrases,rows[:3]+[dict(rows[3],label='Cabelo')],[],[1,2,3,4])
+    except ValueError as exc:assert 'espada' in str(exc)
+    else:raise AssertionError('unrelated shot')
+    def extra(path,body):
+     assert 'espada' in body['input'][0]['text']
+     return dict(output_text=json.dumps([dict(id=1,elemento='espada',evidencia='linha na lâmina')]))
+    with patch.object(ed,'google_call',side_effect=extra),patch.object(e,'change902',return_value=(1,4,160,96)):
+     found=ed.search906(p,rows[:2],['espada'])
+     assert found and found[0]['label']=='Espada'
     original=[e.np.arange(120)*120,e.np.arange(600)*30]
     e.reserve905(original,180,60)
     assert sum(map(len,original))==720 and original[0][180]==240 and original[-1][-1]==599*30
     assert all(e.np.all(e.np.diff(r)>0) for r in original)
     ed.visual902=dict(pid=ed.current,tag='mock',key=ed.key902(p),origin='Gemini',rows=rows)
     def mock(path,body):
-     assert body['store']==False and len(body['input'])==1
-     return dict(output_text='[1,2,3,4]')
+     assert not body['store']
+     if len(body['input'])>1:
+      assert len(body['input'])==9
+      return dict(output_text='[1,1,1,1]')
+     return dict(output_text=json.dumps(dict(ids=[4,2,3,1],alvos=['','','','espada'])))
     with patch.object(ed,'google_call',side_effect=mock) as call:
      for _ in range(2):
       ed.run905(ed.current,(ed.signature900(p),ed.media901()),True,False)
       print(ed.state['msg'],flush=True)
       assert ed.state['progress']==100 and not p.get('impact900')
-     assert call.call_count==1
+     assert call.call_count==2
+    # A rejected wide shot is replaced once and the replacement reviewed.
+    ed.visual902['rows']=rows+[dict(rows[1],label='Cabelo',reason='franja')]
+    with patch.object(ed,'direct905',return_value=([1,2,3,4],['','','','espada'])),patch.object(ed,'verify906',side_effect=[[1,2,1,1],[1,1,1,1]]) as review:
+     ed.story905={}
+     ed.run905(ed.current,(ed.signature900(p),ed.media901()),True,False)
+     assert review.call_count==2 and ed.story905['plan']['ids']==[0,4,2,3],(review.call_count,ed.story905.get('plan',{}).get('ids'),ed.state['msg'])
+     ed.visual902['rows']=rows
+     ed.story905={}
+     with patch.object(ed,'verify906',return_value=[1]*4):
+      ed.run905(ed.current,(ed.signature900(p),ed.media901()),True,False)
     try:ed.act('use905',dict(pid=ed.current,tag='invalid'))
     except ValueError:pass
     else:raise AssertionError('stale tag')
