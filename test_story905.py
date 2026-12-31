@@ -46,6 +46,32 @@ def run(photo=None,voice=None,script=None):
     try:ed.match905(testphrases,rows[:3]+[dict(rows[3],label='Cabelo')],[],[1,2,3,4])
     except ValueError as exc:assert 'espada' in str(exc)
     else:raise AssertionError('unrelated shot')
+    # The old sequence was 5 -> 2 (guide) -> 5 -> 6. A later high-scoring
+    # close-up must not prevent a complete chronological sequence.
+    def shot(i,n,t,stage,**changes):
+     return dict(dict(rows[i],number=n,at=t,stage907=stage),**changes)
+    pool=[shot(0,5,308,3),shot(1,2,1841,0,label='Guia'),shot(2,5,1855,3),shot(3,6,532,4),
+          shot(1,5,600,3),shot(0,6,700,4),shot(1,5,810,2),shot(0,5,550,3,label='Esboço')]
+    def ids97(options):
+     return [i for i,_ in ed.match905(testphrases,options,[],[6,2,3,4])]
+    assert ids97(pool)==[0,4,2,3]
+    assert ids97(pool[:4]+[shot(0,5,620,3)])==[0,4,2,3]
+    assert ids97(pool[:4]+[shot(0,5,620,3),shot(0,5,650,3,label='Roupa')])==[0,4,2,3]
+    for bad in [pool[1],pool[6],pool[7],shot(1,5,307,3),shot(1,5,310,3),
+                shot(1,5,600,3,reason='linhas-guia'),shot(1,5,600,3,reason='medição de proporções'),
+                shot(1,5,600,3,track=[None]*30,ink905=1),shot(1,5,600,3,visible907=2)]:
+     try:ids97(pool[:4]+[bad])
+     except ed.Sequence907:pass
+     else:raise AssertionError(bad)
+    assert 'cota' in ed.failure907(ValueError('Gemini HTTP 429.'))
+    assert 'conexão' in ed.failure907(TimeoutError())
+    assert 'inválida' in ed.failure907(ValueError())
+    assert ed.labels902(dict(output_text='[{"id":1,"elemento":"olho","etapa":3,"evidencia":"pupila"}]'),1)[0]['stage907']==3
+    guide=e.np.full((30,64,64,3),240,dtype='u1')
+    guide[:,:,32]=45
+    assert not ed.visibility907(guide,32,32)
+    guide[:,22:35,12:19]=45
+    assert ed.visibility907(guide,32,32)>20
     def extra(path,body):
      assert 'espada' in body['input'][0]['text']
      return dict(output_text=json.dumps([dict(id=1,elemento='espada',evidencia='linha na lâmina')]))

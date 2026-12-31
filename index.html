@@ -765,7 +765,7 @@ video::cue(.h92){font-size:var(--hook92)}
 @media(max-width:690px){#stage905:not([hidden]){grid-template-columns:1fr}}
 </style>
 <div class="top"><h2>Abertura narrativa</h2><button onclick="el('storyBox905').close()">Fechar</button></div>
-<p>Use a narração sincronizada e a foto ou PNG final como referência. A abertura usa somente as gravações. A seleção atual fica salva até você aplicar a nova.</p>
+<p>Use a narração sincronizada e a foto ou PNG final como referência. A abertura segue a ordem das gravações e descarta guias e rascunhos identificados. A seleção atual fica salva até você aplicar a nova.</p>
 <div id="stage905" hidden>
 <video controls playsinline loop id="movie905" style="width:100%;max-height:48vh;background:#050505;border-radius:12px" ontimeupdate="highlight905()"></video>
 <div><table id="table905"><thead><tr><th>Fala e início</th><th>Detalhe e motivo</th><th>Gravação</th></tr></thead><tbody id="body905"></tbody></table>
@@ -2023,7 +2023,7 @@ function panel905(d,op){
    td.textContent=a;sub.textContent=b;td.append(sub);tr.append(td)
   }
   cell(row.phrase,(row.start/30).toFixed(2)+' s')
-  cell(row.element,row.reason)
+  cell(row.element,[row.stage,row.reason].filter(Boolean).join(' · '))
   cell('Nº '+row.number,new Date(row.at/30*1000).toISOString().slice(11,19))
   tr.style.cursor='pointer';tr.tabIndex=0
   tr.onclick=()=>{v.currentTime=row.start/30;v.play().catch(()=>{})}
