@@ -776,11 +776,14 @@ video::cue(.h92){font-size:var(--hook92)}
 <div id="status902" role="status"></div>
 <div id="layout902" hidden>
 <div><select aria-label="Filtrar por elemento" id="filter902" onchange="list902()"></select><div id="rows902"></div></div>
-<div><video controls muted loop playsinline id="play902"></video>
+<div><div style="position:relative;overflow:hidden"><video style="display:block" controls muted loop playsinline id="play902" onloadedmetadata="marker903()" onplay="animate903()" onseeked="marker903()" onresize="marker903()"></video>
+<span id="ring903" hidden style="position:absolute;pointer-events:none;transform:translate(-50%,-50%);width:19px;height:19px;border:2px solid;border-radius:50%;box-shadow:0 0 2px #111,inset 0 0 2px #111"></span></div>
+<div style="display:flex;gap:9px;align-items:center;flex-wrap:wrap;margin-top:8px;font-size:13px"><label><input id="show903" style="width:auto" type="checkbox" checked onchange="marker903()"> Mostrar rastreamento</label><span id="dot903" style="width:10px;height:10px;border-radius:50%"></span><span id="confidence903"></span></div>
+<small>Verde indica traço provável, amarelo indica estimativa e vermelho indica perda de posição. O marcador aparece só aqui.</small>
 <p id="why902" style="overflow-wrap:anywhere"></p>
 <div style="display:grid;grid-template-columns:repeat(3,1fr);text-align:center;margin-bottom:5px"><b>Antes</b><b>Durante</b><b>Depois</b></div>
 <img id="still902" alt="Trecho em três momentos, com ampliação da região na linha inferior">
-<small>Acima, o enquadramento da gravação. Abaixo, a região de mudança ampliada. As sugestões podem errar.</small>
+<small>Acima, o enquadramento da gravação. Abaixo, a área estimada do traço no quadro central. As sugestões podem errar.</small>
 </div></div>
 </dialog>
 <dialog id="lab901" style="width:min(900px,95vw);max-height:92vh;overflow:auto" onclose="stop901();el('consent901').checked=false">
@@ -1954,6 +1957,27 @@ function peekLoad(){
 }
 peekSelect.onchange=peekLoad
 const names546=['auto','alt','third','more1','more2','more3']
+let path903=[],loop903=0
+function marker903(){
+ const v=el('play902'),ring=el('ring903'),text=el('confidence903')
+ const pos=Math.max(0,v.currentTime*10-.5),i=Math.floor(pos),p=path903[i],q=path903[i+1]
+ const level=p?.[2]||0,color=['#ee5258','#efb51c','#1fca85'][level]
+ text.textContent=['Sem localização confiável','Posição aproximada','Alta confiança'][level]
+ el('dot903').style.background=color
+ ring.hidden=!p||!v.videoWidth||!v.videoHeight||!el('show903').checked
+ if(ring.hidden)return
+ const scale=Math.min(v.clientWidth/v.videoWidth,v.clientHeight/v.videoHeight)/Math.min(320/v.videoWidth,192/v.videoHeight)
+ const t=q&&Math.hypot(p[0]-q[0],p[1]-q[1])<18?pos-i:0
+ const x=p[0]+(t?t*(q[0]-p[0]):0),y=p[1]+(t?t*(q[1]-p[1]):0)
+ ring.style.borderColor=color
+ ring.style.left=(v.clientWidth/2+(x-160)*scale)+'px'
+ ring.style.top=(v.clientHeight/2+(y-96)*scale)+'px'
+}
+function animate903(){
+ cancelAnimationFrame(loop903)
+ marker903()
+ if(!el('play902').paused&&el('box902').open)loop903=requestAnimationFrame(animate903)
+}
 let data902=null,waiting902=false
 function open902(){
  el('box902').showModal()
@@ -1978,6 +2002,8 @@ function list902(){
   btn.onclick=()=>{
    for(const b of list.children)b.setAttribute('aria-pressed',String(b===btn))
    const base=location.pathname+'/visual902/'+data902.tag+'/'+i
+   path903=r.track||[]
+   el('ring903').hidden=true
    el('play902').src=base+'.mp4';el('still902').src=base+'.jpg'
    el('why902').textContent=r.label+' · '+r.reason
   }

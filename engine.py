@@ -1766,10 +1766,138 @@ def windows902(seconds,ids):
   if not times or at-times[-1]>=1.5:times.append(at)
  return times
 
-def probe902(path,at,cut):
+def pencil903(a,prior=None,changed=None):
+ # Work at 320x192. Test both ends of any orientation, including left-handed
+ # grips. A pointed end widens into wood, then a shaft beside the fingers.
+ r,g,b=a.astype('i2').transpose(2,0,1)
+ gray=(r+g+b)//3
+ hand=(r-b>24)&(r-g>12)&(r>75)
+ light=np.maximum.reduce([np.roll(gray,i,j) for i in (-4,4) for j in (0,1)])
+ contrast=light-gray
+ y,x=np.where((contrast>25)&(gray<175)&~hand&(gray>10))
+ valid=(x>6)&(x<314)&(y>12)&(y<178)
+ y,x=y[valid],x[valid]
+ if not len(x):return
+ rating=contrast[y,x].astype(float)-np.minimum(120,np.abs(r[y,x]-b[y,x])*2.)
+ rating+=np.minimum.reduce([np.roll(gray,i,j) for i in (-3,3) for j in (0,1)])[y,x]*.28
+ if prior is not None:rating-=np.minimum(110,3*np.hypot(x-prior[0],y-prior[1]))
+ if changed is not None:rating+=changed[y,x]*65
+ bins=(y//16)*20+x//16
+ order=np.lexsort((-rating,bins))
+ sel=order[np.arange(len(order))-np.maximum.accumulate(np.where(np.r_[True,np.diff(bins[order])!=0],np.arange(len(order)),0))<9]
+ x=x[sel,None];y=y[sel,None]
+ theta=np.arange(24)*np.pi/12
+ u=np.cos(theta);v=np.sin(theta)
+ def sample(i,j=0,img=gray):
+  return img[np.rint(y+i*v+j*u).astype(int).clip(0,191),np.rint(x+i*u-j*v).astype(int).clip(0,319)]
+ tip=gray[y,x]
+ front=np.minimum(sample(-3),sample(-6))
+ shoulder=np.minimum(sample(1,3),sample(1,-3))
+ body=np.minimum(sample(11),sample(14))
+ wood=sample(5)
+ grip=np.zeros_like(body)
+ for i in (15,23,31):
+  for j in (-6,6):grip+=sample(i,j,hand)
+ taper=shoulder-np.minimum(sample(6,2),sample(6,-2))
+ strength=(front-tip)*.55+.45*(shoulder-tip)+.44*(front-body)+.35*taper
+ strength-=np.minimum(100,abs(r[y,x]-b[y,x])*1.7)
+ strength-=35*(sample(10,0,hand).astype(int)+sample(14,0,hand))+30*sample(-4,0,hand)
+ strength+=.8*(shoulder-tip)+.45*(wood-tip)
+ strength+=np.minimum(grip,3)*32+np.clip(wood-body,-25,45)*.55
+ strength+=np.minimum(0,front-sample(2)-12)*2
+ strength-=np.maximum(0,tip-wood)*.5
+ if prior is not None:strength-=np.minimum(145,7*np.hypot(x-prior[0],y-prior[1]))
+ if changed is not None:strength+=changed[y,x]*62
+ strength[(front<96)|(front-tip<21)|(shoulder-tip<17)|(front-body<21)|(grip<1)]=-1
+ j,k=np.unravel_index(strength.argmax(),strength.shape)
+ if strength[j,k]<109:return
+ return int(x[j,0]),int(y[j,0]),float(strength[j,k]),float(u[k]),float(v[k])
+
+def track903(frames,digital):
+ # Ten observations per second. Require a lasting mark near the contact
+ # before reporting high confidence. No coordinates for a lost track.
+ gray=frames.mean(3,dtype='f')
+ path=[];last=None;lost=0;axes=[]
+ for i,a in enumerate(frames):
+  check()
+  prev=max(0,i-1);end=min(len(frames)-1,i+1)
+  change=abs(gray[end]-gray[prev])>5
+  if digital:
+   delta=abs(a.astype('i2')-frames[prev]).max(2)
+   if i+3>=len(frames) or i<3 or (delta>12).mean()>.08:
+    point=None
+   else:
+    # Suppress a moving cursor that leaves the original surface intact.
+    stable=delta>10
+    for j in (i+1,min(len(frames)-1,i+4),min(len(frames)-1,i+7)):
+     stable&=abs(frames[j].astype('i2')-frames[prev]).max(2)>8
+    # The disappearing back edge of a cursor restores older pixels.
+    for j in (max(0,i-3),max(0,i-7)):
+     stable&=abs(frames[min(len(frames)-1,i+3)].astype('i2')-frames[j]).max(2)>8
+    y,x=np.nonzero(stable)
+    point=None
+    if len(x):
+     # A nearby transient cursor helps select the leading edge.
+     cy,cx=np.nonzero((delta>25)&~stable)
+     near=np.hypot(cx-np.median(x),cy-np.median(y))<20
+     if near.any():dist=np.hypot(x-np.median(cx[near]),y-np.median(cy[near]))
+     elif last is not None:dist=-np.minimum(14,np.hypot(x-last[0],y-last[1]))
+     else:dist=np.hypot(x-np.median(x),y-np.median(y))
+     k=np.argmin(dist)
+     point=(int(x[k]),int(y[k]),2 if len(x)>1 else 1)
+  else:
+   movement=np.maximum.reduce([np.roll(change,s,ax) for s in (-2,0,2) for ax in (0,1)])
+   guess=pencil903(a,last,movement) if change.any() and change.mean()<.3 else None
+   point=None
+   if guess:
+    x,y,score,ux,uy=guess
+    area=np.s_[y-6:y+7,x-6:x+7]
+    if score>=158 and change[area].any():
+     earlier=gray[max(0,i-5)][area]
+     after=gray[min(len(frames)-1,i+5)][area]
+     later=gray[min(len(frames)-1,i+8)][area]
+     mark=(earlier-after>9)&(abs(after-later)<8)&(after>42)
+     # A shaft or finger lingering in place is not proof of ink.
+     mark&=(abs(a[area].astype('i2')-frames[min(len(frames)-1,i+5)][area]).max(2)>6)
+     sure=score>246 and 2<=mark.sum()<43 and i>=3 and i+8<len(frames)
+     point=(x,y,2 if sure else 1)
+  if not digital:axes.append(guess)
+  if point and last is not None and np.hypot(point[0]-last[0],point[1]-last[1])>30:point=None
+  if point:last=point[:2];lost=0
+  else:
+   lost+=1
+   if lost>=3:last=None
+  path.append(point)
+ # Do not certify a change while the pencil or hand still covers it.
+ if not digital:
+  for i,p in enumerate(path):
+   if not p or p[2]!=2:continue
+   x,y=p[:2]
+   for j in (i+5,i+8):
+    axis=axes[j]
+    if not axis:
+     path[i]=(x,y,1);break
+    dx,dy=x-axis[0],y-axis[1]
+    u,v=axis[3:]
+    patch=frames[j,y-4:y+5,x-4:x+5].astype('i2')
+    if (dx*u+dy*v>=-5 and abs(dx*v-dy*u)<7) or ((patch[:,:,0]-patch[:,:,2])>26).mean()>.18:
+     path[i]=(x,y,1);break
+ for i in range(1,len(path)-1):
+  a,b,c=path[i-1:i+2]
+  if a and c and np.hypot(a[0]-c[0],a[1]-c[1])<14:
+   if not b:path[i]=((a[0]+c[0])/2,(a[1]+c[1])/2,1)
+   elif np.hypot(b[0]-a[0],b[1]-a[1])>19:path[i]=None
+ result=[]
+ for i,p in enumerate(path):
+  if not p:result.append(None);continue
+  neighbors=[v for v in path[max(0,i-1):i+2] if v and np.hypot(v[0]-p[0],v[1]-p[1])<10]+[p]
+  result.append([round(sum(v[j] for v in neighbors)/len(neighbors),1) for j in range(2)]+[p[2] if len(neighbors)>2 else 1])
+ return result
+
+def probe902(path,at,cut,rate=5):
  check()
- vf=framing(cut)+'fps=5,scale=320:192:force_original_aspect_ratio=decrease:flags=area,pad=320:192:(ow-iw)/2:(oh-ih)/2,setsar=1,format=rgb24'
- raw=sp.check_output([FF,'-nostdin','-v','error','-threads','1','-filter_threads','1','-ss',str(at),'-i',str(path),'-an','-vf',vf,'-frames:v','15','-threads','1','-f','rawvideo','-'],timeout=20,stderr=sp.DEVNULL,creationflags=getattr(sp,'CREATE_NO_WINDOW',0))
+ vf=framing(cut)+f'fps={rate},scale=320:192:force_original_aspect_ratio=decrease:flags=area,pad=320:192:(ow-iw)/2:(oh-ih)/2,setsar=1,format=rgb24'
+ raw=sp.check_output([FF,'-nostdin','-v','error','-threads','1','-filter_threads','1','-ss',str(at),'-i',str(path),'-an','-vf',vf,'-frames:v',str(rate*3),'-threads','1','-f','rawvideo','-'],timeout=20,stderr=sp.DEVNULL,creationflags=getattr(sp,'CREATE_NO_WINDOW',0))
  return np.frombuffer(raw,'u1').reshape(-1,192,320,3)
 
 def change902(a,digital):
