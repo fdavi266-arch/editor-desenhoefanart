@@ -10,7 +10,7 @@ def run(photo=None,voice=None,script=None):
   with patch.dict(sys.modules,updates=up):
    import editor as ed
    f=root/'clip.mp4'
-   sp.run([e.FF,'-v','error','-f','lavfi','-i','testsrc2=size=640x360:rate=30:duration=12','-threads','1',f],check=True)
+   sp.run([e.FF,'-v','error','-f','lavfi','-i','testsrc2=size=1280x720:rate=30:duration=12','-threads','1',f],check=True)
    if not photo:
     photo=root/'art.png'
     sp.run([e.FF,'-v','error','-f','lavfi','-i','testsrc2=size=1600x1200,format=gray','-frames:v','1','-threads','1',photo],check=True)
@@ -23,7 +23,7 @@ def run(photo=None,voice=None,script=None):
     p=ed.projects[ed.current]
     p.update(art534=str(photo),intro601=dict(mode='manual',seconds=5.98),script='Um detalhe que mudou tudo.')
     ed.audio=Path(voice) if voice else None
-    ed.files.append(f);ed.stamps[f]=ed.stamp(f);ed.meta[f]=dict(duration=12)
+    ed.files.append(f);ed.stamps[f]=ed.stamp(f);ed.meta[f]=dict(duration=12,w=1280,h=720)
     ed.saveproject()
     p['script']=Path(script).read_text(encoding='utf8') if script else 'Esse desgraçado era um dos assassinos mais temidos do Japão, até que decidiu virar a lâmina da própria espada. Hoje eu tô desenhando Kenshin.'
     if not voice:
@@ -33,6 +33,23 @@ def run(photo=None,voice=None,script=None):
      p['cues']=[[0,1.2,'Esse desgraçado'],[1.2,3.6,'era um dos assassinos mais temidos do Japão,'],[3.6,4.5,'até que decidiu'],[4.5,6,'virar a lâmina da própria espada.'],[6,8,'Hoje eu tô desenhando Kenshin.']]
      p['cueKey']=ed.cap_key(p)
     rows=[dict(label=name,reason=name,track=[[160,96,2]]*30,mid=1.4,number=1,at=3*i) for i,name in enumerate(['Olho','Cicatriz','Mão','Espada'])]
+    # The same HD/30 fps selection policy applies with and without Gemini.
+    moving=[[140+n,96,2] for n in range(30)]
+    clear=e.np.full((30,192,320,3),220,dtype='u1')
+    blank=ed.detail914(clear,moving)
+    clear[:,80:110,128:192:5]=25
+    sharp=ed.detail914(clear,moving)
+    assert min(sharp)>max(blank)
+    active=dict(rows[0],label='Cabelo',track=moving,visible907=160,ink905=1.6,detail914=sharp)
+    for weak in (dict(active,label='Olho',track=rows[0]['track']),dict(active,detail914=blank),
+                 dict(active,track=[[n+1,3,2] for n in range(30)]),
+                 dict(active,track=[[140+100*(n%2),96,2] for n in range(30)])):
+     assert ed.match905([(30,'Esse desgraçado')],[weak,active],[],[1])[0][0]==1
+    delayed=dict(active,track=[None]*6+moving[6:])
+    selected=ed.make905(p,ed.audio,[delayed]+rows[1:],[])
+    assert selected['shots'][0][1]>=18 and selected['ends']==[36,108,135,180]
+    assert ed.match905([(24,'Esse'),(48,'decidiu')],[rows[0],rows[1],dict(active,at=6)],[],[1,2])[-1][0]==2
+    assert ed.match905([(24,'Esse'),(48,'espada')],[rows[0],dict(active,at=10),rows[3]],[])[0][0]==0
     local=ed.match905(ed.phrases905(p,ed.audio),rows,[])
     assert [v[0] for v in local]==[0,1,2,3],local
     assert ed.targets906([(1,'a sua máscara'),(2,'uma flauta')],['','flauta'])==['mascara','flauta']

@@ -12,6 +12,14 @@ O usuário grava pelo celular em **HD a 30 fps**. Usar esse perfil como referên
 - **Qualidade final** — verificar a nitidez das linhas no vídeo exportado, especialmente nas aproximações.
 - **Cortes inteligentes** — remover pausas sem perder traços importantes ou quebrar a progressão do desenho.
 
+## Versão 0.9.14 | Primeiros dois segundos da abertura narrativa
+
+Nos dois modos, ao gerar a abertura, o editor compara as posições de corte dentro de cada amostra que pode compor os primeiros 60 quadros. A decisão final ainda exige uma sequência viável. As marcações da voz, a ordem dos arquivos, os filtros de contato e a prioridade entre literal, temática e destaque continuam valendo. Não há alteração em aberturas já aplicadas, no timelapse ou no codificador.
+
+Em editor.py, detail914 mede contraste de bordas perto da ponta nos quadros reduzidos já disponíveis. opening914 e window908 usam pesos experimentais de 30 para impacto (traço persistente, visibilidade e contato), 25 para movimento, 20 para definição local e 10 para margem do enquadramento. sequence907 considera até 15 para relação narrativa e dá maior importância à primeira cena. Há penalidade por início parado, desempates e ajustes de progressão. A análise a 10 Hz estima movimento e nitidez, sem garantia de ação no primeiro quadro. Mantém os limites de uso do Gemini.
+
+Testar com test_story905.py em HD 1280 × 720 a 30 fps sintético. Inclui pausa inicial, ponta parada, salto, margem, contraste, segundo corte e preservação de trecho futuro. Conferir depois no celular se o traço já aparece no primeiro instante e se a mão encobre o desenho. Comparar retenção no TikTok Studio aos 1, 2 e 5 segundos em várias publicações. A influência na retenção ainda não foi medida.
+
 ## Versão 0.9.13 | Falta de cortes em ordem
 
 O print de “até que decidiu” indica falta de sequência cronológica compatível com as etapas do desenho. Se a abertura online falhar mesmo com destaques, plan907 tenta unir a fala sem alvo a uma vizinha. Para introduções de até seis segundos com falas sem alvo antes da última, pode usar duas cenas de até três segundos. A divisão visual pode cair dentro da fala abstrata. Não altera narração ou legendas. A revisão continua usando os trechos efetivamente mostrados. As sugestões salvas permanecem associadas às falas originais.

@@ -3114,7 +3114,7 @@ def sample906(i,at,frames,mid,x,y,track,p):
   ys=np.flatnonzero(mask.mean(1)>.22);xs=np.flatnonzero(mask.mean(0)>.22)
   if len(xs)>70 and len(ys)>55:
    paper=[float(np.clip((v-off)/(size-2*off),0,1)) for v,off,size in zip((xs[0],ys[0],xs[-1],ys[-1]),pad*2,(320,192,320,192))]
- return dict(number=i+1,at=at,mid=mid/10,track=track,visible907=visibility907(frames,x,y),paper906=paper,focus905=[x,y],pad905=pad,ink905=ink,label='A conferir',reason='Mudança detectada localmente.')
+ return dict(number=i+1,at=at,mid=mid/10,track=track,detail914=detail914(frames,track),visible907=visibility907(frames,x,y),paper906=paper,focus905=[x,y],pad905=pad,ink905=ink,label='A conferir',reason='Mudança detectada localmente.')
 
 def verify906(info,out):
  # Inspect the actual vertical render, including any crop and time shift.
@@ -3220,7 +3220,44 @@ def eligible907(r):
  # Allow a weak tracker only when there is clear independent stroke evidence.
  return good>=2 or (hits>=3 and ink>=1.08) or (ink>=1.45 and r.get('visible907',0)>=75 and r['label']!='A conferir')
 
-def window908(row,take,target):
+def detail914(frames,track):
+ # Reuse the 10 Hz analysis. Measure edge definition near the tip only.
+ np=engine.np
+ result=[]
+ for frame,v in zip(frames,track):
+  result.append(0.)
+  if not v:continue
+  x,y=map(round,v[:2])
+  patch=frame[max(0,y-16):y+17,max(0,x-16):x+17]
+  if min(patch.shape[:2])<5:continue
+  gray=patch.mean(2,dtype='f')
+  edges=np.maximum(abs(np.diff(gray,axis=0)[:,1:]),abs(np.diff(gray,axis=1)[1:]))
+  # Cap isolated high contrast edges and discount sparse/empty areas.
+  result[-1]=min(1.,float(np.minimum(edges,80).mean())/6)
+ return result
+
+def opening914(row,weights):
+ # Visual components per tenth of a second. Missing tracking never earns action.
+ track=row['track'];sharp=row.get('detail914')
+ px,py=row.get('pad905',[0,0])
+ ink=min(1.,max(0.,row.get('ink905',1)-1)*1.6)
+ visible=min(1.,row.get('visible907',0)/150)
+ samples=[]
+ for n,v in enumerate(track):
+  if not v or not weights[n]:
+   samples.append((0.,0.));continue
+  x,y=v[:2];motion=0.
+  if n+1<len(track) and weights[n+1]:
+   a,b=track[n+1][:2]
+   distance=((a-x)**2+(b-y)**2)**.5
+   if .5<=distance<=30:motion=min(1.,weights[n]/2,weights[n+1]/2)
+  margin=max(0.,min(1.,(min(x,319-x)-px)/32,(min(y,191-y)-py)/24))
+  clarity=sharp[n] if sharp else visible
+  impact=(.45*ink+.35*visible+.20*bool(row.get('contact908')))*min(1.,weights[n]/2)
+  samples.append((30*impact+20*clarity+10*margin,motion))
+ return samples
+
+def window908(row,take,target,opening=0):
  # The six cells refer to consecutive half seconds, track points to tenths.
  # Never let the presence of an object at the end validate a different action.
  path=row['track']
@@ -3236,6 +3273,7 @@ def window908(row,take,target):
   if not v or not lo<=n<hi:weights.append(0.);continue
   distance=((v[0]-focus[0])**2+(v[1]-focus[1])**2)**.5 if focus and not interval else 0
   weights.append(min(2,v[2])/(1+(distance/26)**2))
+ samples=opening914(row,weights) if opening else None
  best=None
  for j in range(len(path)-count+1):
   if j*3+take>90:break
@@ -3246,6 +3284,12 @@ def window908(row,take,target):
   if target and not any(span[:max(2,count//3)]) and not interval:continue
   score=(sum(span)+sum(span[:3])*.7+overlap*.45)/count
   score-=.018*abs(j+count*.5-((lo+hi)*.5 if interval else row['mid']*10))
+  if samples:
+   head=samples[j:j+min(count,(opening+2)//3)]
+   visual=sum(v[0] for v in head)/len(head)
+   movement=.6*head[0][1]+.4*sum(v[1] for v in head)/len(head)
+   # An idle start loses priority even if the rest of the shot is sharp.
+   score=(visual+25*movement)*(.55+.45*head[0][1])+.1*score
   if best is None or score>best[0]:best=score,j
  return best
 
@@ -3310,11 +3354,14 @@ def sequence907(phrases,rows,targets,banned,score,alternatives=(),highlights=Non
    highlight=substitute and (not alternatives or i+1 not in alternatives[k])
    if highlight and (highlights is None or rows[i]['label'].lower() in ('a conferir','incerto','indefinido','nenhum','vazio')):continue
    take=phrases[k][0]-(phrases[k-1][0] if k else 0)
-   window=window908(rows[i],take,target)
+   opening=max(0,60-(phrases[k-1][0] if k else 0))
+   window=window908(rows[i],take,target,opening)
    if window is None:continue
    reward,why=score(k,i)
-   reward+=12*window[0]+15*bool(rows[i].get('contact908'))
-   if k==0 and terms906(rows[i]['label'])&terms906('olho olhar cicatriz rosto pupila face'):reward+=95
+   if opening:
+    narrative=min(1.,max(0.,reward/(240 if k==0 else 135)))
+    reward=(window[0]+15*narrative)*(4 if k==0 else 2)
+   else:reward+=12*window[0]+15*bool(rows[i].get('contact908'))
    reward+=10*(stages[i]-2)
    if highlight:
     why='Destaque visual no lugar de “'+target+'”'
@@ -3371,12 +3418,16 @@ def match905(phrases,rows,avoid,hints=(),targets=None,banned=(),alternatives=(),
   elif related:rating+=30
   if label&keys('inteiro completo vazio geral incerto'):rating-=70
   if row['label'].lower() in ('incerto','vazio','nenhum','indefinido'):rating-=30
-  quality=sum(v[2] for v in row['track'] if v)/max(1,len(row['track']))
-  rating+=quality*(15 if k==0 else 9)+row.get('ink905',1)*(22 if k==0 else 11)
-  if k<len(avoid) and i==avoid[k]:rating-=32
   if not targets[k] and label&keys('olho olhos rosto olhar cabelo expressao cicatriz mascara face iris pupila franja'):
    rating+=76
    if why=='Alternativa visual':why='Detalhe expressivo'
+  if (phrases[k-1][0] if k else 0)<60:
+   # Motion and definition are already measured inside the chosen window.
+   if k<len(avoid) and i==avoid[k]:rating-=60
+   return rating,why
+  quality=sum(v[2] for v in row['track'] if v)/max(1,len(row['track']))
+  rating+=quality*(15 if k==0 else 9)+row.get('ink905',1)*(22 if k==0 else 11)
+  if k<len(avoid) and i==avoid[k]:rating-=32
   return rating,why
  return sequence907(phrases,rows,targets,banned,score,alternatives,highlights)
 
@@ -3486,7 +3537,7 @@ def renderPlan906(p,rows,avoid,phrases,fingerprint,hints,extra,remote,targets,ba
  cameras=[];shots=[];table=[];start=0;order=render533(pairs531())[0]
  for (end,phrase),(i,why) in zip(phrases,selected):
   row=rows[i];idx=row['number']-1;f=order[idx];take=end-start
-  _,j=window908(row,take,targets[len(shots)])
+  _,j=window908(row,take,targets[len(shots)],max(0,60-start))
   camera=camera908(row,j,take,meta[f],cuts.get(f,'whole'))
   cameras.append(camera)
   x,y=camera['anchors'][1]
