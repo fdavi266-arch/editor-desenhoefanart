@@ -12,6 +12,14 @@ O usuário grava pelo celular em **HD a 30 fps**. Usar esse perfil como referên
 - **Qualidade final** — verificar a nitidez das linhas no vídeo exportado, especialmente nas aproximações.
 - **Cortes inteligentes** — remover pausas sem perder traços importantes ou quebrar a progressão do desenho.
 
+## Versão 0.9.11 | Alternativas temáticas nos dois modos
+
+Quando não houver uma sequência literal válida, aproveitar outro detalhe que transmita a ação ou emoção da fala. direct905 solicita até cinco IDs alternativos por alvo na mesma chamada ao Gemini. A mudança na chave de cache renova a direção na primeira geração online. plan907 tenta primeiro a montagem literal, o ajuste de corte e a busca adicional disponível. Depois, sequence907 maximiza o número de correspondências literais e desempata pela qualidade e pela preferência do Gemini. As restrições de contato, duração, ordem e estágio permanecem ativas.
+
+A tabela da prévia identifica cada substituição e verify906 avalia o traço mostrado e a relação com a fala. Se não houver alternativa válida, preservar a montagem aplicada. Sem Gemini, a seleção local continua como antes. O limite de chamadas permanece igual, mas uma abertura que antes parava por falta do elemento agora pode chegar à etapa de revisão, que usa cota.
+
+Validar no Kenshin real se a prévia mostra a espada ou uma alternativa coerente. O teste sintético usa Punho, rejeita ausência de contato e confirma prioridade da espada recuperada na busca. Conferir o aviso de revisão antes de aplicar.
+
 ## Versão 0.9.10 | Reconhecimento na abertura dos dois modos
 
 O novo print após a 0.9.9 mostra “nenhum traço identificado com nitidez”. Na tentativa que falhou, nenhum candidato passou pela combinação de identificação, elegibilidade e exclusões da revisão. A mensagem antiga não distingue essas causas. Confirmar o novo diagnóstico com a gravação real antes de ajustar filtros.

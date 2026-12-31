@@ -144,6 +144,28 @@ def run(photo=None,voice=None,script=None):
     e.reserve905(original,180,60)
     assert sum(map(len,original))==720 and original[0][180]==240 and original[-1][-1]==599*30
     assert all(e.np.all(e.np.diff(r)>0) for r in original)
+    fallback=rows[:3]+[dict(rows[3],label='Punho',reason='Mão fechada')]
+    def suggest(path,body):
+     if len(body['input'])>1:
+      assert json.loads(body['input'][-2]['text'])['alternativa']
+      return dict(output_text='[1,1,1,1]')
+     return dict(output_text=json.dumps(dict(ids=[1,2,3,0],alvos=['','','','espada'],alternativas=[[],[],[],[0,99,False,4]])))
+    ed.visual902=dict(pid=ed.current,tag='alt',key=ed.key902(p),origin='Gemini',rows=fallback)
+    with patch.object(ed,'google_call',side_effect=suggest) as api,patch.object(ed,'search906',return_value=[]) as search:
+     ed.run905(ed.current,(ed.signature900(p),ed.media901()),True,False)
+     assert ed.state['progress']==100,ed.state
+     alt=ed.story905['plan']
+     assert alt['verified906'] and alt['extra'][-1]['alternatives']==[4]
+     assert [r['alternative'] for r in alt['story905']]==[False,False,False,True]
+     assert alt['story905'][-1]['element']=='Punho' and 'espada' in alt['story905'][-1]['reason']
+     assert api.call_count==2 and search.call_count==1 and not p.get('impact900')
+     try:ed.make905(p,ed.audio,rows[:3]+[dict(fallback[-1],noContact908=True)],[],True)
+     except ed.Sequence907:pass
+     else:raise AssertionError('No contact')
+    with patch.object(ed,'google_call',side_effect=suggest),patch.object(ed,'search906',return_value=[dict(rows[-1],extra906=True)]):
+     exact=ed.make905(p,ed.audio,list(fallback),[],True)
+     assert exact['ids'][-1]==4 and not exact['story905'][-1]['alternative']
+    ed.story905={}
     ed.visual902=dict(pid=ed.current,tag='mock',key=ed.key902(p),origin='Gemini',rows=rows)
     def mock(path,body):
      assert not body['store']
