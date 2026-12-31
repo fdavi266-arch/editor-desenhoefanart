@@ -1,0 +1,21 @@
+name: Aplicar alterações 0.9.3
+on:
+  push:
+    branches: [preparar-0903]
+permissions:
+  contents: write
+jobs:
+  aplicar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - run: |
+          set -eu
+          echo '5664d8a920026f37056e2016222ed44b44d34194d21a46d64f7ab7eb47c28c8d  editor-0.9.3.patch' | sha256sum -c -
+          cp editor-0.9.3.patch "$RUNNER_TEMP/changes.patch"
+          git switch --detach 8727c19e866f8b93f477b8da8a5dfcea36584557
+          git apply --index "$RUNNER_TEMP/changes.patch"
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m '0.9.3 - Rastreamento local da ponta e do traço no laboratório'
+          git push origin HEAD:refs/heads/candidato-0903
