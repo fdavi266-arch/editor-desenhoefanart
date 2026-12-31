@@ -1,0 +1,21 @@
+name: Aplicar alterações 0.9.2
+on:
+  push:
+    branches: [preparar-0902]
+permissions:
+  contents: write
+jobs:
+  aplicar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - run: |
+          set -eu
+          echo '2804cbabf409a63f15ffe39bea00e5330190cc58e8754346e21983ca30ca8093  editor-0.9.2.patch' | sha256sum -c -
+          cp editor-0.9.2.patch "$RUNNER_TEMP/changes.patch"
+          git switch --detach afc9eee77f885dc4c9aadae7abd6c1342a330fde
+          git apply --index "$RUNNER_TEMP/changes.patch"
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m '0.9.2 - Laboratório de reconhecimento visual nos dois modos'
+          git push origin HEAD:refs/heads/candidato-0902
