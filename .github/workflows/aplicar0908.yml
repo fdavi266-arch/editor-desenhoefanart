@@ -1,0 +1,21 @@
+name: Aplicar alterações 0.9.8
+on:
+  push:
+    branches: [preparar-0908]
+permissions:
+  contents: write
+jobs:
+  aplicar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - run: |
+          set -eu
+          echo '2a42d302505d990d47bf037cc4ebce177544ecaaf470b3082aea3a8e98c28f9a  editor-0.9.8.patch' | sha256sum -c -
+          cp editor-0.9.8.patch "$RUNNER_TEMP/changes.patch"
+          git switch --detach fde1a788e822442510ed29c82a7de6270933e3d8
+          git apply --index "$RUNNER_TEMP/changes.patch"
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m '0.9.8 - Sincronizar o traço e suavizar a câmera na abertura narrativa'
+          git push origin HEAD:refs/heads/candidato-0908
