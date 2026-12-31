@@ -1,0 +1,21 @@
+name: Aplicar alterações 0.9.5
+on:
+  push:
+    branches: [preparar-0905]
+permissions:
+  contents: write
+jobs:
+  aplicar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - run: |
+          set -eu
+          echo '9d6e8321adecedac963799570eefd1f78baf6bfbd3f10a5af2bb2cca4759de99  editor-0.9.5.patch' | sha256sum -c -
+          cp editor-0.9.5.patch "$RUNNER_TEMP/changes.patch"
+          git switch --detach 6e4084cd08aff356fa399d23e2e3000e3cbe81ab
+          git apply --index "$RUNNER_TEMP/changes.patch"
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m '0.9.5 - Abertura narrativa sincronizada com a voz nos dois modos'
+          git push origin HEAD:refs/heads/candidato-0905
